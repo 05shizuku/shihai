@@ -502,9 +502,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       })(),
       summary: s,
       nodes: top,
-      // 星图（2026-11-29 可视化升级）：全部节点的最小集——设置页识海星图 canvas 的数据源。
+      // 星图/关系图（2026-11-29 可视化升级）：全部节点的最小集——设置页识海 canvas 的数据源。
       // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板语义一致。
       // text 供独立星图页（/ui，同伴的鉴权面）点星看档案——注入面不带正文，口径不变。
+      // refs/moodAt/prev 供关系图模式（力导向连线 + 情绪染色 + 链条）。
       stars: book.nodes.map((n) => ({
         id: n.id,
         kind: normKind(n.kind),
@@ -518,6 +519,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         private: Boolean(n.private),
         thought: hasThought(n),
         text: String(n.text ?? '').slice(0, 160),
+        refs: (Array.isArray(n.refs) ? n.refs : []).map(String).slice(0, 8),
+        moodAt: n.moodAt && n.moodAt.dominant ? { dominant: String(n.moodAt.dominant), level: Number(n.moodAt.level) || 0 } : null,
+        prev: String(n.prevSelf || n.prev || ''),
+        supersededBy: String(n.supersededBy || ''),
       })),
       activation: {
         /** 四路的权重，和为 1。写死在代码里，不开面板口子。 */

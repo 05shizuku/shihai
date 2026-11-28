@@ -66,6 +66,7 @@
   <span class="brand">识海<span class="en">Shihai</span></span>
   <span id="pills"></span>
   <span class="grow"></span>
+  <button class="btn" id="modeToggle" style="font-size:12px;">星图</button>
   <label class="switch" title="总开关：账本开着（每次对话开头挂几行记忆）">
     <input type="checkbox" id="master"><span class="track"></span>
   </label>
@@ -168,8 +169,87 @@
   window.addEventListener('resize', function () { resize() })
   resize()
 
+  // ---- 关系图模式（力导向）：与星图共写同一块 canvas，切换按钮控制 ----
+  var viewMode = 'graph' // 'graph' | 'starfield'
+  var hoveredId = ''
+  var mouseX = 0, mouseY = 0
+  var graphPos = null    // Map<id, {x, y}> — 力导向收敛后的位置缓存
+  var graphEdges = []    // [{a: id, b: id}] — refs + prev 链
+  var graphDirty = true  // 数据到了就重算
+  var hoveredId = ''     // 悬停高亮的星
+
+  function computeGraphForce(stars, w, h) {
+    var nodes = stars.filter(function (s) { return !s.private || S.reveal })
+    var n = nodes.length
+    if (!n) return
+    var idIdx = {}
+    for (var i = 0; i < n; i++) idIdx[nodes[i].id] = i
+    var edges = []
+    for (var i = 0; i < n; i++) {
+      var refs = nodes[i].refs || []
+      for (var r = 0; r < refs.length; r++) {
+        if (idIdx[refs[r]] !== undefined && refs[r] !== nodes[i].id) edges.push({ a: i, b: idIdx[refs[r]] })
+      }
+      if (nodes[i].prev && idIdx[nodes[i].prev] !== undefined) edges.push({ a: i, b: idIdx[nodes[i].prev] })
+    }
+    var pos = []
+    for (var i = 0; i < n; i++) {
+      var seed = starSeed(nodes[i].id)
+      var angle = (seed % 10000) / 10000 * Math.PI * 2
+      var radius = Math.min(w, h) * 0.3 * (0.3 + ((seed >>> 9) % 1000) / 1000 * 0.7)
+      pos.push({ x: w / 2 + Math.cos(angle) * radius, y: h / 2 + Math.sin(angle) * radius * 0.8, vx: 0, vy: 0 })
+    }
+    var REP = 4000, ATT = 0.015, GRAV = 0.02, DAMP = 0.85
+    for (var iter = 0; iter < 200; iter++) {
+      var fx = new Float32Array(n), fy = new Float32Array(n)
+      for (var i = 0; i < n; i++) {
+        for (var j = i + 1; j < n; j++) {
+          var dx = pos[i].x - pos[j].x, dy = pos[i].y - pos[j].y
+          var d2 = dx * dx + dy * dy
+          if (d2 < 100) d2 = 100
+          var f = REP / d2, dist = Math.sqrt(d2)
+          fx[i] += (dx / dist) * f; fy[i] += (dy / dist) * f
+          fx[j] -= (dx / dist) * f; fy[j] -= (dy / dist) * f
+        }
+      }
+      for (var e = 0; e < edges.length; e++) {
+        var a = edges[e].a, b = edges[e].b
+        var dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y
+        var dist = Math.sqrt(dx * dx + dy * dy) || 1
+        var f = dist * ATT
+        fx[a] += (dx / dist) * f; fy[a] += (dy / dist) * f
+        fx[b] -= (dx / dist) * f; fy[b] -= (dy / dist) * f
+      }
+      for (var i = 0; i < n; i++) {
+        fx[i] += (w / 2 - pos[i].x) * GRAV
+        fy[i] += (h / 2 - pos[i].y) * GRAV
+      }
+      for (var i = 0; i < n; i++) {
+        pos[i].vx = (pos[i].vx + fx[i]) * DAMP
+        pos[i].vy = (pos[i].vy + fy[i]) * DAMP
+        pos[i].x += pos[i].vx
+        pos[i].y += pos[i].vy
+      }
+    }
+    graphPos = {}
+    for (var i = 0; i < n; i++) graphPos[nodes[i].id] = { x: pos[i].x, y: pos[i].y }
+    graphEdges = edges
+    graphDirty = false
+  }
+
+  var hoveredId = ''
+  function nearestGraphNode(mx, my) {
+    if (!graphPos) return null
+    var best = null, bestD = 20
+    for (var id in graphPos) {
+      var d = Math.hypot(graphPos[id].x - mx, graphPos[id].y - my)
+      if (d <= bestD) { bestD = d; best = id }
+    }
+    return best
+  }
+
   window.__shihaiDebug = function () {
-    return { err: lastErr, projected: projected.length, stars: (S.st && S.st.stars || []).length, hasStatus: !!S.st, reveal: S.reveal }
+    return { err: lastErr, projected: projected.length, stars: (S.st && S.st.stars || []).length, hasStatus: !!S.st, reveal: S.reveal, viewMode: viewMode, graphDirty: graphDirty }
   }
   // 调试口：某颗星在当前帧的屏幕坐标（每帧随 projecteds 更新——自动化瞄准用）
   window.__shihaiStarScreenPos = function (id) {
@@ -181,13 +261,100 @@
   var lastErr = null
   var rotAcc = 0
   var lastTs = 0
+  var mouseX = 0, mouseY = 0
+
   function draw(ts) {
     try {
-      drawInner(ts)
+      if (viewMode === 'graph') drawGraphInner(ts)
+      else drawInner(ts)
     } catch (err) {
       lastErr = String((err && err.stack) || err)
     }
     requestAnimationFrame(draw)
+  }
+
+  function drawGraphInner(ts) {
+    var dpr = Math.min(2, window.devicePixelRatio || 1)
+    var w = canvas.clientWidth || window.innerWidth
+    var h = canvas.clientHeight || window.innerHeight
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    var g = ctx.createRadialGradient(w / 2, h / 2, 30, w / 2, h / 2, Math.max(w, h) * 0.8)
+    g.addColorStop(0, '#141f3e'); g.addColorStop(0.55, '#0a1226'); g.addColorStop(1, '#070b18')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+    var list = (S.st && S.st.stars) || []
+    var visible = list.filter(function (s) { return !s.private || S.reveal })
+    if (graphDirty || !graphPos) computeGraphForce(visible, w, h - 200)
+    if (!graphPos) return
+    // 连线（refs + prev 链——悬停的星高亮它的所有连线）
+    ctx.lineWidth = 0.5
+    for (var i = 0; i < visible.length; i++) {
+      var st = visible[i]
+      var posA = graphPos[st.id]
+      if (!posA) continue
+      var refs = st.refs || []
+      var chain = st.prev ? refs.concat([st.prev]) : refs
+      for (var r = 0; r < chain.length; r++) {
+        var posB = graphPos[chain[r]]
+        if (!posB) continue
+        var hi = hoveredId === st.id || hoveredId === chain[r]
+        ctx.strokeStyle = hi ? 'rgba(108,92,231,.55)' : 'rgba(108,92,231,.10)'
+        ctx.lineWidth = hi ? 1.2 : 0.5
+        ctx.beginPath(); ctx.moveTo(posA.x, posA.y); ctx.lineTo(posB.x, posB.y); ctx.stroke()
+      }
+    }
+    // 节点（情绪染色 > kind 色兜底；大小 = 分量 × 激活）
+    for (var i = 0; i < visible.length; i++) {
+      var st = visible[i]
+      var pos = graphPos[st.id]
+      if (!pos) continue
+      var color = st.moodAt && st.moodAt.dominant
+        ? (EMOTION_COLOR[st.moodAt.dominant] || ACCENT)
+        : (KIND_COLOR[st.kind] || ACCENT)
+      var size = 2.5 + st.weight * 4 * (0.5 + st.activation * 0.5)
+      var dim = st.sealed ? 0.3 : st.superseded ? 0.45 : 1
+      var hi = hoveredId === st.id || S.selected === st.id
+      ctx.globalAlpha = dim
+      if (hi) { ctx.shadowColor = color; ctx.shadowBlur = 10 }
+      ctx.fillStyle = color
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, Math.max(2, size), 0, Math.PI * 2); ctx.fill()
+      ctx.shadowBlur = 0
+      // 深观层的空心圆（实心=亲历、空心=记忆的记忆——参照截图的口径）
+      if (st.private) {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.2
+        ctx.beginPath(); ctx.arc(pos.x, pos.y, size + 3, 0, Math.PI * 2); ctx.stroke()
+      }
+      ctx.globalAlpha = 1
+      if (S.selected === st.id) {
+        ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.arc(pos.x, pos.y, size + 7, 0, Math.PI * 2); ctx.stroke()
+      }
+      // 文字标签（激活 > 0.35 或悬停/选中的才标——不标满屏）
+      if (st.activation > 0.35 || hi) {
+        ctx.fillStyle = hi ? '#dfe6ff' : 'rgba(143,160,201,.75)'
+        ctx.font = '11px "Microsoft YaHei", sans-serif'
+        var label = st.text.slice(0, 16) + (st.text.length > 16 ? '…' : '')
+        ctx.fillText(label, pos.x + size + 5, pos.y + 4)
+      }
+    }
+    // 悬停的星出浮卡
+    if (hoveredId) {
+      var hst = visible.find(function (s) { return s.id === hoveredId })
+      var hpos = hst ? graphPos[hst.id] : null
+      if (hst && hpos) {
+        var tx = Math.min(hpos.x + 14, w - 200), ty = Math.max(60, hpos.y - 34)
+        ctx.fillStyle = 'rgba(7,11,24,.94)'
+        ctx.strokeStyle = 'rgba(108,92,231,.5)'
+        ctx.lineWidth = 1
+        ctx.beginPath(); ctx.roundRect(tx, ty, 180, 52, 8); ctx.fill(); ctx.stroke()
+        ctx.fillStyle = '#9fb3ff'; ctx.font = '10px monospace'
+        ctx.fillText(hst.id, tx + 8, ty + 14)
+        ctx.fillStyle = '#dfe6ff'; ctx.font = '11.5px sans-serif'
+        ctx.fillText((KIND_LABEL[hst.kind] || hst.kind) + ' · 分量 ' + hst.weight + ' · 激活 ' + hst.activation, tx + 8, ty + 30)
+        ctx.fillStyle = '#8fa0c9'; ctx.font = '10px sans-serif'
+        ctx.fillText(hst.sealed ? '被按住了' : hst.private ? '深观层' : hst.thought ? '带判断' : '原话一条', tx + 8, ty + 44)
+      }
+    }
   }
   /** 三维坐标：旋涡臂（按 kind 分臂）× 激活决定半径 × 种子决定相位与盘厚——确定性，轮询不跳。 */
   function star3d(star, kindIndex, kindCount, R) {
@@ -315,12 +482,30 @@
     var rect = canvas.getBoundingClientRect()
     var mx = e.clientX - rect.left
     var my = e.clientY - rect.top
+    mouseX = mx; mouseY = my
+    var tip = $('tip')
+    if (viewMode === 'graph') {
+      hoveredId = nearestGraphNode(mx, my) || ''
+      if (hoveredId) {
+        var st = (S.st && S.st.stars || []).find(function (s) { return s.id === hoveredId })
+        if (st) {
+          var pos = graphPos[hoveredId]
+          tip.style.display = 'block'
+          tip.style.left = Math.min(pos.x + 14, window.innerWidth - 200) + 'px'
+          tip.style.top = Math.max(60, pos.y - 34) + 'px'
+          tip.innerHTML = '<div class="mono">' + esc(st.id) + '</div>' +
+            '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + st.weight + ' · 激活 ' + st.activation + '</div>' +
+            '<div style="color:#8fa0c9">' + (st.sealed ? '被按住了' : st.private ? '深观层' : st.thought ? '带判断' : '原话一条') + '</div>'
+        }
+      } else { tip.style.display = 'none' }
+      return
+    }
+    // 星图模式：原有的悬停拾取
     var best = null, bestD = 17
     for (var i = projected.length - 1; i >= 0; i--) {
       var d = Math.hypot(projected[i].sx - mx, projected[i].sy - my)
       if (d <= bestD) { bestD = d; best = projected[i] }
     }
-    var tip = $('tip')
     if (best) {
       S.hover = best.star
       tip.style.display = 'block'
@@ -338,6 +523,11 @@
       var rect = canvas.getBoundingClientRect()
       var mx = e.clientX - rect.left
       var my = e.clientY - rect.top
+      if (viewMode === 'graph') {
+        var nid = nearestGraphNode(mx, my)
+        if (nid) { S.selected = nid; renderStar() }
+        return
+      }
       var best = null, bestD = 17
       for (var i = projected.length - 1; i >= 0; i--) {
         var d = Math.hypot(projected[i].sx - mx, projected[i].sy - my)
@@ -482,6 +672,12 @@
       .then(function (r) { return r.json() })
       .then(function (j) { out.textContent = (j.ok ? '✅ ' : '❌ ') + (j.note || '') + (j.ms != null ? '（' + j.ms + 'ms）' : '') })
       .catch(function (err) { out.textContent = '没连上：' + err })
+  })
+
+  $('modeToggle').addEventListener('click', function () {
+    viewMode = viewMode === 'graph' ? 'starfield' : 'graph'
+    this.textContent = viewMode === 'graph' ? '关系网' : '星图'
+    hoveredId = ''
   })
 
   poll()
