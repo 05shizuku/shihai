@@ -1069,7 +1069,10 @@ window.__ModuleLoader__.load({
             : h('span', { className: 'shihai-err' }, `❌ ${test.note ?? '自检没过'}`)) : null,
         ),
         h('div', { style: { position: 'relative' } },
-          ShihaiSky({ stars: skyStars, selectedId, onSelect: (st) => setSelectedId(st.id), showPrivate, height: SKY_H }),
+          // ShihaiSky 是带钩子的组件——必须走元素形态（h(ShihaiSky, props)），让它有自己的
+          // 钩子作用域。曾以普通函数直调 + 挂在早退分支之后：首屏少挂六个钩子、数据回来
+          // 再挂全量，React 又卸整树（第二次空白，2026-11-29 干跑渲染器抓的）。
+          h(ShihaiSky, { stars: skyStars, selectedId, onSelect: (st) => setSelectedId(st.id), showPrivate, height: SKY_H }),
           // 左上：身体的此刻（readings 来自 /dsh-body/status 的轮询）
           hudPanel({ left: 12, top: 12, width: 210 },
             h('div', { className: 'shihai-kicker', style: { color: '#9fb3ff', marginBottom: 8 } }, '身体'),
