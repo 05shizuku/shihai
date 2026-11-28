@@ -503,8 +503,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       summary: s,
       nodes: top,
       // 星图（2026-11-29 可视化升级）：全部节点的最小集——设置页识海星图 canvas 的数据源。
-      // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板与星图语义一致。
-      // 最小字段集：id/kind/weight/score/activation/at/状态旗——不帯正文（正文走别的时间线面）。
+      // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板语义一致。
+      // text 供独立星图页（/ui，同伴的鉴权面）点星看档案——注入面不带正文，口径不变。
       stars: book.nodes.map((n) => ({
         id: n.id,
         kind: normKind(n.kind),
@@ -517,6 +517,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         superseded: Boolean(n.superseded),
         private: Boolean(n.private),
         thought: hasThought(n),
+        text: String(n.text ?? '').slice(0, 160),
       })),
       activation: {
         /** 四路的权重，和为 1。写死在代码里，不开面板口子。 */
