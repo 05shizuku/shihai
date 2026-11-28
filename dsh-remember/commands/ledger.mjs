@@ -297,7 +297,9 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     })
     const summary =
       `一共 ${s.total} 条（活着 ${s.alive}，按住 ${s.sealed}，想过三问的 ${s.thought}）；` +
-      `最重的现在 ${s.topScore}（激活值，0 到 1）；` +
+      // 质性激活（识海路线图七，2026-11-28 哲学复审补的漏网数字）：摘要行也曾报
+      // top1 激活小数——同一张回执上一半质性一半小数等于没藏住
+      `最重的那条${activationWordOf(s.topScore)}；` +
       KINDS.map((k) => `${KIND_LABEL[k]} ${s.kinds[k] ?? 0}`).join('、') +
       `；快层 ${fastSum.total} 条（还没掂量 ${fastSum.pending} 条）` +
       `；意图 ${intentSum.total} 条（还没掂量 ${intentPending} 条）`

@@ -135,21 +135,21 @@ test('缘起链不漏 private 正文：deep 与公开种子同批现行后，普
   }
 })
 
-test('情绪流不落 private 正文：deep recall 的现行照常熏习，text 不进 emotion.jsonl / echo.jsonl', async () => {
+test('情绪流照记深观的动静、不落 private 正文：text 打码「（深观）」', async () => {
   const h = harness()
   try {
     const w = await h.tools.get('remember').execute({ text: PRIVATE_TEXT, kind: 'fact', changes: 'x', private: true }, h.exec)
     assert.equal(w.ok, true)
     await h.tools.get('recall').execute({ query: '留给自己的那段话', deep: true }, h.exec)
-    // 情绪流：认得出情绪才有行（认不出不给是设计）——有行也不许带 private 正文
-    let emoRows = []
-    try {
-      emoRows = readFileSync(join(h.dir, 'book', 'emotion.jsonl'), 'utf8')
-        .split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
-    } catch {
-      /* 没认出情绪 = 没这个文件 = 天然不落 */
-    }
-    assert.ok(!emoRows.some((r) => String(r.text ?? '').includes('留给自己的那段话')), `正文不落情绪流（${JSON.stringify(emoRows.map((r) => r.text))}）`)
+    // 哲学复审改的刀口（2026-11-28）：echo/身体/染色三个面都有迹，情绪流单面哑火
+    // 比整笔瞒更不诚实——照记，text 打码（藏正文不藏动静）
+    const emoRows = readFileSync(join(h.dir, 'book', 'emotion.jsonl'), 'utf8')
+      .split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
+    assert.ok(
+      emoRows.some((r) => r.ref === w.id && r.text === '（深观）'),
+      `深观现行的情绪照记、正文打码（${JSON.stringify(emoRows.map((r) => ({ ref: r.ref, text: r.text })))}）`,
+    )
+    assert.ok(!emoRows.some((r) => String(r.text ?? '').includes('留给自己的那段话')), `正文绝不落情绪流（${JSON.stringify(emoRows.map((r) => r.text))}）`)
     // 熏习照记：deep recall 也是现行——echo 行的 text 只含她自己敲的查询词（设计如此）
     const echoRows = readFileSync(join(h.dir, 'book', 'echo.jsonl'), 'utf8')
       .split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
@@ -225,6 +225,27 @@ test('forget 的留痕行盖 private 旗（write 留痕路不丢旗，2026-11-28
     const forgetRow = rows.find((r) => r.note === 'forget:fade' && r.id === w.id)
     assert.ok(forgetRow, '留痕行在')
     assert.equal(forgetRow.private, true, '留痕行盖 private 旗（旗在留痕路不丢）')
+  } finally {
+    h.cleanup()
+  }
+})
+
+// 深观层的出口不继承（2026-11-28 设计复审拍板）：智/思量是新的公开条目——
+// 转化与思量是她的落笔，不硬限制；但回执要出声让她知道种子在深观层
+test('transform/narrate 的回执为深观种子出声（出口不继承，2026-11-28 回归钉）', async () => {
+  const h = harness()
+  try {
+    const seed = await h.tools.get('remember').execute({ text: PRIVATE_TEXT, kind: 'fact', changes: 'x', private: true }, h.exec)
+    assert.equal(seed.ok, true)
+    const tr = await h.tools.get('transform').execute({ seedId: seed.id, insight: '明白了：藏起来的话也有分量', known: 'x' }, h.exec)
+    assert.equal(tr.ok, true, `转化成（${tr.note}）`)
+    assert.ok(tr.note.includes('深观'), `transform 回执出声（${tr.note}）`)
+    const nar = await h.tools.get('narrate').execute({ narrative: '最近把一句心里话收进了那一层。', refs: [seed.id], changes: 'x' }, h.exec)
+    assert.equal(nar.ok, true, `思量成（${nar.note}）`)
+    assert.ok(nar.note.includes('深观'), `narrate 回执出声（${nar.note}）`)
+    // 智不继承 private：它是新的公开条目（普通 recall 翻得到智）
+    const normal = await h.tools.get('recall').execute({ query: '藏起来的话也有分量' }, h.exec)
+    assert.ok(normal.items.some((x) => x.includes('藏起来的话也有分量')), '智是新的公开条目（普通 recall 翻得到）')
   } finally {
     h.cleanup()
   }

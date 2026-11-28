@@ -396,7 +396,10 @@ export function makeNode(input = {}, now = Date.now()) {
     moodAt: normMood(src.moodAt),
     /** 深观层（识海路线图七，2026-11-28 拍板）：写给自己的一层——不进任何注入段（含 solo）、
      *  普通 recall 不翻、翻身位不回流、瀑流只计数不出文本；recall 带 deep=true 才见。
-     *  写下那一刻定死（只增不改）：节点没有「解除 private」的操作。 */
+     *  写下那一刻定死（只增不改）：节点没有「解除 private」的操作。
+     *  命名注意（2026-11-28 设计复审拍板）：这个 `private` 与受众档 audience:'private'
+     *  （私聊场）是**两个词**——一个是「只进自己眼」，一个是「私聊这一场」；
+     *  过滤时两道 AND，谁也不代表谁。不改字段名（盘上已有 private 节点，迁移不值）。 */
     private: Boolean(src.private),
     tags,
     refs,

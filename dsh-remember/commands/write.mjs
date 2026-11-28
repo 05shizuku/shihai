@@ -219,11 +219,19 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
     const droppedNote = dropped.length
       ? `（剔除了 ${dropped.length} 条事件/未知引用：${dropped.slice(0, 3).join('、')}${dropped.length > 3 ? '…' : ''}）`
       : ''
+    // 深观层（识海路线图七）：引用了 private 种子的思量是**新的公开条目**，不继承 private——
+    // 回执出声让她知道（思量是她的新话，写什么她自己定；但引用关系要照出来）
+    const privateRefs = kept
+      .map((id) => findNode(id))
+      .filter((n) => n && n.private)
+    const privateNote = privateRefs.length
+      ? `（引用的 ${privateRefs.length} 条种子在深观层——思量不继承深观，是新的公开条目，写时自觉）`
+      : ''
     // 无根之思（定案 F5）：refs 没给的思量在回执上标出来——链照接，根留白
     const rootNote = kept.length ? `引 ${kept.length} 条种子` : '无根之思（思量不必都从种子长出来，但长出来的要留 refs）'
     const prevNote = node.prev ? ` · 上一条 ${node.prev}（${relTime(head.at, t)}）` : ' · 链的第一环'
     log(`思量 ${node.id} · ${rootNote}${node.prev ? ` · 接 ${node.prev}` : ''}`)
-    return { ok: true, id: node.id, note: `${rootNote}${prevNote}${droppedNote}` }
+    return { ok: true, id: node.id, note: `${rootNote}${prevNote}${droppedNote}${privateNote}` }
   }
 
   /* ---------------- transform：转识成智（一种子一转化，链式升华） ---------------- */
@@ -287,7 +295,13 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
       log(`原话层写不进去：${String(err?.message ?? err).slice(0, 200)}`)
     }
     log(`转识成智 ${node.id} ← ${seed.id}（${kind}）`)
-    return { ok: true, id: node.id, note: `从 ${seed.id} 提炼 · 已盖转化旗` }
+    // 深观层（识海路线图七）：智是**新的公开条目**，不继承 private——
+    // 转化是她的落笔，insight 是她自己的新话；但回执要出声，让她知道这颗种子在深观层
+    return {
+      ok: true,
+      id: node.id,
+      note: `从 ${seed.id} 提炼 · 已盖转化旗${seed.private ? '（原种子在深观层——智不继承深观，是新的公开条目，写时自觉）' : ''}`,
+    }
   }
 
   return { forget, narrate, transform }

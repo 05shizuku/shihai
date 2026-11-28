@@ -300,17 +300,17 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     const note = noteParts.join('；')
     // 账本被翻也是一件真事 —— 情绪流听这个。
     // 同一分钟里翻同一条只算一次；隔了半小时再翻，算新的（人被提醒一次和被提醒十次不一样）。
-    // 深观层（识海路线图七）：private 条的现行照常熏习（echo 是诚实的账），
-    // 但正文不落情绪流——emotion_state 会渲染行文，private 正文不落任何新面（2026-11-28 审核）。
+    // 深观层（识海路线图七，2026-11-28 哲学复审改刀口）：private 的现行照记情绪流——
+    // echo/身体/染色三个面都有迹，情绪流单面哑火比整笔瞒更不诚实；藏的是正文不是动静
+    //（text 打码「（深观）」，先例=缘起链 deep 打码；ref/id/颜色/强度照实）。
     if (list.length) {
       const bucket = Math.floor(t / (30 * 60_000))
       for (const n of list.slice(0, 5)) {
-        if (n.private) continue
         emo.noteEmotion({
           source: 'recall',
           ref: n.id,
           at: t,
-          text: String(n.text ?? '').slice(0, 120),
+          text: n.private ? '（深观）' : String(n.text ?? '').slice(0, 120),
           dedupeKey: `recall|${n.id}|${bucket}`,
         })
       }

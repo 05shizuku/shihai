@@ -11,6 +11,10 @@
 // exam-v1.1 修靶记录：#24 原靶 r_z46voe 已 superseded（她重写过同一句「自由」，
 // 现役 r_132dgv4），靶改 r_132dgv4/r_14qykt3——冻结集只做版本化修正，不悄悄改。
 // 纪律：--frozen 的题集已冻结（exam-v1），任何调参不许据它做——调参只许在 draft 上。
+// 语义分叉注意（2026-11-28）：本跑分器读裸账（memory.json 全量节点，不滤 private、
+// 不带 conditions/跃升）——它量的是检索相关性本身。生产 recall 的深观层过滤、
+// 待众缘跃升若语义变化，须同步评估这里要不要 mirror（对齐「跑分必须 mirror 生产」
+// 的负题纪律）；目前 rankByQuery 与两条新机制无交集，数字与基线一致。
 import { homedir } from 'node:os'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
