@@ -217,8 +217,8 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 小徽章：数值型的一眼可读。 */
-    function Chip({ children } = {}) {
+    /** 小徽章：数值型的一眼可读（children 直传——数组也行）。 */
+    function Chip(children) {
       return h('span', { className: 'shihai-chip' }, children)
     }
 
@@ -903,6 +903,11 @@ window.__ModuleLoader__.load({
       const [form, setForm] = useState(null)
       const [busy, setBusy] = useState(false)
       const [note, setNote] = useState('')
+      // 星图 HUD 的两个状态——必须在所有早退分支**之前**声明：首屏 status=null 会早退，
+      // 钩子挂一半、数据回来再挂全量，React 会以「钩子数不匹配」卸掉整棵树（空白页，
+      // 2026-11-29 热修——这颗雷是重设计时把钩子写进 hudBlock 里埋下的）。
+      const [selectedId, setSelectedId] = useState('')
+      const [showPrivate, setShowPrivate] = useState(false)
 
       const load = useCallback(async (force) => {
         try {
@@ -1013,8 +1018,6 @@ window.__ModuleLoader__.load({
       // ---------------------------------------------------------------- 识海星图 HUD（2026-11-29：总览升维成星海）
       // 每颗星是一条记忆（亮度=激活、颜色=种类、大小=分量）；四周 HUD：身体条/账本徽章/
       // 选中星档案/时间线/深观显形。总开关、保存、自检都在顶栏——功能与旧总览一一对应。
-      const [selectedId, setSelectedId] = useState('')
-      const [showPrivate, setShowPrivate] = useState(false)
       const SKY_H = 520
       const skyStars = status.stars ?? []
       const selected = selectedId ? skyStars.find((x) => x.id === selectedId) : null
