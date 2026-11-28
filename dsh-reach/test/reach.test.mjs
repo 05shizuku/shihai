@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 
 import {
   STATUS,
+  TRIGGER_DUE,
   applyConfigPatch,
   describeWhen,
   inScope,
@@ -23,8 +24,10 @@ import {
   parseUrge,
   parseWhen,
   renderCheckInText,
+  renderDeliveryPrompt,
   renderDeliveryText,
   renderGreetText,
+  renderUrgeText,
   sanitize,
   toHHMM,
 } from '../lib/reach.js'
@@ -400,4 +403,40 @@ test('renderGreetText：显式仪式口径 + refs 指到册行（R3）', () => {
   assert.ok(text.includes('问候灯'), '抬头在')
   assert.ok(text.includes('显式仪式'), '不伪装成自主（拆灯方案 §二的分界）')
   assert.ok(text.includes('m-100'), 'refs 指到册行')
+})
+
+// ------------------------------------------------- 2026-11-28 审核修复的三颗钉
+test('灯的保鲜有上界：未来的灯不叫（2026-11-28 回归钉）', () => {
+  // 病史：保鲜判据只有下界（now - at > freshMs）——at 在未来时差值是负数恒过，
+  // 钟回拨/写灯方时钟偏快的灯一直「新鲜」，保质期闸形同虚设。
+  const now = Date.now()
+  const win = { checkInWindowStart: '00:00', checkInWindowEnd: '24:00' }
+  const base = { lampKind: 'urge', active: true, dryrun: false, token: 'u_f', impulse: 1.2, threshold: 1.0, reasons: [], hint: 'h' }
+  assert.equal(parseUrge({ ...base, at: now - 1000 }, now, win).ok, true, '新鲜灯照常认')
+  assert.equal(parseUrge({ ...base, at: now - 40 * 60_000 }, now, win).ok, false, '旧灯照旧拒')
+  assert.equal(parseUrge({ ...base, at: now + 10 * 60_000 }, now, win).ok, false, '未来的灯拒（上界 1 分钟容钟面小误差）')
+  const g = { lampKind: 'greet', active: true, dryrun: false, token: 'g_f', reason: 'r', referral: null, hint: 'h' }
+  assert.equal(parseGreet({ ...g, at: now + 10 * 60_000 }, now, win).ok, false, '问候灯同口径')
+})
+
+test('灯文消毒：reasons/hint/mid 里的 {{ }} 换全角（2026-11-28 回归钉）', () => {
+  // 病史：renderDeliveryText 对 text/note 过 sanitize，renderUrgeText/renderGreetText 没过——
+  // 灯文件是家里脚本拼的字（可能带回聊天原文），一个 {{xxx}} 就能让 sc.prompt 的组装报错。
+  const t = renderUrgeText({ at: Date.now(), intensity: 1.2, threshold: 1.0, reasons: ['他说 {{name}} 的事'], hint: 'speak --x {{token}}' })
+  assert.ok(!t.includes('{{'), `双大括号不再直出（${t.slice(0, 140)}）`)
+  assert.ok(t.includes('｛｛'), '全角替换落地')
+  const g = renderGreetText({ at: Date.now(), referral: { mid: 'm-{{x}}' }, hint: '{{hint}}' })
+  assert.ok(!g.includes('{{'), 'greet 同口径')
+})
+
+test('renderDeliveryPrompt：递话正文带自标记与原话（2026-11-28 回归钉——R3 标记热修的递话补口）', () => {
+  // 病史：递送一直只投裸触发句「（到点了）」，真话只挂在段落里——冷会话起得慢或
+  // attachDelivery 没挂上时，被叫醒那轮只看到「（到点了）」，会当用户提问胡答。
+  const entry = { id: 'r_1', text: '记得提醒他喝水', note: '他最近老忘', createdAt: Date.now() }
+  const p = renderDeliveryPrompt(entry)
+  assert.ok(p.startsWith(TRIGGER_DUE), '裸触发句开头（与另外三路同形状）')
+  assert.ok(p.includes('不是用户发的消息'), '自标记在正文里')
+  assert.ok(p.includes('记得提醒他喝水'), '原话在正文里——段落挂不上话也不丢')
+  assert.ok(p.includes('他最近老忘'), 'note 同车')
+  assert.ok(!p.includes('{{'), 'text/note 过 sanitize')
 })

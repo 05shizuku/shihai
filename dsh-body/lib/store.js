@@ -81,21 +81,47 @@ export function instanceStillOwner(lock) {
  * 文件不存在 = 合法首次启动，不响。
  */
 export function loadState(file, nowMs, makeDefault, onProblem = null) {
-  const raw = readJsonSafe(file, null)
+  // 先分清「读不到」（IO/锁：EBUSY、杀软锁——readJsonSafe 的 catch 把它和真坏吞成
+  // 同一个 null）与「读出来但认不出」（真坏）。坏文件改名这条路挂在所有读路径上时，
+  // 一次瞬时读失败就会把好文件改名、身体清零（2026-11-28 审核拆分）：只有真坏才动文件。
+  let raw = null
+  let broken = false
+  const present = Boolean(file) && existsSync(file)
+  if (present) {
+    let text = null
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch {
+      text = null
+    }
+    if (text != null) {
+      try {
+        raw = JSON.parse(text)
+        if (raw == null) raw = null
+      } catch {
+        broken = true
+        raw = null
+      }
+    }
+  }
   if (!raw || typeof raw !== 'object') {
     const empty = makeDefault(nowMs)
-    if (file && existsSync(file)) {
+    if (present) {
       let kept = ''
-      try {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-        const bak = `${file}.bad-${stamp}.bak`
-        renameSync(file, bak)
-        kept = bak
-      } catch {
-        kept = ''
+      if (broken) {
+        try {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+          const bak = `${file}.bad-${stamp}.bak`
+          renameSync(file, bak)
+          kept = bak
+        } catch {
+          kept = ''
+        }
       }
       try {
-        if (typeof onProblem === 'function') onProblem({ file, kept })
+        // state 一并递出去（2026-11-28 审核补）：恢复默认时游标要由调用方拨到现有行数，
+        // 不然 mood-events.jsonl 全量重放（几周的夸/骂一次性折进刚初始化的心情）。
+        if (typeof onProblem === 'function') onProblem({ file, kept, broken, state: empty })
       } catch {
         /* 回调炸了不挡启动 */
       }

@@ -147,6 +147,12 @@ export function applyConfigPatch({ overrides = {}, effective = {}, patch = {} } 
             rejected.push({ key: `meals.${id}.label`, reason: '不超过十二个字' })
             continue
           }
+          // 注入文本的硬不变量：身体段里不许有阿拉伯数字——餐名是配置里来的字符串，
+          // 带 0-9 的名字（如「加班餐9点」）会被数字不变量测试拦下，这里当场拒（2026-11-28 审核补）。
+          if (/[0-9０-９]/.test(s)) {
+            rejected.push({ key: `meals.${id}.label`, reason: '别带数字——身体段里不报数字' })
+            continue
+          }
           meal.label = s
           touched = true
         }

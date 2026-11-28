@@ -9,6 +9,7 @@ import {
   filterImageSources,
   imageSegment,
   inlineBase64Segments,
+  isTrustedImageHost,
   parsePhotoMarkers,
   photoExt,
   photoLines,
@@ -89,6 +90,9 @@ test('safePhotoName 去掉路径和怪符号', () => {
   assert.equal(safePhotoName('', '.png'), 'photo.png')
 })
 
+// 收图域名白名单（2026-11-28 审核补）：假 fetch 不看 URL，但域名得用可信的
+const TRUSTED = 'https://multimedia.nt.qq.com.cn'
+
 test('downloadPhotos 下图落盘，坏链和超大的记失败', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'amikar-photos-'))
   try {
@@ -98,7 +102,7 @@ test('downloadPhotos 下图落盘，坏链和超大的记失败', async () => {
       headers: { get: (k) => (k === 'content-type' ? 'image/png' : null) },
       arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer
     })
-    const saved = await downloadPhotos([{ url: 'https://x/a.png' }], { dir, fetchImpl: fakeFetch, prefix: 'g-1' })
+    const saved = await downloadPhotos([{ url: `${TRUSTED}/a.png` }], { dir, fetchImpl: fakeFetch, prefix: 'g-1' })
     assert.equal(saved.length, 1)
     assert.equal(saved[0].ok, true)
     assert.equal(saved[0].bytes, 4)
@@ -109,12 +113,40 @@ test('downloadPhotos 下图落盘，坏链和超大的记失败', async () => {
     assert.equal(bad[0].ok, false)
     assert.match(bad[0].error, /http/)
 
-    const tooBig = await downloadPhotos([{ url: 'https://x/b.png' }], { dir, fetchImpl: fakeFetch, maxBytes: 2 })
+    const tooBig = await downloadPhotos([{ url: `${TRUSTED}/b.png` }], { dir, fetchImpl: fakeFetch, maxBytes: 2 })
     assert.equal(tooBig[0].ok, false)
     assert.match(tooBig[0].error, /太大/)
 
     const none = await downloadPhotos([], { dir, fetchImpl: fakeFetch })
     assert.deepEqual(none, [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// 回归钉（2026-11-28 审核）：收图曾经「给什么抓什么」——群友一条
+// [CQ:image,url=http://127.0.0.1:…] 能让桥抓内网响应落盘、路径递进会话被复述
+//（SSRF→内网数据外带）。名单外只记直链不落盘。
+test('isTrustedImageHost：QQ 多媒体域认、内网/环回/怪域拒（2026-11-28 回归钉）', () => {
+  assert.equal(isTrustedImageHost('https://multimedia.nt.qq.com.cn/x.jpg'), true)
+  assert.equal(isTrustedImageHost('https://gchat.qpic.cn/a.jpg'), true)
+  assert.equal(isTrustedImageHost('https://evil.qq.com.evil.cn/a.jpg'), false, '后缀伪装不认')
+  assert.equal(isTrustedImageHost('http://127.0.0.1:5099/secret'), false, '环回不落盘')
+  assert.equal(isTrustedImageHost('http://192.168.1.10/a.jpg'), false, '内网不落盘')
+  assert.equal(isTrustedImageHost('file:///C:/win.ini'), false, '非 http 不落盘')
+  assert.equal(isTrustedImageHost('not a url'), false, '烂串不炸')
+})
+
+test('downloadPhotos：名单外的域名只记直链不落盘（2026-11-28 回归钉）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'amikar-photos-'))
+  try {
+    let called = 0
+    const fakeFetch = async () => { called++; return { ok: true, status: 200, headers: { get: () => 'image/png' }, arrayBuffer: async () => new Uint8Array([1]).buffer } }
+    const out = await downloadPhotos([{ url: 'http://127.0.0.1:5099/secret.jpg' }], { dir, fetchImpl: fakeFetch })
+    assert.equal(out[0].ok, false)
+    assert.match(out[0].error, /内网探测/)
+    assert.equal(called, 0, '一次 fetch 都不发')
+    assert.equal(existsSync(join(dir, 'photo-1.jpg')), false, '盘上没落文件')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -133,7 +165,10 @@ test('downloadPhotos 一条消息最多存 maxCount 张', async () => {
         arrayBuffer: async () => new Uint8Array([1]).buffer
       }
     }
-    const saved = await downloadPhotos([{ url: 'https://x/1.jpg' }, { url: 'https://x/2.jpg' }, { url: 'https://x/3.jpg' }], { dir, fetchImpl: fakeFetch, maxCount: 2 })
+    const saved = await downloadPhotos(
+      [{ url: `${TRUSTED}/1.jpg` }, { url: `${TRUSTED}/2.jpg` }, { url: `${TRUSTED}/3.jpg` }],
+      { dir, fetchImpl: fakeFetch, maxCount: 2 },
+    )
     assert.equal(saved.length, 2)
     assert.equal(n, 2)
   } finally {

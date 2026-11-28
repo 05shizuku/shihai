@@ -248,6 +248,31 @@ test('身体段会点出刚吃过的饭和还压在心上的那句话', () => {
   assert.ok(text.includes('有人夸了一句'), text)
 })
 
+// ------------------------------------------------- 2026-11-28 审核修复的两颗钉
+test('parseHHMM：全角冒号/一位分钟也认（2026-11-28 回归钉，与 reach 同口径）', () => {
+  // 病史：旧版只认半角冒号+两位分钟——直接编辑 config.json 写 "7:5"/"8：30" 返回 null，
+  // 睡眠窗静默关闭、这顿饭永远不到点，无任何告警。
+  assert.equal(parseHHMM('7:5'), 7 * 60 + 5, '一位分钟收')
+  assert.equal(parseHHMM('8：30'), 8 * 60 + 30, '全角冒号收')
+  assert.equal(parseHHMM('24:00'), null, '越界照旧拒')
+  assert.equal(parseHHMM('8:70'), null, '分钟越界照旧拒')
+  assert.equal(parseHHMM('nope'), null, '乱串照旧拒')
+})
+
+test('身体段数字不变量扛得住带数字的餐名/原因/错饭名（2026-11-28 回归钉）', () => {
+  // 病史：label 来自 config、reason 可能来自外部文本——入口不滤数时数字直达 system prompt。
+  // 修后出口统一洗：不信任入口。
+  const st = {
+    ...defaultState(at(9, 0).getTime()),
+    lastMeal: { id: 'lunch', at: new Date(at(9, 0).getTime()).toISOString(), fill: 45, label: '加班餐9点' },
+    lastMoodEvent: { at: new Date(at(9, 0).getTime()).toISOString(), reason: '心率118上来了' },
+    missed: ['夜宵11点'],
+  }
+  const text = renderBody(st, at(9, 30).getTime())
+  assert.ok(text.includes('刚吃过'), '刚吃过的那顿还在说')
+  assert.ok(!/[0-9０-９]/.test(text), `数字被洗掉（${text}）`)
+})
+
 // ---------- 加饭：他添了饭钱，不等饭点也算吃过 ----------
 
 test('detectTopUp：只认涨，不认掉；没有基准不算；掉到零也不触发', () => {

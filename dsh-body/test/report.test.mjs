@@ -54,6 +54,23 @@ test('三餐：窗口分钟数与标签也校验', () => {
   assert.equal(r.overrides.meals.find((m) => m.id === 'lunch').windowMinutes, 45)
 })
 
+// 回归钉（2026-11-28 审核）：餐名是配置里来的字符串，带数字的名字（「加班餐9点」）
+// 曾直达 system prompt——「身体段不报数字」是硬不变量，这里当场拒。
+test('餐名带数字当场拒（2026-11-28 回归钉）', () => {
+  const bad = applyConfigPatch({
+    overrides: {},
+    effective: { meals: MEALS },
+    patch: { meals: [{ id: 'lunch', label: '加班餐9点' }] },
+  })
+  assert.ok(bad.rejected.some((x) => x.key === 'meals.lunch.label'), `带数字的餐名拒（${JSON.stringify(bad.rejected)}）`)
+  const ok = applyConfigPatch({
+    overrides: {},
+    effective: { meals: MEALS },
+    patch: { meals: [{ id: 'lunch', label: '加班餐' }] },
+  })
+  assert.equal(ok.rejected.length, 0, '不带数字照常收')
+})
+
 test('标量：超范围拒绝，布尔只收 true/false', () => {
   const r = applyConfigPatch({
     overrides: {},

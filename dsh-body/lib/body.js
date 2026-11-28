@@ -16,9 +16,12 @@ export function clamp(v, lo, hi) {
   return n < lo ? lo : n > hi ? hi : n
 }
 
-/** 'HH:MM' → 一天内的分钟数；非法返回 null */
+/** 'HH:MM' → 一天内的分钟数；非法返回 null。
+ *  宽松版（2026-11-28 审核补，与 dsh-reach 同口径）：全角冒号认、分钟一位也收——
+ *  旧版只认半角冒号+两位分钟，直接编辑 config.json 写 "7:5"/"8：30" 会让睡眠窗/
+ *  餐点静默消失（返回 null → 睡眠窗关闭/这顿饭永远不到点，无告警）。 */
 export function parseHHMM(s) {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(String(s ?? '').trim())
+  const m = /^(\d{1,2})\s*[:：]\s*(\d{1,2})$/.exec(String(s ?? '').trim())
   if (!m) return null
   const h = Number(m[1])
   const mi = Number(m[2])
@@ -444,6 +447,11 @@ export function moodLine(state) {
   return '心里平平的，没什么起伏。'
 }
 
+/** 注入文本的硬不变量是不出现阿拉伯数字——label/reason 这类自配置与外部文件的字符串
+ *  不滤数，用户把餐名改成「加班餐9点」、外部脚本写「心率118」，数字就直达 system prompt。
+ *  出口统一洗（2026-11-28 审核补），不信任入口。 */
+const stripDigits = (s) => String(s ?? '').replace(/[0-9０-９]/g, '')
+
 function lastMealNote(state, nowMs) {
   const lm = state?.lastMeal
   if (!lm?.at) return ''
@@ -457,13 +465,13 @@ function lastMealNote(state, nowMs) {
   }
   if (fill <= 0) return '到了饭点，桌上什么也没有，没吃上。'
   if (fill < 10) return '到了饭点，只沾了点水，胃里还是空的。'
-  return `刚吃过${lm.label ?? '饭'}，身上暖和了一点。`
+  return `刚吃过${stripDigits(lm.label) || '饭'}，身上暖和了一点。`
 }
 
 function missedNote(state) {
   const missed = state?.missed
   if (!Array.isArray(missed) || !missed.length) return ''
-  return `${missed.join('、')}没吃上。`
+  return `${missed.map(stripDigits).join('、')}没吃上。`
 }
 
 function moodNote(state, nowMs) {
@@ -471,7 +479,7 @@ function moodNote(state, nowMs) {
   if (!ev?.at) return ''
   const t = Date.parse(ev.at)
   if (!Number.isFinite(t) || nowMs - t < 0 || nowMs - t > 6 * 3600000) return ''
-  return `${ev.reason}，还在心里。`
+  return `${stripDigits(ev.reason)}，还在心里。`
 }
 
 export function renderBody(state, nowMs = Date.now()) {

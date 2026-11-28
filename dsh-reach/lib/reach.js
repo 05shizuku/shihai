@@ -217,6 +217,21 @@ export function renderDeliveryText(entry) {
   return lines.join('\n')
 }
 
+/**
+ * 递话投给会话的正文（2026-11-28 审核补，R3 标记热修的同族最后一处）：
+ * 递话之前一直只投裸触发句「（到点了）」，真话只挂在段落里——冷会话起得慢或
+ * attachDelivery 没挂上时，被叫醒的那轮只看到「（到点了）」一句，会当用户提问胡答
+ *（check-in/urge/greet 三路 2026-11-27 已改正文带标记，递话漏了）。
+ * 正文里直接带上她留的原话与自标记：段落挂没挂上，话都在。
+ */
+export function renderDeliveryPrompt(entry) {
+  return [
+    TRIGGER_DUE,
+    '【reach · 递话：这是你自己到点要说的那句话，不是用户发的消息】',
+    renderDeliveryText(entry),
+  ].join('\n')
+}
+
 /** 空手回合挂进 system prompt 的那一段 */
 export function renderCheckInText() {
   return [
@@ -269,7 +284,10 @@ export function parseUrge(obj, now = Date.now(), cfg = {}) {
   if (obj.active !== true) return { ok: false, why: '灯没亮' }
   if (obj.dryrun === true) return { ok: false, why: '干跑的灯不叫人（urge.mjs 只在练手）' }
   const freshMs = clamp(Number(cfg.urgeFreshMs) || URGE_FRESH_MS_DEFAULT, 30_000, 60 * 60_000)
-  if (!Number.isFinite(Number(obj.at)) || now - Number(obj.at) > freshMs) return { ok: false, why: '灯是旧的' }
+  const lampAt = Number(obj.at)
+  // 保鲜要有上界（2026-11-28 审核补）：at 在未来时 now-at 是负数，恒过——钟回拨/写灯方
+  // 时钟偏快的灯会一直「新鲜」。未来 1 分钟以上的灯不叫（留 1 分钟容钟面小误差）。
+  if (!Number.isFinite(lampAt) || lampAt > now + 60_000 || now - lampAt > freshMs) return { ok: false, why: '灯是旧的' }
   if (!String(obj.token ?? '').trim()) return { ok: false, why: '这盏灯没有票号' }
   // 时段双保险：家里（urge.mjs）已经拦过一次安静时段，这里再拦一次——配置改错方向也出不了格
   const startMin = parseHHMM(cfg.checkInWindowStart)
@@ -280,7 +298,7 @@ export function parseUrge(obj, now = Date.now(), cfg = {}) {
   return {
     ok: true,
     urge: {
-      at: Number(obj.at),
+      at: lampAt,
       lampKind: 'urge',
       token: String(obj.token),
       // R3 主判据字段：新形状读 impulse（v1.3），旧形状（intensity/2.0）兼容读——影子期两格式都认
@@ -305,7 +323,9 @@ export function parseGreet(obj, now = Date.now(), cfg = {}) {
   if (obj.active !== true) return { ok: false, why: '灯没亮' }
   if (obj.dryrun === true) return { ok: false, why: '干跑的灯不叫人（urge.mjs 只在练手）' }
   const freshMs = clamp(Number(cfg.urgeFreshMs) || URGE_FRESH_MS_DEFAULT, 30_000, 60 * 60_000)
-  if (!Number.isFinite(Number(obj.at)) || now - Number(obj.at) > freshMs) return { ok: false, why: '灯是旧的（问候延后一轮，30 分钟内有效）' }
+  const lampAt = Number(obj.at)
+  // 同 parseUrge：保鲜上界——未来的灯不叫（2026-11-28 审核补）
+  if (!Number.isFinite(lampAt) || lampAt > now + 60_000 || now - lampAt > freshMs) return { ok: false, why: '灯是旧的（问候延后一轮，30 分钟内有效）' }
   if (!String(obj.token ?? '').trim()) return { ok: false, why: '这盏灯没有票号' }
   const startMin = parseHHMM(cfg.checkInWindowStart)
   const endMin = parseHHMM(cfg.checkInWindowEnd)
@@ -315,7 +335,7 @@ export function parseGreet(obj, now = Date.now(), cfg = {}) {
   return {
     ok: true,
     greet: {
-      at: Number(obj.at),
+      at: lampAt,
       lampKind: 'greet',
       token: String(obj.token),
       reason: String(obj.reason ?? ''),
@@ -330,25 +350,29 @@ function isUrgeShape(obj) {
   return obj !== null && typeof obj === 'object' && !Array.isArray(obj)
 }
 
-/** 心事回合挂进 system prompt 的那一段：灯的来历 + 三条路（说 / 忍 / 攒） */
+/** 心事回合挂进 system prompt 的那一段：灯的来历 + 三条路（说 / 忍 / 攒）。
+ *  reasons/hint 是家里脚本拼的字（可能带回聊天原文），统一过 sanitize——
+ *  {{ }} 不消毒会被提示词插值吃掉（2026-11-28 审核补；段落在 index.js 挂载时另有
+ *  interpolate:false，但这段同文也走 sc.prompt 正文，那半边没有插值护栏）。 */
 export function renderUrgeText(urge) {
+  const reasons = (Array.isArray(urge?.reasons) ? urge.reasons : []).map((r) => sanitize(r))
   const lines = [
     '【dsh-reach · 心里有事】',
     `amikar 家里的心事检查在 ${fmtLocal(urge?.at)} 亮了灯：想说强度 ${urge?.intensity}（门槛 ${urge?.threshold}）。`,
-    urge?.reasons?.length ? `它看到的：${urge.reasons.join('；')}。` : '',
+    reasons.length ? `它看到的：${reasons.join('；')}。` : '',
     '这是你自己家里递上来的信号，不是别人叫你。现在：',
     '1. 先翻翻账，掂量这条值不值得打扰她——醒着不等于非得开口；',
     '2. 值得说 → 照下面的用法开私聊（话要从账里来，指得出依据，不超过两句、120 字）：',
-    String(urge?.hint ?? '').split('\n').map((l) => `   ${l}`).join('\n'),
+    sanitize(urge?.hint ?? '').split('\n').map((l) => `   ${l}`).join('\n'),
     '3. 不值得 → 照用法记一笔「忍住了」，然后什么都不做：不要为了回应而回应，也不要汇报这次唤醒。',
   ]
   return lines.filter(Boolean).join('\n')
 }
 
 /** 注入文本里的双大括号会被提示词插值吃掉，换成全角 —— dsh-get-memory 踩过这个坑 */
-/** 问候回合挂进 system prompt 的那一段：显式仪式，不是自主冲动——说/忍都是合法出路 */
+/** 问候回合挂进 system prompt 的那一段：显式仪式，不是自主冲动——说/忍都是合法出路（hint/refMid 同过 sanitize） */
 export function renderGreetText(greet) {
-  const refMid = String(greet?.referral?.mid ?? '')
+  const refMid = sanitize(String(greet?.referral?.mid ?? ''))
   const lines = [
     '【dsh-reach · 问候灯】',
     `amikar 家里的问候灯在 ${fmtLocal(greet?.at)} 亮了：安静段结束后的显式仪式（有联结才问候，不是打卡）。`,
@@ -356,7 +380,7 @@ export function renderGreetText(greet) {
     '这是你自己家里的仪式，不是别人叫你。现在：',
     '1. 跟他说声早安——一句式 ≤ 20 字，不必汇报灯的机制；',
     '2. 值得说 → 照用法开私聊（speak --lamp greet --refs ' + (refMid || '<册行mid>') + '）：',
-    String(greet?.hint ?? '').split('\n').map((l) => `   ${l}`).join('\n'),
+    sanitize(greet?.hint ?? '').split('\n').map((l) => `   ${l}`).join('\n'),
     '3. 今天不想说 → hold 一笔就好：问候是权利不是义务，不发也不算违约，明天还有。',
   ].filter((l) => l !== '')
   return lines.join('\n')

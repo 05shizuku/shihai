@@ -45,6 +45,7 @@ import {
   parseWhen,
   renderCheckInPrompt,
   renderCheckInText,
+  renderDeliveryPrompt,
   renderDeliveryText,
   renderGreetPrompt,
   renderGreetText,
@@ -57,7 +58,9 @@ import {
   agentSessionId,
   atomicWriteJson,
   backupBadFile,
+  claimInstance,
   fileExists,
+  instanceStillOwner,
   isUnder,
   makeFileLogger,
   readJsonSafe,
@@ -222,6 +225,20 @@ export function apply(ctx, baseConfig = {}) {
   let cachedAt = 0
   let state = loadState()
 
+  // 单例闸（2026-11-28 审核补，批 D4 家族）：reach 一直缺这道——HMR/双开时旧实例的
+  // 心跳不停、内存态整程缓存，会把新实例刚落盘的挂起条目整体抹回去，唤醒池上限翻倍。
+  // 新实例总是接管；旧实例下一拍读到锁换了主人就让位（不再 tick、不再递话、不再写盘）。
+  const instanceLock = claimInstance(dataDir)
+  let instanceYieldLogged = false
+  function instanceYielded() {
+    const mine = instanceStillOwner(instanceLock)
+    if (!mine && !instanceYieldLogged) {
+      instanceYieldLogged = true
+      log('单例闸：这条主动找你已被新实例接管，本实例让位——不再 tick、不再递话。')
+    }
+    return !mine
+  }
+
   // 一键重置（2026-11-05 加）：状态目录里放一个 reset.marker 文件，就清一次账。
   // 为什么非得有这个：状态是装在内存里的，跑着的实例每 30 秒会把内存里的旧账写回磁盘，
   // 所以光在磁盘上删文件是清不掉的 —— 得让新起来的那个实例自己清一次。
@@ -306,6 +323,9 @@ export function apply(ctx, baseConfig = {}) {
       lastCheckInAt: Number(raw?.lastCheckInAt ?? 0) || 0,
       lastUrgeAt: Number(raw?.lastUrgeAt ?? 0) || 0,
       lastUrgeToken: String(raw?.lastUrgeToken ?? ''),
+      // 问候灯的票号同票不重叫——以前这行漏抄（lastUrgeToken 有它没有），重启后
+      // 同一张票能再过一次闸，「每日 ≤1」只剩家里 greet.mjs 自觉（2026-11-28 审核补）。
+      lastGreetToken: String(raw?.lastGreetToken ?? ''),
       lastActivity,
     }
   }
@@ -443,6 +463,16 @@ export function apply(ctx, baseConfig = {}) {
       saveState(true)
       return
     }
+    // 范围复查（2026-11-28 审核补）：留话那一刻在范围里，不代表现在还在——
+    // denyRoots/targetRoot 之后配的，到点照样会把话投进如今被隔离的会话。
+    // pickTargetSession 每拍重筛，投递反而豁免——同一把尺子在这里也过一遍。
+    if (!inScope(String(entry.cwd ?? ''), getCfg())) {
+      entry.status = STATUS.cancelled
+      entry.lastError = '范围已收窄：这条会话的目录现在不在 allowRoots/targetRoot 里（或已进 denyRoots）'
+      saveState(true)
+      log(`取消递送：${entry.id}（${entry.lastError}）`)
+      return
+    }
     if (!sc || typeof sc.prompt !== 'function') {
       entry.attempts = (entry.attempts || 0) + 1
       entry.lastError = '宿主没有 sessionController.prompt'
@@ -477,7 +507,10 @@ export function apply(ctx, baseConfig = {}) {
           requestId: `dsh-reach-${entry.id}`,
           sessionId: entry.sessionId,
           mode: running ? 'steer' : 'queue',
-          content: [{ type: 'text', text: TRIGGER_DUE }],
+          // 正文带自标记 + 她留的原话（2026-11-28 审核补，R3 热修同族）：冷会话起得慢或
+          // attachDelivery 没挂上时，只看到「（到点了）」会当用户提问胡答（2026-11-27
+          // 06:30 事故的递话版）。段落挂没挂上，话都在正文里。
+          content: [{ type: 'text', text: renderDeliveryPrompt(entry) }],
           clientTimeZone: timeZone(),
         },
         // 30 秒超时（2026-11-17 自查修的）：prompt 是 @Remote，挂死的话这个 await
@@ -677,6 +710,7 @@ export function apply(ctx, baseConfig = {}) {
   // ---------------------------------------------------------------- 心跳
 
   async function runTick() {
+    if (instanceYielded()) return // 单例闸：锁换了主人就回家，不再 tick、不再写盘
     lastTickAt = Date.now()
     lastTickError = ''
     try {
@@ -882,7 +916,11 @@ export function apply(ctx, baseConfig = {}) {
       const cfg = getCfg()
       const now = Date.now()
       const sid = agentSessionId(exec?.agent)
-      const mine = pendingEntries().filter((e) => !sid || !e.sessionId || e.sessionId === sid)
+      // 归属判据 fail-closed（2026-11-28 审核补）：sid 取不到时直接拒——
+      // 旧写法 `!sid || !e.sessionId || e.sessionId === sid` 在 sid 为空串时
+      // 把范围内全部会话留的话都列出来（空 id 兜底链全空时触发）。
+      if (!sid) return { ok: false, items: [], note: '认不出这条会话（没有会话 id），不列。' }
+      const mine = pendingEntries().filter((e) => e.sessionId === sid)
       const items = mine.map(
         (e) => `${e.id} · ${describeWhen(e, now, { idleMinutes: cfg.idleMinutes })} · 「${e.text}」`,
       )
@@ -913,7 +951,10 @@ export function apply(ctx, baseConfig = {}) {
         return { ok: false, note: '这条会话不在允许留话的目录里（设置页的 targetRoot／allowRoots）。' }
       }
       const sid = agentSessionId(exec?.agent)
-      if (sid && entry.sessionId && entry.sessionId !== sid) {
+      // 同 reach_list：sid 取不到就拒，无主条目（sessionId 空）不再放行——
+      // 三个条件任一为空即放行的旧写法把「无 id 会话」变成了万能钥匙（2026-11-28 审核补）。
+      if (!sid) return { ok: false, note: '认不出这条会话（没有会话 id），撤不了。' }
+      if (entry.sessionId !== sid) {
         return { ok: false, note: '这条不是这条会话留的，撤不了。' }
       }
       if (entry.status !== STATUS.pending) return { ok: false, note: `这条已经 ${entry.status} 了` }
@@ -951,19 +992,27 @@ export function apply(ctx, baseConfig = {}) {
 
   // 心跳用"跑完再排下一次"的写法，而不是 setInterval：
   // 这样间隔能从 config.json 热读（自测时改小，平时 30 秒），也不会堆叠。
+  // 代际标志（2026-11-28 审核补）：teardown 落在 runTick 的 await 期间时，
+  // clearTimeout 清的是已触发句柄，续体里的 scheduleTick() 照样重排——
+  // 旧实例的心跳从此停不下来。stopped 置位后，续体与回调都直接回家。
   let tickTimer = null
+  let tickStopped = false
   function scheduleTick() {
+    if (tickStopped) return
     const ms = clamp(getCfg().tickMs, 200, 300000)
     tickTimer = setTimeout(async () => {
+      if (tickStopped) return
       await runTick()
-      scheduleTick()
+      if (!tickStopped) scheduleTick()
     }, ms)
     tickTimer.unref?.()
   }
 
   ctx.effect(() => {
+    tickStopped = false
     scheduleTick()
     return () => {
+      tickStopped = true
       if (tickTimer) clearTimeout(tickTimer)
     }
   }, 'dsh-reach: tick')
@@ -1062,7 +1111,10 @@ export function apply(ctx, baseConfig = {}) {
     const todayStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime()
     const next = nextCheckInAt(now, cfg, {
       lastCheckInAt: state.lastCheckInAt,
-      todayCount: state.checkInCount,
+      // 2026-11-28 审核修正：并账（2026-11-17）把计数改名 wakeCount，这里还传着
+      // 不存在的 checkInCount + 键名 todayCount——nextCheckInAt 只认 shift.wakeCount，
+      // 池用完了设置页照样显示一个「下次」时刻。
+      wakeCount: state.wakeCount,
     })
     const rows = (list) =>
       list.map((e) => ({

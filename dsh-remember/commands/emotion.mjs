@@ -40,9 +40,13 @@ import {
 import { cleanText, cutByCodePoints } from '../../core/memory.js'
 import { normFastEvent } from '../../core/fast.js'
 import { normIntentEvent } from '../../core/intent.js'
+// 协议层的 pullFast/pullIntent 必须起别名：下面的宿主侧薄壳同名（function pullFast），
+// 不别名的话壳里那句 pullFast(book, …) 解析到的是壳自己 —— 无限递归到栈溢出，
+// 而调用方（status/recall/memory_list/emotion_state）全拿 try/catch 兜着，一声不响地
+// 永远抄不进新事件（2026-11-28 审核抓到，钉子见 test/commands.test.mjs「拉取族不递归」）。
 import {
-  pullFast,
-  pullIntent,
+  pullFast as protocolPullFast,
+  pullIntent as protocolPullIntent,
   noteVikarma,
   refreshEmotion,
 } from '../../core/protocol/book.js'
@@ -151,7 +155,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
   function pullFast(t = now()) {
     const c = cfg()
     if (!c.enabled || c.fastEnabled === false) return 0
-    return pullFast(book, t, c, fastSourcePath(c))
+    return protocolPullFast(book, t, c, fastSourcePath(c))
   }
 
   function intentSourcePaths(c = cfg()) {
@@ -184,7 +188,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
   function pullIntent(t = now()) {
     const c = cfg()
     if (!c.enabled || c.intentEnabled === false) return 0
-    return pullIntent(book, t, c, intentSourcePaths(c), intentSourceLabel)
+    return protocolPullIntent(book, t, c, intentSourcePaths(c), intentSourceLabel)
   }
 
   /** 副本里全部的快层事件（翻的时候用，不受索引上限管） */

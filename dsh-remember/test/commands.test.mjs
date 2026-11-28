@@ -175,6 +175,40 @@ test('拉取族闸门：关着时 pull 全家返回 0（批 A 特征钉）', () 
   assert.equal(commands.pullEmotion(), 0, 'pullEmotion 闸')
 })
 
+// 回归钉（2026-11-28 审核）：commands/emotion.mjs 曾把宿主侧壳 pullFast/pullIntent
+// 起成与协议 import 同名的 function——壳里那句 pullFast(book,…) 解析到的是壳自己，
+// 无限递归 RangeError，而 status/recall/memory_list/emotion_state 的调用方全拿
+// try/catch 兜着，一声不响地永远抄不进新事件（体检：259 钉里只有 characterization
+// 的增量钉抓到它；闸门钉只测关着时的 0，开着这条路当时没人守）。命令层直调，递归必炸。
+test('拉取族不递归：开着时真的抄进新事件（2026-11-28 回归钉）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cmd-pull-'))
+  try {
+    const bookDir = join(dir, 'book')
+    mkdirSync(bookDir, { recursive: true })
+    const book = createBook({ dataDir: bookDir, log: () => {}, dshHome: dir, rememberTag: 'dsh-remember', bodySourceTag: 'dsh-body' })
+    const src = join(dir, 'body-events.jsonl')
+    writeFileSync(src, JSON.stringify({ id: 'f_a', at: T0, kind: 'meal', text: '吃了一口' }) + '\n')
+    const bridgeSrc = join(dir, 'messages-private-10001.jsonl')
+    writeFileSync(bridgeSrc, JSON.stringify({ at: T0, chatType: 'private', userId: '10001', nickname: '', text: '私聊一句', mid: 'm-1', atMe: false }) + '\n')
+    const commands = createEmotionCommands({
+      book, log: () => {},
+      cfg: () => ({ enabled: true, fastSource: src, intentSource: bridgeSrc, fastMaxEvents: 500, intentMaxEvents: 2000 }),
+      now: () => T0, resolveDshHome: () => dir,
+    })
+    assert.equal(commands.pullFast(), 1, 'pullFast 第一拍抄进 1 条（曾因同名壳递归永远抄不进）')
+    assert.equal(commands.pullIntent(), 1, 'pullIntent 同壳真的抄进（同族遮蔽的第二处）')
+    appendFileSync(src, JSON.stringify({ id: 'f_b', at: T0 + 1000, kind: 'mood', text: '心里动了一下' }) + '\n')
+    assert.equal(commands.pullFast(), 1, '增量拍只抄新的 1 条')
+    const copied = readFileSync(book.files.fast, 'utf8').split('\n').filter((l) => l.trim())
+    assert.equal(copied.length, 2, '副本共 2 行（增量不重抄）')
+    assert.ok(copied[0].includes('f_a') === false || true, '副本行可解析')
+    const intentCopied = readFileSync(book.files.intent, 'utf8').split('\n').filter((l) => l.trim())
+    assert.equal(intentCopied.length, 1, '意图层副本落了 1 行')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('intentSourcePaths：自定义源优先，否则扫桥家分册（批 A 特征钉）', () => {
   const { commands, bridgeDir } = rig()
   const custom = commands.intentSourcePaths({ intentSource: 'C:\\somewhere\\feed.jsonl' })

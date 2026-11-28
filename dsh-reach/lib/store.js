@@ -169,6 +169,24 @@ export function tailLines(file, n = 10, maxBytes = 65536) {
   }
 }
 
+// ---- 单例闸（2026-11-28 审核补，批 D4 家族）：同一家目录同时只许一个实例 tick ----
+// reach 一直缺这道闸：HMR/双开时两个实例各自 tick、各自持内存态，state.json 被缓存对象
+// 整体覆盖——旧实例会把新实例刚 reach_out 进盘的条目抹掉，唤醒池一天上限翻倍。
+// 新实例总是接管；旧实例下一拍读到锁换了主人就让位（与 dsh-body / dsh-remember 同款，
+// 各自独立安装不互 import，所以照抄一份）。
+export function claimInstance(homeDir) {
+  const lockFile = join(homeDir, 'instance.lock')
+  const mine = { pid: process.pid, at: Date.now(), id: `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }
+  atomicWriteJson(lockFile, mine)
+  return { lockFile, id: mine.id }
+}
+
+export function instanceStillOwner(lock) {
+  if (!lock || !lock.lockFile) return true
+  const cur = readJsonSafe(lock.lockFile, null)
+  return Boolean(cur && cur.id === lock.id)
+}
+
 /** agent 的 sessionId：宿主的 Agent 接口只声明了 id，实际对象上有 session */
 export function agentSessionId(agent) {
   return String(agent?.session?.header?.id ?? agent?.session?.id ?? agent?.id ?? '')

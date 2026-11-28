@@ -291,9 +291,22 @@ export function apply(ctx, baseConfig = {}) {
   }
 
   function load(stateFile) {
-    return loadState(stateFile, Date.now(), (t) => defaultState(t, getCfg().initial), ({ file, kept }) => {
-      // 2026-11-27：坏状态不静默（跟 dsh-look 同款体检）——留证 + 亮灯，身体从默认起步
-      log(`身体状态读不出能认的数（${file}）；${kept ? '坏文件已留证：' + kept : '留证失败'}；本次按默认值起步`)
+    return loadState(stateFile, Date.now(), (t) => defaultState(t, getCfg().initial), ({ file, kept, broken, state: empty }) => {
+      // 2026-11-27：坏状态不静默（跟 dsh-look 同款体检）——留证 + 亮灯，身体从默认起步。
+      // 2026-11-28 审核拆分：读不动（占用/锁）≠ 读出来认不出——只有后者才改名留证。
+      log(
+        `身体状态读不出能认的数（${file}${broken ? '，账认不出来' : '，读的时候被占用/读不动'}）；` +
+          `${kept ? '坏文件已留证：' + kept : broken ? '留证失败（文件没动，下一拍再试）' : '文件没动'}；本次按默认值起步`,
+      )
+      // 游标不许跟着归零（2026-11-28 审核补）：状态重置时 mood-events.jsonl 会全量重放——
+      // 几周的夸/骂一次性折进刚初始化的心情，再灌一批「刚刚」快层行。
+      // 恢复默认 = 「从现在起算」：游标拨到现有行数，历史行不再重折。
+      try {
+        const { moodFile: mf } = paths()
+        if (mf) empty.moodEventsConsumed = readMoodEvents(mf, 0).nextIndex
+      } catch {
+        /* 数不出行数就按 0 起（重放回旧病），但不挡启动 */
+      }
     })
   }
 
@@ -408,7 +421,7 @@ export function apply(ctx, baseConfig = {}) {
         const kind = String(ev?.kind ?? '')
         const words =
           kind === 'sprout'
-            ? String(ev?.text ?? '心头一动')
+            ? String(ev?.text ?? '心头一动').replace(/[0-9０-９]/g, '') // 外部文本不滤数，数字直达 system prompt（2026-11-28 审核补）
             : kind === 'praise'
               ? '有人夸了一句，心里亮了一下'
               : kind === 'insult'

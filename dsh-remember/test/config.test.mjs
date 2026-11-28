@@ -24,6 +24,19 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(Object.keys(EDITABLE).length, 55, 'EDITABLE 全集 55 键')
 })
 
+// 回归钉（2026-11-28 审核）：inRange 曾对所有数值键一律 Math.round——
+// sproutBodyMinLevel（0.1–1）是唯一的小数区间键，设 0.5 被取成 1、设 0.3 被
+// 当越界拒掉，设置页这个键等于废了。修复后：小数区间键原样收，整数键照旧取整。
+test('小数区间键不取整：sproutBodyMinLevel 收 0.5、拒出界；整数键照旧取整（2026-11-28 回归钉）', () => {
+  const patch = (p) => applyConfigPatch({ overrides: {}, effective: {}, patch: p })
+  assert.equal(patch({ sproutBodyMinLevel: 0.5 }).overrides.sproutBodyMinLevel, 0.5, '0.5 原样收（曾变 1）')
+  assert.equal(patch({ sproutBodyMinLevel: 0.3 }).overrides.sproutBodyMinLevel, 0.3, '0.3 原样收（曾被拒）')
+  assert.equal(patch({ sproutBodyMinLevel: '0.7' }).overrides.sproutBodyMinLevel, 0.7, '数字字符串也收')
+  assert.ok(patch({ sproutBodyMinLevel: 0.05 }).rejected.some((x) => x.key === 'sproutBodyMinLevel'), '低于 0.1 拒')
+  assert.ok(patch({ sproutBodyMinLevel: 1.5 }).rejected.some((x) => x.key === 'sproutBodyMinLevel'), '高于 1 拒')
+  assert.equal(patch({ injectLimit: 3.6 }).overrides.injectLimit, 4, '整数键照旧取整（行为不变）')
+})
+
 const effective = { enabled: true, injectLimit: 3, openLimit: 2, maxChars: 900, targetRoot: '', allowRoots: [] }
 
 test('认识的键才收，不认识的当场拒并说为什么', () => {

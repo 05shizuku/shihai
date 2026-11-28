@@ -806,3 +806,28 @@ test('PendingReplies：兜底认领不写 boundAt——不吃宽窗，过期按�
   // 新行为：不写 boundAt → 基准 = 入队 1000、窗 = staleMs 1s → 5000 时已过期
   assert.equal(p.takeReply(7, 5000), null, '兜底认领不吃 inFlightMs 宽窗（错绑最多占队 staleMs）')
 })
+
+// ------------------------------------------------- 发送闸冒名洞（2026-11-28 审核修复）
+// 病史：兜底认领连 turn 都认——GUI 打字以【QQ】开头（无 rpcId、内容不符）能把挂起
+// 「精认」到自己的转上，turn/end 的发送闸对精认路豁免，GUI 正文原样发进她的私聊、
+// 挂起被吃掉（端到端复现过；staleSeconds=3600 时冒名窗口是一小时）。
+// 修后兜底只占位：不认 turn、不领宽窗；isVerified 只认 rpcId 精认/原文全等。
+test('bindTurn 兜底不认 turn + isVerified 只认证实（2026-11-28 回归钉）', () => {
+  const p = new PendingReplies({ staleMs: 60_000, inFlightMs: 60_000 })
+  const key = p.mark('u1', '【QQ】甲（1）说：早', 1000)
+  // 兜底（无 rpcId、内容对不上）：返回 key 占位，但 turn 不认、不核实
+  const bound = p.bindTurn('【QQ】', '【QQ】GUI 里打的另一句', 7, 1100)
+  assert.equal(bound, key, '兜底占位仍发生（钉住的行为不变）')
+  assert.equal(p.isVerified(bound), false, '兜底认领不算证实——发送闸的证据面只认 rpcId/原文全等')
+  assert.equal(p.takeReply(7, 2000), null, '兜底不再把 turn 精认给冒名轮（发送闸豁免路被焊死）')
+  // rpcId 精认：算证实
+  p.mark('u1', '【QQ】乙说：喂', 1500, { requestId: 'rpc-9' })
+  const k2 = p.bindTurn('【QQ】', '【QQ】乙说：喂', 9, 1600, 'rpc-9')
+  assert.equal(k2, 'q-1500-2', 'rpcId 精认认到那条')
+  assert.equal(p.isVerified(k2), true, '精认 = 证实')
+  // 原文全等：也算证实
+  p.mark('u1', '【QQ】丙说：在', 1700)
+  const k3 = p.bindTurn('【QQ】', '【QQ】丙说：在', null, 1800)
+  assert.notEqual(k3, null, '原文全等兜到')
+  assert.equal(p.isVerified(k3), true, '原文全等 = 证实')
+})

@@ -100,6 +100,25 @@ export function safePhotoName(base, ext = '.jpg') {
 }
 
 /**
+ * 收图域名白名单（2026-11-28 审核补，与发图白名单 filterImageSources 同族）：
+ * 协议端下发的图本该来自 QQ 多媒体域——但 OneBot 实现普遍把用户文本里的 CQ 码
+ * 解析成段，群友一条 [CQ:image,url=http://127.0.0.1:5099/…] 曾能让桥抓内网响应
+ * 落盘、本地路径再递进会话被她看见并复述（SSRF → 内网数据外带）。
+ * 名单外只记直链不落盘（mediaLines 本来就带 url，看得见、抓不了）。
+ */
+const TRUSTED_IMAGE_HOST_RE = /(^|\.)(qq\.com|qq\.com\.cn|qpic\.cn|gtimg\.cn)$/i
+
+export function isTrustedImageHost(url) {
+  try {
+    const u = new URL(String(url ?? ''))
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+    return TRUSTED_IMAGE_HOST_RE.test(u.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+/**
  * 收图落盘。返回 [{url,path,ok,bytes,error}]，坏链不炸。
  * 只下 http/https 直链；大小超限的记失败，不硬来。
  */
@@ -123,6 +142,10 @@ export async function downloadPhotos(images, opts = {}) {
     const url = String(list[i]?.url ?? '').trim()
     if (!/^https?:\/\//i.test(url)) {
       out.push({ url, ok: false, error: '不是 http 直链' })
+      continue
+    }
+    if (!isTrustedImageHost(url)) {
+      out.push({ url, ok: false, error: '非 QQ 多媒体域名（防内网探测），只记直链不落盘' })
       continue
     }
     try {

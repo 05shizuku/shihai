@@ -185,7 +185,16 @@ await sleep(600)
 const delivered = prompts.find((p) => String(p.requestId).includes(String(saved.id)))
 ok(Boolean(delivered), '到点了会投一次', JSON.stringify(prompts.map((p) => p.requestId)))
 ok(delivered && delivered.sessionId === SID, '投给写它的那条会话', delivered?.sessionId)
-ok(delivered && delivered.content?.[0]?.text === '（到点了）', '触发只有一句系统信号，不替我说话', JSON.stringify(delivered?.content))
+// 2026-11-28 审核修复后改钉（R3 标记热修同族）：递话正文不再只投裸触发句——
+// 冷会话段落挂不上时只有「（到点了）」一句会被当用户提问胡答，话要随正文走。
+// 触发句开头 + 自标记 + 原话与原因全在正文里（段落挂没挂上，话都不丢）。
+{
+  const text = delivered?.content?.[0]?.text ?? ''
+  ok(text.startsWith('（到点了）'), '正文以触发句开头（与另外三路同形状）', text.slice(0, 40))
+  ok(text.includes('不是用户发的消息'), '自标记在正文里', text.slice(0, 120))
+  ok(text.includes('等他忙完，问一句今天的火锅。'), '原话在正文里——段落挂不上话也不丢')
+  ok(text.includes('他今晚加班'), '当时写的原因同车')
+}
 ok(delivered && delivered.mode === 'queue', '会话没在跑就用 queue', delivered?.mode)
 ok(delivered && typeof delivered.clientTimeZone === 'string' && delivered.clientTimeZone.length > 0, '带了时区', delivered?.clientTimeZone)
 

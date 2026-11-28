@@ -35,6 +35,7 @@ import {
   isSelfTalkBubble,
   isToolCallMarker,
   looksGroupAddressed,
+  looksSendImageOrSticker,
   privateReplyText,
   splitBubbles,
   userText
@@ -136,10 +137,13 @@ export function makeSeenFile(homeDir, scoped = null) {
   const file = join(homeDir, 'seen.json')
   let cache = null
   let loadedAt = 0
+  /** 本实例摘过的账（unsee）：合并写时不许把盘上的旧账并回来——摘掉 = 摘掉。
+   *  值是摘的时刻；盘上该 key 的 seen 时刻不会比它新（除非重发后又真的见过）。 */
+  const deletedAt = new Map()
   const load = () => {
     // 每 5 秒重读一次盘 —— 只在首次读的话，运行中另一实例记的重复消息
     // 这边永远看不见，「几个实例一起认」是半吊子（2026-11-16 重新接回）。
-    // 每次标记都会立刻 save，盘上始终是全量的账，重读不丢东西。
+    // 每次标记都会立刻 save（合并写），盘上始终是全量的账。
     if (cache && Date.now() - loadedAt < SEEN_RELOAD_MS) return cache
     if (scoped && !scoped(file)) return (cache = {})
     const raw = readJson(file, {})
@@ -150,6 +154,25 @@ export function makeSeenFile(homeDir, scoped = null) {
   const save = () => {
     try {
       if (scoped && !scoped(file)) return
+      // 双实例不丢账（2026-11-28 审核修复）：先读盘，把另一实例在这边 5 秒重读窗内
+      // 刚记的 key 并进来再落盘。以前整盘写回本实例缓存——A 记 mA → B 记 mB →
+      // A 在重读窗内记 mC，mB 被抹掉，两个实例都会把同一条消息递进会话。
+      try {
+        const disk = readJson(file, {})
+        if (disk && typeof disk === 'object' && !Array.isArray(disk)) {
+          for (const [k, v] of Object.entries(disk)) {
+            if (k in cache) {
+              if (Number(v) > Number(cache[k])) cache[k] = v
+              continue
+            }
+            // 摘过的账不让旧盘账复活（unsee 批 D8① 的语义保住）
+            if (deletedAt.has(k) && Number(disk[k]) <= Number(deletedAt.get(k))) continue
+            cache[k] = v
+          }
+        }
+      } catch {
+        /* 盘读不动就按本实例的账写（退回旧行为） */
+      }
       // 原子写：seen 坏了 = 去重清零 = 重启后重复递话 —— 跟 config/heartbeat 一个待遇
       const tmp = `${file}.${process.pid}.tmp`
       writeFileSync(tmp, JSON.stringify(cache))
@@ -173,6 +196,7 @@ export function makeSeenFile(homeDir, scoped = null) {
       return true
     }
     map[mid] = now
+    deletedAt.delete(mid) // 重发让路之后真的又见了：正常记账
     save()
     return false
   }
@@ -182,6 +206,11 @@ export function makeSeenFile(homeDir, scoped = null) {
     const map = load()
     if (map[mid] === undefined) return false
     delete map[mid]
+    deletedAt.set(mid, Date.now())
+    // 墓碑顺手清：过了两倍保留期的摘账没意义了（盘账自己也过期了）
+    for (const [k, t] of deletedAt) {
+      if (Date.now() - t > SEEN_MS * 2) deletedAt.delete(k)
+    }
     save()
     return true
   }
@@ -1559,18 +1588,21 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     const images = gate.allowed
     // 库里没有的名字不静默吞掉 —— 说出来（她写那个名字是想发图的）
     let body = stickerParsed.text
+    let missingNote = ''
     if (stickerParsed.missing.length) {
-      const note = missingStickerText(stickerParsed.missing)
-      body = body ? `${body} ${note}` : note
+      missingNote = missingStickerText(stickerParsed.missing)
+      body = body ? `${body} ${missingNote}` : missingNote
       for (const name of stickerParsed.missing) log(`表情库里没有「${name}」 —— 原样说出去`)
     }
     const rawBubbles = splitBubbles(body, { maxBubbles: 8 })
       .map((line) => clampReply(line, cfg.replyMaxChars))
       .filter(Boolean)
-    // 自言自语不外发（v0.9.2）：整条被括号包住的是干活的笔记，只留日志不留嘴
+    // 自言自语不外发（v0.9.2）：整条被括号包住的是干活的笔记，只留日志不留嘴。
+    // 但缺库提示天生包在一对全角括号里、恰好整条命中这道闸——README 承诺「不静默
+    // 吞掉」，只发缺表情的回话会在 QQ 侧一个字收不到（2026-11-28 审核修复）：豁免它。
     const bubbles = []
     for (const b of rawBubbles) {
-      if (isSelfTalkBubble(b)) {
+      if (isSelfTalkBubble(b) && !(missingNote && b.includes(missingNote))) {
         log(`自言自语不外发 → ${dest}：${b.slice(0, 60)}${b.length > 60 ? '…' : ''}`)
         continue
       }
@@ -1620,18 +1652,25 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
 
       if (type === 'user/message') {
         if (text.startsWith(prefix)) {
-          // 这一转带我们的递话 —— turn/end 的发送闸看这面旗（GUI 轮不带）。
-          sawPrompt = true
           const turn = Number.isFinite(data.turn) ? data.turn : null
           // 宿主把我们 prompt 的 requestId 回显成 source.rpcId（app.asar :364116）—— 精确认主
           const rpcId = String(data.source?.rpcId ?? data.message?.source?.rpcId ?? '')
           const bound = pending.bindTurn(prefix, text, turn, Date.now(), rpcId)
-          if (bound) {
+          // 发送闸的证据只认「证实是我们的」（2026-11-28 审核修复）：rpcId 精认或原文全等。
+          // 以前前缀开头就立旗（sawPrompt=true）——GUI 打字以【QQ】开头就能借闸：兜底认领
+          // 把挂起吃到自己的转上、turn/end 放行，GUI 正文原样发进她的私聊（端到端复现过，
+          // v0.8.7 要防的事故类从闸的眼皮底下走过去了）。
+          if (bound && pending.isVerified(bound)) {
+            // 这一转带我们的递话 —— turn/end 的发送闸看这面旗（GUI 轮不带）。
+            sawPrompt = true
             // 先记「刚认下的这条」的回话资格；等这一转的 assistant 首步来认领
             // （user/message 不带 turn，turn 要从 assistant 上拿）。
             reOwe(bound, false)
             while (owedReplies.length > PRIMED_MAX) owedReplies.shift()
-            log(`认下我们的递话（rpcId=${rpcId || '无'} turn=${turn ?? '未知'}）`)
+            log(`认下我们的递话（${rpcId ? 'rpcId 精认' : '原文全等'} turn=${turn ?? '未知'}）`)
+          } else if (bound) {
+            // 兜底认领（占位等正主，不认 turn 不带宽窗）——闸不立、资格不重记。
+            log(`前缀对上但没证实是我们的递话（无 rpcId、原文不全等）——发送闸不立（防 GUI 冒名）`)
           } else {
             // 防呆第二处（r_1e2nys 2026-11-11）：认不上也要留痕到能看出丢了什么 ——
             // 已认下却没人领的挂起才是真会静默丢的，数目直接写出来。
@@ -1751,7 +1790,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             // 只发图也算点名（v0.7.0）：带 [发图:...] 的段就是要发出去，不能被点名闸拦没
             // v0.8.0：只发表情也算 —— [表情:名字] 同样是「我要发这个」，闸别把它拦没
             for (let i = texts.length - 1; i >= 0; i--) {
-              if (/\[(发图|表情):[^\]\r\n]+\]/.test(texts[i])) { text = texts[i]; log('这轮是发图/表情标记，当作点名回话'); break }
+              if (looksSendImageOrSticker(texts[i])) { text = texts[i]; log('这轮是发图/表情标记，当作点名回话'); break }
             }
           }
           if (!text.trim()) {

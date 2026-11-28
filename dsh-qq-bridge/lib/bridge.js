@@ -291,6 +291,16 @@ export function groupReplyText(texts, { maxBubbles = 8 } = {}) {
 }
 
 /**
+ * 「只发图/表情也算点名」的回落判据（v0.7.0/v0.8.0 的意图，2026-11-28 审核收口）：
+ * 以前 index.js 的回落正则只认半角冒号半角括号——同一份代码里标记解析
+ * （PHOTO_MARK_RE / STICKER_MARK_RE）半角全角都认，口径分裂导致全角纯标记的
+ * 群回话整条作废（「这轮没有点名」事故的标记版复发）。这里与两个标记 RE 同口径。
+ */
+export function looksSendImageOrSticker(text) {
+  return /[［\[]\s*(发图|表情)\s*[:：]\s*[^\]］\r\n]+\s*[］\]]/.test(String(text ?? ''))
+}
+
+/**
  * 从攒的正文里把「对她说的话」抠出来（v0.9.1 串台改道的另一半）：每段拆气泡，
  * 第一个 @ 开头的气泡起整段归群（点名回话成串排在后面），剩下的归她。
  * 2026-11-11 真事：turn 647 私聊挂起的轮里攒出了 @ 群答复（判词），旧串台闸
@@ -396,17 +406,25 @@ export class PendingReplies {
    *  宿主保证：prompt 的 requestId 会作为 source.rpcId 回显在 user/message 上（app.asar :364116）
    *  —— 先按 rpcId 精确认；没带 rpcId 的再看原文是不是当时递进去的那行；
    *  turn 参数宿主常常不给（user/message 事件里没有 turn），那就先记 primedAt，
-   *  等同一条线的 turn/start 来认（bindTurnStart），绝不认错主。 */
+   *  等同一条线的 turn/start 来认（bindTurnStart），绝不认错主。
+   *
+   *  2026-11-28 审核修复（发送闸冒名洞）：兜底认领（内容对不上、也没 rpcId）不再写
+   *  turn/primedAt/boundAt——以前它连 turn 都认，GUI 打字以【QQ】开头就能把挂起
+   *  「精认」到自己的转上，turn/end 的发送闸对精认路豁免，GUI 正文原样发进她的私聊
+   *  （端到端复现过）。兜底仍然返回 key（钉住的行为不变），但只剩「占位等正主」的
+   *  意思；是不是我们的递话用 isVerified(key) 问。 */
   bindTurn(prefix, content, turn, now = Date.now(), rpcId = '') {
     if (!replyLooksBound(prefix, content)) return null
     const setBind = (p, primed = true) => {
-      if (Number.isFinite(turn)) p.turn = turn
-      else if (primed) p.primedAt = now
-      // 宿主开始答这一条了：过期时钟从这一刻起算（不再从消息收到时刻算）。
-      // 只在「证实是我们的」时写 boundAt（批 D8③）：兜底认领（原文对不上、也没 rpcId）
-      // 不写——它没被证实是我们的，_expired 按入队时刻走 staleMs，不能吃 inFlightMs 宽窗
-      //（错绑的挂起最多占队 staleMs，不再占 6 小时）。
-      if (primed) p.boundAt = now
+      // 只有「证实是我们的」（rpcId 精认 / 原文全等）才许动状态：
+      // 认 turn（或等 turn/start 的 primedAt），过期时钟从这一刻起算（批 D8③ 宽窗）。
+      // 兜底认领（primed=false）什么都不写——不认 turn、不领宽窗、不占精认豁免。
+      if (primed) {
+        if (Number.isFinite(turn)) p.turn = turn
+        else p.primedAt = now
+        p.boundAt = now
+        p.boundVerified = true
+      }
     }
     if (rpcId) {
       for (const [key, p] of this.map) {
@@ -435,6 +453,13 @@ export class PendingReplies {
       }
     }
     return null
+  }
+
+  /** 这条挂起最近的认领是「证实是我们的」吗（rpcId 精认 / 原文全等）。
+   *  发送闸的证据面：只认证实的——前缀开头不算（GUI 冒名防，2026-11-28）。 */
+  isVerified(key) {
+    const p = this.map.get(String(key ?? ''))
+    return Boolean(p && p.boundVerified === true)
   }
 
   /** turn/start {turn}：正在开的那一转，认给最近被 rpcId 精确认下、还没等到 turn 的挂起。

@@ -6,6 +6,7 @@
     "type":  "module",
     "main":  "./index.js",
     "exports":  {
+    "./package.json": "./package.json",
                     ".":  "./index.js",
                     "./client":  "./client.js",
                     "./locale/*.json":  "./locale/*.json",

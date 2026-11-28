@@ -173,7 +173,10 @@ function inRange(key, value) {
   }
   const rule = rules[key]
   if (!rule) return { ok: true, value }
-  const n = Math.round(value)
+  // 只有整数区间的键才取整；带小数区间的键（sproutBodyMinLevel 0.1–1）原样收。
+  // 一律 Math.round 曾把 0.5 取成 1、0.3 当越界拒掉——面板上这个键等于废了
+  //（2026-11-28 审核修复，钉见 test/config.test.mjs「小数区间键」）。
+  const n = Number.isInteger(rule[0]) && Number.isInteger(rule[1]) ? Math.round(value) : Number(value)
   if (n < rule[0] || n > rule[1]) return { ok: false, why: `要在 ${rule[0]}–${rule[1]} 之间` }
   return { ok: true, value: n }
 }
