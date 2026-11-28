@@ -241,7 +241,10 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
   /** 给分函数：某条此刻的激活度。rankNodes／renderSection／searchNodes 都吃这一个。 */
   function activationScorer(ctx, t = now()) {
     const actx = activationCtx(ctx, t)
-    return (node, at = t) => activationOf(node, at, actx).activation
+    const scoreOf = (node, at = t) => activationOf(node, at, actx).activation
+    // 同一份「此刻」拆出四路（星档案要看得见是哪一路在起作用）——与 scoreOf 同一次 ctx，不会算出两个激活度
+    scoreOf.detail = (node, at = t) => activationOf(node, at, actx)
+    return scoreOf
   }
 
   /* ---------------- 命令本体：memory_list（回执 = index.js 原 execute 逐字搬） ---------------- */

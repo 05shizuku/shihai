@@ -1,0 +1,336 @@
+/**
+ * 星图页（/ui，ui.html）与 status 档案字段的钉（2026-11-29 可视化大改）。
+ *
+ * 两部分：
+ *   A. status.stars 档案字段——点星看档案的数据源（四路 axes / 四问 / 时间三锚 /
+ *      按住三态 / 化智 / 经历 touches / 技能 contexts / 回声计数）。盘上先写好各形状
+ *      的节点再 apply，走真路由（同 privacy.test 的 harness 形状）。
+ *   B. ui.html 页脚本本体——vm 里跑真脚本（假 DOM/假 canvas），钉核心交互：
+ *      连线去重与方向、球心=重要（按排名铺半径）、点星拉近（镜头动画到正面+推近+锁定）、
+ *      档案分块内容、关联行跳转、重置视角、Esc、拾取、深观层显隐、模式切换。
+ *      这页曾两次白屏（React hooks 的教训）——页面级改动必须有机械钉。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+import { apply } from '../index.js'
+
+/* ---------------- A. status.stars 档案字段 ---------------- */
+
+test('status.stars 带档案明细：四路 axes / 四问 / 时间 / 按住三态 / 化智 / 经历 / 回声', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ui-stars-'))
+  const realHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  try {
+    const dataDir = join(dir, 'book')
+    mkdirSync(dataDir, { recursive: true })
+    const now = Date.now()
+    const base = {
+      changes: '', conflicts: '', willDo: '', known: '', tags: [], refs: [], touches: [],
+      audience: 'any', happenedAt: 0, prev: '', prevSelf: '', slot: '', anchor: false, anchorWhy: '',
+      restoredAt: 0, replaces: [], contexts: [], hits: 0, answered: false, context: '',
+      moodAt: null, sealUntil: 0, sealCond: '', faded: false, superseded: false, supersededBy: '',
+      supersededAt: 0, transformed: false, transformedBy: '', transformedAt: 0, private: false,
+    }
+    const nodes = [
+      { ...base, id: 'r_full', at: now - 3600e3, lastAt: now - 60e3, text: '档案最全的一条', kind: 'fact',
+        weight: 0.8, changes: '改变了我什么', happenedAt: now - 7200e3, refs: ['r_held'],
+        touches: [{ at: now - 1800e3, note: '又发生了一次' }, { at: now - 900e3, note: '又惦记了一遍' }] },
+      { ...base, id: 'r_held', at: now - 60e3, lastAt: now - 60e3, text: '被按住的一条', kind: 'fact', weight: 0.5, sealed: true },
+      { ...base, id: 'r_until', at: now - 60e3, lastAt: now - 60e3, text: '按到点的一条', kind: 'fact', weight: 0.5, sealUntil: now + 3 * 86400e3 },
+      { ...base, id: 'r_wise', at: now - 60e3, lastAt: now - 60e3, text: '化成智的原种子', kind: 'lesson', weight: 0.5,
+        transformed: true, transformedBy: 'r_w', transformedAt: now - 30e3 },
+      { ...base, id: 'r_self', at: now - 60e3, lastAt: now - 60e3, text: '我是那种会留一手的人', kind: 'self', slot: 'identity',
+        anchor: true, anchorWhy: '三年后我也认', replaces: ['r_old'], prevSelf: 'r_old' },
+    ]
+    writeFileSync(join(dataDir, 'memory.json'), JSON.stringify({ version: 1, updatedAt: now, nodes }))
+    const tools = new Map()
+    const routes = new Map()
+    const created = []
+    const ctx = {
+      tools: { register(def) { tools.set(def.name, def); return () => {} } },
+      effect(fn) { try { fn()?.() } catch { /* 忽略 */ } },
+      on(event, handler) { if (event === 'agent/created') created.push(handler); return () => {} },
+      get(key) {
+        if (key === 'webServer') return { register(route) { routes.set(route.path, route); return () => {} } }
+        if (key === 'connection') return { requestRejection: () => null }
+        return null
+      },
+    }
+    apply(ctx, { dataDir, targetRoot: join(dir, 'house') })
+    created.forEach((fn) => fn({ agent: { session: { header: { id: 'char', cwd: join(dir, 'house') } } } }))
+    const fakeRes = () => { const r = { statusCode: 0, body: '', setHeader() {}, writeHead() {}, end(s) { this.body = s } }; return r }
+    const r = fakeRes()
+    await routes.get('/dsh-remember/status').handler({ method: 'GET' }, r)
+    const st = JSON.parse(r.body)
+    const byId = Object.fromEntries(st.stars.map((s) => [s.id, s]))
+
+    const full = byId.r_full
+    assert.ok(full, '全字段那条在 stars 里')
+    assert.equal(typeof full.axes.weight, 'number', '四路 axes 在（面板哪一路在起作用）')
+    assert.ok(full.axes.weight > 0 && full.axes.weight <= 1, `分量路有值（${full.axes.weight}）`)
+    assert.ok(full.activation > 0 && full.activation <= 1, `激活在 0–1（${full.activation}）`)
+    assert.equal(full.changes, '改变了我什么', '四问原文给到（档案要摊开）')
+    assert.ok(full.lastAt && full.lastAt !== full.at, 'lastAt 与 at 分开（得知 vs 最后被动）')
+    assert.ok(full.happenedAt && new Date(full.happenedAt) < new Date(full.at), 'happenedAt（转述的发生时刻）')
+    assert.equal(full.touches.length, 2, '经历 touches 给到')
+    assert.equal(full.echoes, 0, '回声计数在（给人数）')
+
+    const held = byId.r_held
+    assert.equal(held.sealed, true, '手动按住的 sealed 在')
+    assert.ok(held.activation < 0, '按住的激活 = -1（不参与排名）')
+    assert.equal(held.axes.weight, 0, '按住的四路全 0')
+
+    const until = byId.r_until
+    assert.equal(until.sealed, true, '按到点的读时算成 sealed')
+    assert.ok(until.sealUntil > now, 'sealUntil 原值给到（档案显示松开时刻）')
+
+    const wise = byId.r_wise
+    assert.equal(wise.transformed, true, '化智旗在')
+    assert.equal(wise.transformedBy, 'r_w', '智的 id 给到（档案连回去）')
+
+    const self = byId.r_self
+    assert.equal(self.anchor, true, '锚在')
+    assert.equal(self.anchorWhy, '三年后我也认', '三年问给到')
+    assert.deepEqual(self.replaces, ['r_old'], '回滚栈给到（这条顶过谁）')
+    assert.equal(self.prev, 'r_old', 'prevSelf 链给到')
+  } finally {
+    if (realHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = realHome
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/* ---------------- B. ui.html 页脚本本体（vm + 假 DOM） ---------------- */
+
+/** 假 2D context：任何方法都是 no-op，渐变构造返回带 addColorStop 的对象。 */
+function makeCtx() {
+  const grad = { addColorStop() {} }
+  return new Proxy({}, {
+    get(t, k) {
+      if (k === 'createRadialGradient' || k === 'createLinearGradient') return () => grad
+      if (k in t) return t[k]
+      return () => {}
+    },
+    set(t, k, v) { t[k] = v; return true },
+  })
+}
+
+/** 假 DOM 元素：innerHTML/textContent/style/plain props + 事件收集。 */
+function makeEl(id, ctxStub) {
+  const el = {
+    id, innerHTML: '', textContent: '', style: {}, scrollTop: 0, checked: false, className: '',
+    clientWidth: 1440, clientHeight: 900, width: 0, height: 0, handlers: {},
+    addEventListener(k, fn) { (el.handlers[k] = el.handlers[k] || []).push(fn) },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 900 } },
+  }
+  if (id === 'sky') el.getContext = () => ctxStub
+  return el
+}
+
+/** 把 ui.html 的页脚本跑进 vm：返回 { api, doc, win }。fetch 打桩成拿不到数据（驱动全走 api.setStatus）。 */
+function loadPage(statusFail = true) {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  const m = html.match(/<script>([\s\S]*)<\/script>/)
+  assert.ok(m, 'ui.html 里有页脚本')
+  const ctxStub = makeCtx()
+  const els = {}
+  const doc = {
+    getElementById(id) { if (!els[id]) els[id] = makeEl(id, ctxStub); return els[id] },
+  }
+  const winHandlers = {}
+  const sandbox = {
+    document: doc,
+    window: {
+      addEventListener(k, fn) { (winHandlers[k] = winHandlers[k] || []).push(fn) },
+      innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+    },
+    requestAnimationFrame() { /* 不自动跑帧——测试用 api.frame 驱动 */ },
+    setInterval() { return 0 },
+    setTimeout() { return 0 },
+    fetch() { return Promise.resolve({ ok: !statusFail, json: async () => (statusFail ? null : {}) }) },
+    console,
+  }
+  vm.createContext(sandbox)
+  vm.runInContext(m[1], sandbox, { filename: 'ui.html' })
+  const api = sandbox.window.__shihaiDebug
+  assert.equal(typeof api, 'function', '页脚本装上了调试口 window.__shihaiDebug')
+  return { api, els, winHandlers, sandbox }
+}
+
+/** 面板喂的数据形状（与 status 的 stars 块同构——字段少一点没关系，页面按缺省吃）。 */
+function fakeStatus() {
+  const now = Date.now()
+  const base = {
+    kind: 'fact', weight: 0.5, score: 0.5, activation: 0.5,
+    axes: { weight: 0.6, recency: 0.5, fit: 0.3, repeat: 0.2 },
+    at: new Date(now - 3600e3).toISOString(), lastAt: new Date(now - 1800e3).toISOString(),
+    happenedAt: null, sealed: false, sealUntil: 0, sealCond: '', faded: false, superseded: false,
+    supersededAt: null, supersededBy: '', transformed: false, transformedBy: '', transformedAt: null,
+    private: false, thought: true, text: '', changes: '', conflicts: '', willDo: '', known: '',
+    tags: [], audience: 'any', refs: [], prev: '', moodAt: null, slot: '', anchor: false,
+    anchorWhy: '', replaces: [], restoredAt: null, context: '', hits: 0, answered: false,
+    contexts: [], touches: [], echoes: 0,
+  }
+  return {
+    ok: true, now: new Date(now).toISOString(),
+    summary: { total: 6 }, rawLines: 6, rawEchoes: 0,
+    injection: { count: 3 },
+    activation: { axes: { weight: 0.45, recency: 0.15, fit: 0.25, repeat: 0.15 } },
+    echoes: { windowDays: 7 },
+    narration: { count: 1 }, wisdom: { count: 1 }, sprout: { today: 0 },
+    config: { effective: { enabled: true } },
+    logs: [], fast: { recent: [] }, intent: { recent: [] }, emotion: { recent: [] },
+    stars: [
+      { ...base, id: 'r_a', text: '最重要的一条，沉在球心', weight: 0.9, activation: 0.9, refs: ['r_b'] },
+      { ...base, id: 'r_b', text: '被引用的外围一条', weight: 0.3, activation: 0.2 },
+      { ...base, id: 'r_c', text: '链上的一条', weight: 0.5, activation: 0.5, prev: 'r_b' },
+      { ...base, id: 'r_d', text: '深观层的一条', weight: 0.5, activation: 0.4, private: true,
+        changes: '只给自己看的四问', touches: [{ at: new Date(now - 60e3).toISOString(), note: '又发生了一次' }] },
+      { ...base, id: 'r_e', text: '按住的', weight: 0.5, activation: -1, sealed: true,
+        axes: { weight: 0, recency: 0, fit: 0, repeat: 0 } },
+      { ...base, id: 'r_f', text: '化过智的', weight: 0.5, activation: 0.3, transformed: true, transformedBy: 'r_w' },
+    ],
+  }
+}
+
+function drive(api, frames, stepMs = 130) {
+  let ts = 1000
+  for (let i = 0; i < frames; i++) { api.frame(ts); ts += stepMs }
+}
+
+test('ui.html 开机即渲染：连线（去重、双向邻接）、球心=重要、深观层隐着', () => {
+  const { api, els } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 3)
+  const d = api()
+  assert.equal(d.err, null, `渲染零报错（${d.err}）`)
+  assert.equal(d.stars, 6, '喂进 6 条')
+  assert.equal(d.projected, 5, '深观层隐着——只投影 5 条')
+  // 连线：r_a→r_b（引用）、r_c→r_b（链）＝ 2 根，去重后不翻倍
+  assert.equal(d.edges, 2, `关系边数（${d.edges}）`)
+  // 球心=重要：最重的 r_a 离球心最近
+  const layout = api.computeSphereLayout([{ id: 'r_big', weight: 0.95, activation: 0.9 }, { id: 'r_mid', weight: 0.5, activation: 0.5 }, { id: 'r_small', weight: 0.2, activation: 0.1 }])
+  const dist = (p) => Math.hypot(p.x, p.y, p.z)
+  assert.ok(dist(layout.r_big) < dist(layout.r_mid) && dist(layout.r_mid) < dist(layout.r_small), '越重要越靠球心（按排名铺半径）')
+  // 邻接表：引用是双向语义（fwd 引用 / bak 被它引用）
+  const rels = api.buildRelations([{ id: 'r_a', refs: ['r_b'] }, { id: 'r_b', refs: [] }])
+  assert.equal(rels.edges.length, 1, '一条引用一根线')
+  assert.equal(rels.adj.r_a[0].fwd, true, '出边 = 引用')
+  assert.equal(rels.adj.r_b[0].fwd, false, '入边 = 被它引用')
+  // 同一条关系不因两端的字段都提到而画两根（A refs B + B prev A → 去重）
+  const dedupe = api.buildRelations([{ id: 'r_a', refs: ['r_b'] }, { id: 'r_b', prev: 'r_a' }])
+  assert.equal(dedupe.edges.length, 1, '同两端一条线（关系种类取先到的）')
+})
+
+test('ui.html 点星拉近：镜头转到正面、推近、锁定；档案摊开；Esc/重置退回', () => {
+  const { api, winHandlers } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 2)
+  api.select('r_a')
+  drive(api, 8) // 780ms 动画跑完
+  const d = api()
+  assert.equal(d.err, null, `拉近零报错（${d.err}）`)
+  assert.equal(d.selected, 'r_a', '选中了')
+  assert.equal(d.locked, true, '镜头锁定在这颗星（自转让位）')
+  assert.equal(d.animating, false, '动画落定')
+  assert.ok(Math.abs(d.cam.dist - 620) < 1, `推近到 ${620}（dist=${d.cam.dist}）`)
+  assert.ok(Math.abs(d.cam.zoom - 1.9) < 0.01, `放大（zoom=${d.cam.zoom}）`)
+  // 星落在画面正中（左右面板之间的空地中心）
+  const pos = api.starScreenPos('r_a')
+  const vc = api.viewCenter()
+  assert.ok(pos && Math.abs(pos.x - vc.x) < 2 && Math.abs(pos.y - vc.y) < 2, `星在空地正中（${JSON.stringify(pos)} vs ${vc.x},${vc.y}）`)
+  // 档案摊开：正文 / 四问 / 时间 / 关联
+  const detail = api.detailHtml('r_a')
+  assert.ok(detail.includes('最重要的一条'), '正文在')
+  assert.ok(detail.includes('此刻的激活'), '激活四路块在')
+  assert.ok(detail.includes('关联'), '关联块在')
+  // 深观层那条的档案：四问与经历在（显形后）
+  const dDetail = api.detailHtml('r_d')
+  assert.ok(dDetail.includes('深观层'), '深观层旗在')
+  assert.ok(dDetail.includes('只给自己看的四问'), '四问在')
+  assert.ok(dDetail.includes('又发生了一次'), '经历在')
+  // Esc 退回（真 keydown 事件路径）
+  api.select('r_a'); drive(api, 8)
+  assert.equal(api().selected, 'r_a', '先选中')
+  winHandlers.keydown[0]({ key: 'Escape' })
+  drive(api, 6)
+  const after = api()
+  assert.equal(after.selected, '', 'Esc 收起档案')
+  assert.equal(after.locked, false, '锁解开')
+  assert.ok(Math.abs(after.cam.dist - 900) < 1, '镜头退回全景')
+})
+
+test('ui.html 点击拾取与关联行跳转（真事件路径：mousedown/mouseup + 事件委托）', () => {
+  const { api, els, winHandlers } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 2)
+  // 拾取口：星屏坐标处能点中
+  const pos = api.starScreenPos('r_b')
+  assert.ok(pos, 'r_b 有屏坐标')
+  assert.equal(api.pick(pos.x, pos.y), 'r_b', '拾取命中')
+  // 真点击路径：canvas mousedown → window mouseup（没拖）→ 选中
+  els.sky.handlers.mousedown[0]({ button: 0, clientX: pos.x, clientY: pos.y })
+  winHandlers.mouseup[0]({ clientX: pos.x, clientY: pos.y })
+  assert.equal(api().selected, 'r_b', '点星选中')
+  // 拖动不算点：mousedown + 大幅移动 + mouseup → 不改选中
+  api.reset(); drive(api, 4)
+  els.sky.handlers.mousedown[0]({ button: 0, clientX: 400, clientY: 300 })
+  winHandlers.mousemove[0]({ clientX: 700, clientY: 500 })
+  winHandlers.mouseup[0]({ clientX: 700, clientY: 500 })
+  assert.equal(api().selected, '', '拖动不是点（不误选）')
+  // 关联行跳转：选中 r_c（链到 r_b）→ 点档案里的关联行 → 跳到 r_b
+  api.select('r_c'); drive(api, 8)
+  const row = String(els['star-detail'].innerHTML).match(/data-goto="([^"]+)"/)
+  assert.ok(row, '档案里有关联行')
+  els['star-detail'].handlers.click[0]({ target: { closest: () => ({ getAttribute: () => row[1] }) } })
+  drive(api, 8)
+  assert.equal(api().selected, row[1], `关联行跳转（跳到 ${row[1]}）`)
+  assert.equal(api().err, null, '全程零报错')
+})
+
+test('ui.html 深观层显隐与模式切换：reveal 后入列、星盘模式照常投影', () => {
+  const { api, els } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 2)
+  assert.equal(api().projected, 5, '初始隐着深观层')
+  els.reveal.handlers.click[0]()
+  drive(api, 2)
+  assert.ok(api().projected === 6, `reveal 后深观层入列（${api().projected}）`)
+  assert.ok(String(els.reveal.textContent).includes('显形中'), '按钮文案跟着变')
+  els.reveal.handlers.click[0]()
+  drive(api, 2)
+  assert.equal(api().projected, 5, '再按一次收回去')
+  // 模式切换：星盘（旋涡盘）照常投影、拾取
+  api.setMode('starfield')
+  drive(api, 2)
+  assert.equal(api().viewMode, 'starfield', '切到星盘')
+  assert.ok(api().projected > 0, '星盘照常投影')
+  const pos = api.starScreenPos('r_a')
+  assert.ok(pos && api.pick(pos.x, pos.y) === 'r_a', '星盘里拾取照常')
+  assert.equal(api().err, null, '全程零报错')
+})
+
+test('ui.html 轮询不抖：档案内容没变就不重画（滚动位置保住）', () => {
+  const { api, els } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 2)
+  api.select('r_a'); drive(api, 8)
+  els['p-star'].scrollTop = 120
+  const html1 = els['star-detail'].innerHTML
+  api.setStatus(fakeStatus()) // 同一份新数据（sig 相同）
+  drive(api, 2)
+  assert.equal(els['star-detail'].innerHTML, html1, '内容没变不重画')
+  assert.equal(els['p-star'].scrollTop, 120, '滚动位置没被动过')
+  // 数据变了（正文改了）才重画
+  const st2 = fakeStatus()
+  st2.stars[0].text = '改过正文的一条'
+  api.setStatus(st2)
+  drive(api, 2)
+  assert.ok(els['star-detail'].innerHTML !== html1, '数据变了重画')
+})

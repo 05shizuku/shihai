@@ -22,7 +22,6 @@
   #top .grow { flex:1; }
   .btn { font-size:12.5px; padding:5px 13px; border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; transition:all .15s; }
   .btn:hover { background:rgba(108,92,231,.16); }
-  .btn.primary { background:var(--acc); border-color:transparent; color:#fff; font-weight:600; }
   .switch { position:relative; display:inline-block; width:34px; height:20px; }
   .switch input { opacity:0; width:0; height:0; }
   .switch .track { position:absolute; inset:0; border-radius:999px; cursor:pointer; background:rgba(255,255,255,.14); transition:background .18s; }
@@ -31,11 +30,14 @@
   .switch input:checked + .track::after { transform:translateX(14px); background:#fff; }
   #skywrap { position:fixed; inset:52px 0 0 0; }
   #sky { display:block; width:100%; height:100%; cursor:pointer; }
+  #sky.turn { cursor:grab; }
+  #sky.hold { cursor:grabbing; }
   .panel { position:absolute; background:var(--panel); border:1px solid var(--line); border-radius:12px;
     padding:10px 12px; font-size:12px; backdrop-filter:blur(6px); color:var(--ink); }
   .panel .kicker { font-size:10.5px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:#9fb3ff;
     display:flex; align-items:center; gap:8px; margin-bottom:8px; }
   .panel .kicker::before { content:''; width:3px; height:11px; border-radius:2px; background:var(--acc); opacity:.85; }
+  .kbtn { margin-left:auto; font-size:10.5px; padding:2px 9px; border-radius:7px; letter-spacing:0; text-transform:none; }
   .chip { display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; border:1px solid var(--line);
     font-size:11px; background:rgba(108,92,231,.08); margin:0 6px 6px 0; }
   .hudbar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
@@ -49,16 +51,51 @@
   .tx { font-size:12px; line-height:18px; word-break:break-word; color:var(--ink); }
   .mono { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#9fb3ff; }
   #tip { position:absolute; display:none; background:rgba(7,11,24,.94); border:1px solid rgba(108,92,231,.5); border-radius:8px;
-    padding:6px 10px; font-size:11.5px; color:#dfe6ff; pointer-events:none; max-width:190px; z-index:10; }
+    padding:6px 10px; font-size:11.5px; color:#dfe6ff; pointer-events:none; max-width:230px; z-index:10; }
   .statrow { display:flex; flex-wrap:wrap; gap:0; }
   .legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:8px; }
   .legend span { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--dim); }
   #logbox { max-height:150px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:10.5px; line-height:16px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
-  #tlbox { max-height:170px; overflow:auto; }
+  #tlbox { max-height:128px; overflow:auto; }
   .hint { color:var(--dim); font-size:11px; line-height:16px; }
   #downstrip { position:fixed; bottom:0; left:0; right:0; z-index:20; display:grid; grid-template-columns:1fr 1fr; gap:10px;
     padding:0 12px 12px; }
   #downstrip .panel { position:relative; max-height:200px; overflow:auto; }
+  /* 星档案（右栏）：点星拉近后在这里摊开——上面档案可滚，下面时间线定高 */
+  #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 264px); overflow:auto; scrollbar-width:thin; }
+  #p-tl { right:14px; bottom:14px; width:330px; max-height:170px; overflow:auto; }
+  .sd-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px; }
+  .kindchip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11px;
+    border:1px solid var(--line); background:rgba(108,92,231,.1); }
+  .sd-id { font-size:10px; color:var(--dim); word-break:break-all; }
+  .sd-text { font-size:13.5px; line-height:21px; margin-top:7px; word-break:break-word; color:#e6ebff; }
+  .sd-sec { margin-top:10px; padding-top:8px; border-top:1px solid rgba(108,92,231,.24); }
+  .sd-sec .t { font-size:10.5px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:5px; }
+  .kv { display:flex; gap:8px; font-size:11.5px; line-height:17px; padding:1px 0; }
+  .kv .k { color:var(--dim); flex:none; width:58px; }
+  .kv .v { color:var(--ink); word-break:break-word; min-width:0; }
+  .meter { display:flex; align-items:center; gap:8px; font-size:11px; margin:3px 0; }
+  .meter .k { color:var(--dim); width:26px; flex:none; }
+  .meter .rail { flex:1; height:5px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
+  .meter .fill { height:100%; border-radius:3px; }
+  .meter .n { width:62px; text-align:right; color:#dfe6ff; font-family:ui-monospace,Consolas,monospace; font-size:10.5px; flex:none; }
+  .q { margin-top:5px; font-size:11.5px; line-height:17px; }
+  .q .qk { color:#9fb3ff; }
+  .flag { display:inline-flex; align-items:center; gap:4px; padding:1px 8px; border-radius:999px; font-size:10.5px;
+    border:1px solid var(--line); margin:0 5px 5px 0; background:rgba(108,92,231,.1); word-break:break-all; }
+  .flag.warn { border-color:rgba(225,112,85,.6); background:rgba(225,112,85,.12); }
+  .flag.gold { border-color:rgba(254,202,110,.55); background:rgba(254,202,110,.1); }
+  .rel { display:flex; align-items:flex-start; gap:7px; width:100%; text-align:left; padding:5px 7px; margin:2px 0; border-radius:8px;
+    border:1px solid transparent; background:transparent; color:var(--ink); cursor:pointer; font-family:inherit;
+    font-size:11.5px; line-height:16px; transition:all .15s; }
+  .rel:hover { background:rgba(108,92,231,.16); border-color:var(--line); }
+  .rel.off { cursor:default; opacity:.6; }
+  .rel.off:hover { background:transparent; border-color:transparent; }
+  .rel .arrow { color:var(--dim); flex:none; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .rel .rt { word-break:break-word; min-width:0; }
+  .rel .rk { color:var(--dim); font-size:10.5px; }
+  .touch { display:flex; gap:8px; font-size:11px; line-height:16px; padding:2px 0; }
+  .touch .at { color:var(--dim); flex:none; }
 </style>
 </head>
 <body>
@@ -66,7 +103,8 @@
   <span class="brand">识海<span class="en">Shihai</span></span>
   <span id="pills"></span>
   <span class="grow"></span>
-  <button class="btn" id="modeToggle" style="font-size:12px;">星图</button>
+  <button class="btn" id="modeToggle" style="font-size:12px;">换成星盘</button>
+  <span class="meta" id="mode-note" style="color:var(--dim);font-size:11px;"></span>
   <label class="switch" title="总开关：账本开着（每次对话开头挂几行记忆）">
     <input type="checkbox" id="master"><span class="track"></span>
   </label>
@@ -91,14 +129,14 @@
       <div class="hint" id="reveal-note" style="margin-top:6px; display:none;">同伴的钥匙——她的那一层此刻对你可见</div>
     </div>
   </div>
-  <div class="panel" style="right:14px; top:14px; width:246px; max-height:calc(100vh - 420px); overflow:auto;" id="p-star">
-    <div class="kicker">星档案</div>
-    <div id="star-detail"><div class="hint">点一颗星，看她的档案。越亮的越容易被想起——颜色是她的种类，大小是分量。</div></div>
+  <div class="panel" id="p-star">
+    <div class="kicker">星档案<button class="btn kbtn" id="resetview" title="镜头退回全景（Esc）">重置视角</button></div>
+    <div id="star-detail"></div>
     <hr style="border:none; border-top:1px solid rgba(108,92,231,.3); margin:8px 0;">
     <div class="meta" id="four-mech"></div>
     <div class="legend" id="legend"></div>
   </div>
-  <div class="panel" style="right:14px; bottom:14px; width:246px; max-height:210px; overflow:auto;" id="p-tl">
+  <div class="panel" id="p-tl">
     <div class="kicker">时间线</div>
     <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
   </div>
@@ -124,13 +162,66 @@
   var EMOTION_LABEL = { warm:'被暖到', pleased:'高兴', curious:'好奇', tense:'紧绷', down:'低落', restless:'躁', lonely:'孤单', calm:'平静' }
   var FAST_LABEL = { meal:'吃了一口', missed:'错过一顿', topup:'添了饭', mood:'心里动了一下', threshold:'身上到线', other:'有件事' }
   var INTENT_LABEL = { farewell:'告别', greet:'招呼', praise:'夸', conflict:'顶嘴', criticize:'骂', invite:'邀', teach:'教我', ask:'问', agree:'认同', share:'分享', other:'其它' }
+  var SLOT_LABEL = { identity:'我是谁', cares:'我在意', refuses:'我不做' }
+  var AUDIENCE_LABEL = { any:'不限', solo:'只有她', private:'私聊场' }
   var ACCENT = '#6c5ce7'
+  // 镜头：默认在 900 远处看全景；点星后推到 FOCUS_DIST、放大到 FOCUS_ZOOM
+  var DEFAULT_CAM = { rotX: 0.5, zoom: 1, dist: 900 }
+  var FOCUS_DIST = 620
+  var FOCUS_ZOOM = 1.9
+  // 关系（连线）的种类 → 颜色与叫法。refs 是引用，prev 是链（思量相续／我执演化），
+  // 其余是退下（被谁顶下）、化智（化成了哪条智）、顶过（回滚栈：这条顶过谁）。
+  var REL = {
+    ref: { color: '#9fb3ff', alpha: 0.32, fwd: '引用', bak: '被它引用' },
+    chain: { color: '#e84393', alpha: 0.62, fwd: '上一条', bak: '下一条' },
+    supersede: { color: '#e17055', alpha: 0.62, fwd: '被它顶下', bak: '顶下了它', dash: [4, 4] },
+    transform: { color: '#ffeaa7', alpha: 0.72, fwd: '化成了智', bak: '由它化来' },
+    replace: { color: '#e17055', alpha: 0.45, fwd: '顶过', bak: '被它顶过', dash: [2, 5] },
+  }
+  // refs 指到事件层的（不是星）——档案里说清它是什么
+  var REF_THING = { f_: '快层的一件事', i_: '意图层的一句话', e_: '情绪流的一笔', t_: '一笔调音' }
+  var MODE_NAME = { graph: '星球 · 越靠球心越重要', starfield: '星盘 · 按种类分臂' }
+  var HINT = '<div class="hint">点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
+    '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 颜色是种类（写下时的心情会染色）。</div>'
 
-  var S = { st:null, body:null, bridge:null, selected:'', reveal:false, hover:null }
+  var S = { st: null, body: null, bridge: null, selected: '', reveal: false }
+  var cam = { rotY: 0.7, rotX: DEFAULT_CAM.rotX, zoom: 1, dist: DEFAULT_CAM.dist }
+  var anim = null       // 镜头动画 { t0, dur, p, from, to, onDone }
+  var locked = false    // 镜头停在选中的星上：自转让位，一拖就松手
+  var dragging = false, dragMoved = 0, lastMx = 0, lastMy = 0
+  var hoveredId = ''
+  var viewMode = 'graph' // 'graph'（三维球）| 'starfield'（旋涡盘）
+  var graphPos = null    // id → 单位球坐标 {x, y, z}（乘 R 才是世界坐标）
+  var graphDirty = true  // 数据到了就重算
+  var rel = { edges: [], adj: {}, byId: {}, all: {} }
+  var relSrc = null
+  var relCount = -1
+  var projected = []     // 每帧的屏幕投影（拾取与调试口共用）
+  var lastErr = null
+  var lastTs = 0
+  var lastDetailSig = null
+
   function $(id) { return document.getElementById(id) }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c] }) }
   function num(v, d) { var n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—' }
-  function fmtWhen(iso) { if (!iso) return '还没发生'; var t = new Date(iso); if (isNaN(t.getTime())) return String(iso); var p = function (n) { return String(n).padStart(2, '0') }; return p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()) }
+  function pad2(n) { return String(n).padStart(2, '0') }
+  function fmtWhen(v) { if (!v) return '还没发生'; var t = new Date(v).getTime(); if (isNaN(t)) return String(v); var d = new Date(t); return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) }
+  function ago(v, now) {
+    if (!v) return ''
+    var t = new Date(v).getTime()
+    if (isNaN(t)) return ''
+    // now 可能是 status 的 ISO 串——统一拆成毫秒再减（字符串减数会出 NaN）
+    var base = now ? new Date(now).getTime() : Date.now()
+    if (isNaN(base)) base = Date.now()
+    var m = Math.round(Math.max(0, base - t) / 60000)
+    if (m < 1) return '刚刚'
+    if (m < 60) return m + ' 分钟前'
+    var hh = Math.round(m / 60)
+    if (hh < 48) return hh + ' 小时前'
+    return Math.round(hh / 24) + ' 天前'
+  }
+  function clamp01(v) { var n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0 }
+  function short(st, n) { var t = String((st && st.text) || ''); return t.length > n ? t.slice(0, n) + '…' : t }
 
   function starSeed(id) {
     var hh = 2166136261
@@ -138,205 +229,238 @@
     for (var i = 0; i < str.length; i++) { hh ^= str.charCodeAt(i); hh = Math.imul(hh, 16777619) }
     return hh >>> 0
   }
-  function starPos(star, kindIndex, kindCount, R) {
-    var seed = starSeed(star.id)
-    var r01 = (seed % 10000) / 10000
-    var r02 = ((seed >>> 9) % 10000) / 10000
-    var arm = (kindIndex / Math.max(1, kindCount)) * Math.PI * 2
-    var angle = arm + (r01 - 0.5) * 2.4
-    var act = Math.max(0, Math.min(1, Number(star.activation) || 0))
-    var radius = R * (0.16 + (1 - act) * 0.78) * (0.8 + r02 * 0.4)
-    return { angle: angle, radius: radius, phase: r01 * Math.PI * 2 }
+  function starColor(st) {
+    return st.moodAt && st.moodAt.dominant ? (EMOTION_COLOR[st.moodAt.dominant] || ACCENT) : (KIND_COLOR[st.kind] || ACCENT)
+  }
+  function statusWord(st) {
+    return st.sealed ? '被按住了' : st.transformed ? '已化成智' : st.superseded ? '已退下' : st.private ? '深观层' : st.thought ? '带判断' : '原话一条'
+  }
+  function starList() { return (S.st && S.st.stars) || [] }
+  function starById(id) { var list = starList(); for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null }
+  function visibleStars() {
+    var list = starList(), out = []
+    for (var i = 0; i < list.length; i++) if (!list[i].private || S.reveal) out.push(list[i])
+    return out
   }
 
-  // ---- 星图渲染循环（vanilla canvas 3D——旋涡盘在三维里，拖动旋转/滚轮缩放/点星看档案） ----
+  // ================= 布局：越重要的越靠球心 =================
+  // 半径按「分量 ×（0.5 + 激活 × 0.5）」的排名铺：排头的沉到 0.14R，排尾的漂在球面。
+  // 按绝对值铺会让所有星挤成一层壳（分量都落在 0.25–0.9，没有谁真的到心），「越中间越重要」看不出来。
+  // 方向由 id 的种子定：确定性，轮询不跳；只在条数变了时重排。
+  function importance(st) { return (Number(st.weight) || 0) * (0.5 + clamp01(st.activation) * 0.5) }
+  function computeSphereLayout(stars) {
+    var ranked = stars.slice().sort(function (a, b) { return importance(b) - importance(a) })
+    var n = ranked.length
+    var pos = {}
+    for (var i = 0; i < n; i++) {
+      var st = ranked[i]
+      // 排头（最重要）沉到 0.14R 的球心，排尾漂在球面
+      var radius = 0.14 + (n > 1 ? i / (n - 1) : 0) * 0.86
+      var seed = starSeed(st.id)
+      var theta = (seed % 10000) / 10000 * Math.PI * 2
+      var phi = Math.acos(Math.min(1, 2 * ((seed >>> 9) % 10000) / 10000 - 1))
+      var sp = Math.sin(phi)
+      pos[st.id] = { x: radius * sp * Math.cos(theta), y: radius * sp * Math.sin(theta), z: radius * Math.cos(phi) }
+    }
+    return pos
+  }
+
+  // ================= 关系：账本里每一条「指过去」都算 =================
+  // 只连看得见的星之间的；返回 edges（去重后的线，画家算法用）与 adj（每颗星的邻接表，档案里列）。
+  function buildRelations(stars) {
+    var byId = {}
+    for (var i = 0; i < stars.length; i++) byId[stars[i].id] = stars[i]
+    var seenEdge = {}, seenAdj = {}
+    var edges = [], adj = {}
+    function add(a, b, relKind, fwd) {
+      a = String(a); b = String(b)
+      if (!a || !b || a === b || !byId[a] || !byId[b]) return
+      var ekey = a < b ? a + '|' + b : b + '|' + a
+      if (!seenEdge[ekey]) { seenEdge[ekey] = true; edges.push({ a: a, b: b, rel: relKind }) }
+      var key = a + '|' + b + '|' + relKind + '|' + fwd
+      if (seenAdj[key]) return
+      seenAdj[key] = true
+      ;(adj[a] = adj[a] || []).push({ id: b, rel: relKind, fwd: fwd })
+      ;(adj[b] = adj[b] || []).push({ id: a, rel: relKind, fwd: !fwd })
+    }
+    for (var j = 0; j < stars.length; j++) {
+      var st = stars[j]
+      var refs = Array.isArray(st.refs) ? st.refs : []
+      for (var k = 0; k < refs.length; k++) add(st.id, refs[k], 'ref', true)
+      if (st.prev) add(st.id, st.prev, 'chain', true)
+      if (st.supersededBy) add(st.id, st.supersededBy, 'supersede', true)
+      if (st.transformedBy) add(st.id, st.transformedBy, 'transform', true)
+      var reps = Array.isArray(st.replaces) ? st.replaces : []
+      for (var m = 0; m < reps.length; m++) add(st.id, reps[m], 'replace', true)
+    }
+    return { edges: edges, adj: adj, byId: byId }
+  }
+  function refreshRelations(visible) {
+    if (relSrc === S.st && relCount === visible.length) return
+    rel = buildRelations(visible)
+    rel.all = {}
+    var all = starList()
+    for (var i = 0; i < all.length; i++) rel.all[all[i].id] = all[i]
+    relSrc = S.st
+    relCount = visible.length
+  }
+
+  // ================= 镜头与投影 =================
   var canvas = $('sky')
   var ctx = canvas.getContext('2d')
-  var projected = []   // 每帧的投影结果（含深度）——悬停/点击拾取与调试口共用
-  var cam = { rotY: 0.7, rotX: 0.5, zoom: 1 }
-  var dragging = false
-  var dragMoved = 0
-  var lastMx = 0
-  var lastMy = 0
   function resize() {
     var dpr = Math.min(2, window.devicePixelRatio || 1)
     var w = canvas.clientWidth || window.innerWidth
     var h = canvas.clientHeight || window.innerHeight
     canvas.width = Math.floor(w * dpr)
     canvas.height = Math.floor(h * dpr)
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   }
   window.addEventListener('resize', function () { resize() })
   resize()
 
-  // ---- 关系图模式（三维球体）：重要记忆沉在球心，外围记忆漂在球面 ----
-  var viewMode = 'graph' // 'graph' | 'starfield'
-  var hoveredId = ''
-  var mouseX = 0, mouseY = 0
-  var graphPos = null    // Map<id, {x, y, z}> — 三维球体坐标
-  var graphEdges = []    // [{a: id, b: id}] — refs + prev 链
-  var graphDirty = true  // 数据到了就重算
-
-  function computeSphereLayout(stars) {
-    var R = 200
-    var pos = {}
-    for (var i = 0; i < stars.length; i++) {
-      var st = stars[i]
-      var seed = starSeed(st.id)
-      var importance = Math.min(1, st.weight * (0.5 + st.activation * 0.5))
-      var radius = R * (1 - importance * 0.85)
-      var theta = (seed % 10000) / 10000 * Math.PI * 2
-      var phi = Math.acos(2 * ((seed >>> 9) % 10000) / 10000 - 1)
-      pos[st.id] = {
-        x: radius * Math.sin(phi) * Math.cos(theta),
-        y: radius * Math.sin(phi) * Math.sin(theta),
-        z: radius * Math.cos(phi),
-      }
+  // 球心落在左栏右栏之间、下栏之上那块空地的中心——拉近的星也落在这儿，不被面板压住
+  function viewCenter() {
+    var w = canvas.clientWidth || window.innerWidth
+    var h = canvas.clientHeight || window.innerHeight
+    var left = 232, right = 352, top = 14, bottom = 206
+    if (w < 980) { left = w * 0.2; right = w * 0.24 }
+    var room = Math.max(200, h - top - bottom)
+    return { x: left + (w - left - right) / 2, y: top + room / 2, w: w, h: h, room: room, left: left, right: right }
+  }
+  function sphereRadius(vc) {
+    return Math.max(110, Math.min(280, vc.room * 0.42, (vc.w - vc.left - vc.right) * 0.42))
+  }
+  /** 世界坐标：星球模式吃布局（单位球 × R），星盘模式按旋涡臂现算。 */
+  function worldPos(st, R) {
+    if (viewMode === 'graph') {
+      var u = graphPos ? graphPos[st.id] : null
+      return u ? { x: u.x * R, y: u.y * R, z: u.z * R } : null
     }
-    return pos
+    var kinds = Object.keys(KIND_LABEL)
+    return star3d(st, Math.max(0, kinds.indexOf(st.kind)), kinds.length, R)
   }
-
-  var hoveredId = ''
-  function nearestGraphNode(mx, my) {
-    if (!graphPos) return null
-    var best = null, bestD = 20
-    for (var id in graphPos) {
-      var d = Math.hypot(graphPos[id].x - mx, graphPos[id].y - my)
-      if (d <= bestD) { bestD = d; best = id }
+  /** 绕 Y 再绕 X，然后透视到屏幕。z 越大越远；dist 是镜头离球心的距离（推近 = 变小）。 */
+  function project(items, vc, c) {
+    var cosY = Math.cos(c.rotY), sinY = Math.sin(c.rotY)
+    var cosX = Math.cos(c.rotX), sinX = Math.sin(c.rotX)
+    var pts = []
+    for (var i = 0; i < items.length; i++) {
+      var u = items[i].u
+      var x1 = u.x * cosY - u.z * sinY
+      var z1 = u.x * sinY + u.z * cosY
+      var y1 = u.y * cosX - z1 * sinX
+      var z2 = u.y * sinX + z1 * cosX
+      var dz = c.dist + z2
+      if (dz < 60) continue // 贴到镜头脸上了：不画
+      var persp = Math.min(3, c.dist / dz)
+      pts.push({ star: items[i].star, sx: vc.x + x1 * persp * c.zoom, sy: vc.y + y1 * persp * c.zoom, scale: persp * c.zoom, z: z2 })
     }
-    return best
+    pts.sort(function (a, b) { return b.z - a.z }) // 远的先画（画家的算法）
+    return pts
+  }
+  /** 把世界坐标 p 转到镜头正前方（x=0、y=0、离镜头最近）：绕 Y 转半圈到正面，再绕 X 把高低抹平。 */
+  function focusAngles(p) {
+    var rho = Math.sqrt(p.x * p.x + p.z * p.z)
+    return { rotY: Math.atan2(p.x, p.z) + Math.PI, rotX: Math.atan2(-p.y, rho) }
+  }
+  function shortAngle(d) { return ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI }
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 }
+  function animateTo(to, dur, onDone) {
+    var from = { rotY: cam.rotY, rotX: cam.rotX, zoom: cam.zoom, dist: cam.dist }
+    // 角度走短路（rotY 模 2π：该转 170° 就别绕 190° 那边）
+    anim = { t0: null, dur: dur, p: 0, from: from, onDone: onDone,
+      to: { rotY: from.rotY + shortAngle(to.rotY - from.rotY), rotX: from.rotX + shortAngle(to.rotX - from.rotX), zoom: to.zoom, dist: to.dist } }
+  }
+  function stepAnim(ts) {
+    if (!anim) return
+    if (anim.t0 == null) anim.t0 = ts
+    var p = Math.min(1, Math.max(0, (ts - anim.t0) / anim.dur))
+    anim.p = p
+    var e = ease(p)
+    var f = anim.from, o = anim.to
+    cam.rotY = f.rotY + (o.rotY - f.rotY) * e
+    cam.rotX = f.rotX + (o.rotX - f.rotX) * e
+    cam.zoom = f.zoom + (o.zoom - f.zoom) * e
+    cam.dist = f.dist + (o.dist - f.dist) * e
+    if (p >= 1) { var done = anim.onDone; anim = null; if (done) done() }
   }
 
-  window.__shihaiDebug = function () {
-    return { err: lastErr, projected: projected.length, stars: (S.st && S.st.stars || []).length, hasStatus: !!S.st, reveal: S.reveal, viewMode: viewMode, graphDirty: graphDirty }
-  }
-  // 调试口：某颗星在当前帧的屏幕坐标（每帧随 projecteds 更新——自动化瞄准用）
-  window.__shihaiStarScreenPos = function (id) {
-    for (var i = 0; i < projected.length; i++) {
-      if (projected[i].star.id === String(id)) return { x: projected[i].x, y: projected[i].y }
+  // 点一颗星：镜头转过去、推近、落在空地正中——自转让位，档案跟着展开
+  function selectStar(id) {
+    var st = starById(id)
+    if (!st || (st.private && !S.reveal)) return
+    S.selected = id
+    var vc = viewCenter()
+    var p = worldPos(st, sphereRadius(vc))
+    if (p) {
+      var ang = focusAngles(p)
+      locked = true
+      animateTo({ rotY: ang.rotY, rotX: ang.rotX, zoom: Math.max(FOCUS_ZOOM, Math.min(cam.zoom, 2.6)), dist: FOCUS_DIST }, 780, null)
     }
-    return null
+    hideTip()
+    renderStar()
   }
-  var lastErr = null
-  var rotAcc = 0
-  var lastTs = 0
-  var mouseX = 0, mouseY = 0
+  /** 镜头退回全景，档案收起。 */
+  function resetView() {
+    S.selected = ''
+    hoveredId = ''
+    locked = false
+    hideTip()
+    animateTo({ rotY: cam.rotY, rotX: DEFAULT_CAM.rotX, zoom: DEFAULT_CAM.zoom, dist: DEFAULT_CAM.dist }, 620, null)
+    renderStar()
+  }
 
+  // ================= 渲染 =================
+  function backdrop(w, h, cx, cy) {
+    var g = ctx.createRadialGradient(cx, cy, 30, cx, cy, Math.max(w, h) * 0.8)
+    g.addColorStop(0, '#141f3e'); g.addColorStop(0.55, '#0a1226'); g.addColorStop(1, '#070b18')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+  }
+  function step(ts) {
+    var dt = lastTs ? Math.min(120, Math.max(0, ts - lastTs)) : 16
+    lastTs = ts
+    stepAnim(ts)
+    if (viewMode === 'graph') frameGraph(ts, dt)
+    else frameSpiral(ts, dt)
+  }
   function draw(ts) {
-    try {
-      if (viewMode === 'graph') drawGraphInner(ts)
-      else drawInner(ts)
-    } catch (err) {
-      lastErr = String((err && err.stack) || err)
-    }
+    try { step(ts || 0) } catch (err) { lastErr = String((err && err.stack) || err) }
     requestAnimationFrame(draw)
   }
 
-  function drawGraphInner(ts) {
+  function frameGraph(ts, dt) {
     var dpr = Math.min(2, window.devicePixelRatio || 1)
     var w = canvas.clientWidth || window.innerWidth
     var h = canvas.clientHeight || window.innerHeight
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    var g = ctx.createRadialGradient(w / 2, h / 2, 30, w / 2, h / 2, Math.max(w, h) * 0.8)
-    g.addColorStop(0, '#141f3e'); g.addColorStop(0.55, '#0a1226'); g.addColorStop(1, '#070b18')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, w, h)
-    var list = (S.st && S.st.stars) || []
-    var visible = list.filter(function (s) { return !s.private || S.reveal })
+    var vc = viewCenter()
+    backdrop(w, h, vc.x, vc.y)
+    var visible = visibleStars()
+    refreshRelations(visible)
     if (graphDirty || !graphPos || Object.keys(graphPos).length !== visible.length) {
       graphPos = computeSphereLayout(visible)
       graphDirty = false
     }
-    // 自转 + 拖动旋转
-    var dt = lastTs ? Math.min(120, (ts || 0) - lastTs) : 16
-    if (!dragging && !S.hover) cam.rotY += dt * 0.00012
-    var FOV = 900
-    var cx = w / 2
-    var cy = h * 0.48
-    var cosY = Math.cos(cam.rotY), sinY = Math.sin(cam.rotY)
-    var cosX = Math.cos(cam.rotX), sinX = Math.sin(cam.rotX)
-    // 三维投影 + 深度排序
-    var pts = []
+    // 自转：拖动、锁定、镜头动画中都让位
+    if (!dragging && !locked && !anim) cam.rotY += dt * 0.00012
+    var R = sphereRadius(vc)
+    var items = []
     for (var i = 0; i < visible.length; i++) {
-      var st = visible[i]
-      var pos = graphPos[st.id]
-      if (!pos) continue
-      var x1 = pos.x * cosY - pos.z * sinY
-      var z1 = pos.x * sinY + pos.z * cosY
-      var y1 = pos.y * cosX - z1 * sinX
-      var z2 = pos.y * sinX + z1 * cosX
-      var persp = FOV / (FOV + z2)
-      var sx = cx + x1 * persp * cam.zoom
-      var sy = cy + y1 * persp * cam.zoom
-      var scale = persp * cam.zoom
-      var dead = st.sealed || st.faded || st.superseded
-      var act = st.activation
-      var tw = 0.84 + 0.16 * Math.sin((ts || 0) * 0.0011 + i * 0.7)
-      var size = (dead ? 1.3 : 1.8 + st.weight * 3.2) * Math.max(0.45, Math.min(1.7, scale))
-      var alpha = (dead ? 0.2 : Math.min(1, (0.42 + act * 0.58) * tw)) * Math.max(0.25, Math.min(1.15, scale))
-      var color = st.moodAt && st.moodAt.dominant
-        ? (EMOTION_COLOR[st.moodAt.dominant] || ACCENT)
-        : (KIND_COLOR[st.kind] || ACCENT)
-      pts.push({ star: st, sx: sx, sy: sy, size: size, alpha: alpha, color: color, z: z2, act: act, dead: dead })
+      var u = graphPos[visible[i].id]
+      if (u) items.push({ star: visible[i], u: { x: u.x * R, y: u.y * R, z: u.z * R } })
     }
-    pts.sort(function (a, b) { return b.z - a.z })
-    // 连线（画在节点下面——refs + prev 链，悬停高亮）
-    if (hoveredId) {
-      ctx.lineWidth = 1.2
-      var hst = null
-      for (var i = 0; i < visible.length; i++) { if (visible[i].id === hoveredId) { hst = visible[i]; break } }
-      if (hst) {
-        var hpos = graphPos[hst.id]
-        var chain = (hst.refs || []).concat(hst.prev ? [hst.prev] : [])
-        for (var r = 0; r < chain.length; r++) {
-          var posB = graphPos[chain[r]]
-          if (!posB) continue
-          var bx1 = posB.x * cosY - posB.z * sinY
-          var bz1 = posB.x * sinY + posB.z * cosY
-          var by1 = posB.y * cosX - bz1 * sinX
-          var bz2 = posB.y * sinX + bz1 * cosX
-          var bpersp = FOV / (FOV + bz2)
-          var hpx = cx + (hpos.x * cosY - hpos.z * sinY) * bpersp * cam.zoom
-          var hpy = cy + (hpos.y * cosX - (hpos.x * sinY + hpos.z * cosY) * sinX) * bpersp * cam.zoom
-          var bpx = cx + bx1 * bpersp * cam.zoom
-          var bpy = cy + by1 * bpersp * cam.zoom
-          ctx.strokeStyle = 'rgba(108,92,231,.5)'
-          ctx.beginPath(); ctx.moveTo(hpx, hpy); ctx.lineTo(bpx, bpy); ctx.stroke()
-        }
-      }
-    }
-    // 节点（深度序渲染）
-    projected = []
-    for (var k = 0; k < pts.length; k++) {
-      var p = pts[k]
-      ctx.globalAlpha = Math.max(0.05, Math.min(1, p.alpha))
-      if (!p.dead) { ctx.shadowColor = p.color; ctx.shadowBlur = 5 + p.act * 12 * Math.min(1.3, cam.zoom) }
-      ctx.fillStyle = p.color
-      ctx.beginPath()
-      ctx.arc(p.sx, p.sy, Math.max(0.7, p.size), 0, Math.PI * 2)
-      ctx.fill()
-      ctx.shadowBlur = 0
-      // 深观层空心圆
-      if (p.star.private) {
-        ctx.strokeStyle = p.color; ctx.lineWidth = 1.2
-        ctx.beginPath(); ctx.arc(p.sx, p.sy, p.size + 3, 0, Math.PI * 2); ctx.stroke()
-      }
-      ctx.globalAlpha = 1
-      if (p.star.id === S.selected) {
-        ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
-        ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(10, p.size + 6), 0, Math.PI * 2); ctx.stroke()
-      }
-      // 文字标签（激活 > 0.35 或悬停/选中的才标）
-      if (p.star.activation > 0.35 || p.star.id === hoveredId || p.star.id === S.selected) {
-        ctx.fillStyle = p.star.id === hoveredId ? '#dfe6ff' : 'rgba(143,160,201,.75)'
-        ctx.font = '11px "Microsoft YaHei", sans-serif'
-        var label = p.star.text.slice(0, 16) + (p.star.text.length > 16 ? '…' : '')
-        ctx.fillText(label, p.sx + p.size + 5, p.sy + 4)
-      }
-      projected.push({ star: p.star, sx: p.sx, sy: p.sy, r: Math.max(12, p.size + 9), z: p.z })
-    }
+    var pts = project(items, vc, cam)
+    // 球的轮廓：淡淡一圈，看得出是个球
+    var sil = R * cam.dist / Math.sqrt(Math.max(1, cam.dist * cam.dist - R * R)) * cam.zoom
+    ctx.strokeStyle = 'rgba(108,92,231,.13)'
+    ctx.lineWidth = 1
+    ctx.beginPath(); ctx.arc(vc.x, vc.y, sil, 0, Math.PI * 2); ctx.stroke()
+    drawEdges(pts, w, h)
+    drawNodes(pts, ts, w, h)
   }
-  /** 三维坐标：旋涡臂（按 kind 分臂）× 激活决定半径 × 种子决定相位与盘厚——确定性，轮询不跳。 */
+
+  /** 星盘模式的三维坐标：旋涡臂（按 kind 分臂）× 激活决定半径 × 种子决定相位与盘厚——确定性，轮询不跳。 */
   function star3d(star, kindIndex, kindCount, R) {
     var seed = starSeed(star.id)
     var r01 = (seed % 10000) / 10000
@@ -344,39 +468,24 @@
     var r03 = ((seed >>> 13) % 10000) / 10000
     var arm = (kindIndex / Math.max(1, kindCount)) * Math.PI * 2
     var angle = arm + (r01 - 0.5) * 2.4
-    var act = Math.max(0, Math.min(1, Number(star.activation) || 0))
+    var act = clamp01(star.activation)
     var radius = R * (0.16 + (1 - act) * 0.78) * (0.8 + r02 * 0.4)
-    return {
-      x: Math.cos(angle) * radius,
-      z: Math.sin(angle) * radius,
-      y: (r03 - 0.5) * R * 0.24,
-      phase: r01 * Math.PI * 2,
-      act: act,
-    }
+    return { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, y: (r03 - 0.5) * R * 0.24 }
   }
 
-  function drawInner(ts) {
-    var dt = lastTs ? Math.min(120, (ts || 0) - lastTs) : 16
-    lastTs = ts || 0
-    // 星海永远在转——只有拖动时交出控制权；自转增量直接写 cam.rotY（投影吃的就是它）
-    if (!dragging) cam.rotY += dt * 0.00008
+  function frameSpiral(ts, dt) {
+    var dpr = Math.min(2, window.devicePixelRatio || 1)
     var w = canvas.clientWidth || window.innerWidth
     var h = canvas.clientHeight || window.innerHeight
-    ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0)
-    var cx = w / 2
-    var cy = h * 0.46
-    var g = ctx.createRadialGradient(cx, cy, 30, cx, cy, Math.max(w, h) * 0.8)
-    g.addColorStop(0, '#141f3e'); g.addColorStop(0.55, '#0a1226'); g.addColorStop(1, '#070b18')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, w, h)
-    var list = (S.st && S.st.stars) || []
-    var kindsArr = Object.keys(KIND_LABEL)
-    var kindCount = kindsArr.length
-    var R = Math.min(w * 0.4, (h - 260) * 0.62)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    var vc = viewCenter()
+    backdrop(w, h, vc.x, vc.y)
+    refreshRelations(visibleStars())
+    if (!dragging && !locked && !anim) cam.rotY += dt * 0.00008
+    var R = sphereRadius(vc)
     var cosY = Math.cos(cam.rotY), sinY = Math.sin(cam.rotY)
     var cosX = Math.cos(cam.rotX), sinX = Math.sin(cam.rotX)
-    var FOV = 900
-    // 远景尘埃（同样在三维里，随同一组旋转变换——深度感的一半来自它们）
+    // 远景尘埃（同一组旋转变换——深度感的一半来自它们）
     for (var i = 0; i < 120; i++) {
       var sd = starSeed('dust-' + i)
       var rr = (sd % 1000) / 1000
@@ -389,64 +498,199 @@
       var duz1 = dux * sinY + duz * cosY
       var duy1 = duy * cosX - duz1 * sinX
       var duz2 = duy * sinX + duz1 * cosX
-      var dup = FOV / (FOV + duz2)
+      var ddz = cam.dist + duz2
+      if (ddz < 60) continue
+      var dup = Math.min(3, cam.dist / ddz)
       ctx.globalAlpha = (0.08 + ((sd >>> 11) % 100) / 100 * 0.12) * Math.min(1.2, dup)
       ctx.fillStyle = '#9fb3ff'
       ctx.beginPath()
-      ctx.arc(cx + dux1 * dup * cam.zoom, cy + duy1 * dup * cam.zoom, Math.max(0.4, 0.9 * dup * cam.zoom), 0, Math.PI * 2)
+      ctx.arc(vc.x + dux1 * dup * cam.zoom, vc.y + duy1 * dup * cam.zoom, Math.max(0.4, 0.9 * dup * cam.zoom), 0, Math.PI * 2)
       ctx.fill()
     }
     ctx.globalAlpha = 1
-    // 三维投影 + 深度排序（远的先画——画家的算法）
-    var pts = []
-    for (var j = 0; j < list.length; j++) {
-      var st = list[j]
-      if (st.private && !S.reveal) continue
-      var kIdx = Math.max(0, kindsArr.indexOf(st.kind))
-      var p3 = star3d(st, kIdx, kindCount, R)
-      var x1 = p3.x * cosY - p3.z * sinY
-      var z1 = p3.x * sinY + p3.z * cosY
-      var y1 = p3.y * cosX - z1 * sinX
-      var z2 = p3.y * sinX + z1 * cosX
-      var persp = FOV / (FOV + z2)
-      var sx = cx + x1 * persp * cam.zoom
-      var sy = cy + y1 * persp * cam.zoom
-      var scale = persp * cam.zoom
-      var dead = st.sealed || st.faded || st.superseded
-      var act = p3.act
-      var tw = 0.84 + 0.16 * Math.sin((ts || 0) * 0.0011 + p3.phase)
-      var size = (dead ? 1.3 : 1.8 + Number(st.weight) * 3.2) * Math.max(0.45, Math.min(1.7, scale))
-      var alpha = (dead ? 0.2 : Math.min(1, (0.42 + act * 0.58) * tw)) * Math.max(0.25, Math.min(1.15, scale))
-      var color = dead ? '#5b6478' : (KIND_COLOR[st.kind] || ACCENT)
-      pts.push({ star: st, sx: sx, sy: sy, size: size, alpha: alpha, color: color, z: z2, act: act, dead: dead })
-    }
-    pts.sort(function (a, b) { return b.z - a.z })
-    projected = []
-    for (var k = 0; k < pts.length; k++) {
-      var p = pts[k]
-      ctx.globalAlpha = Math.max(0.05, Math.min(1, p.alpha))
-      if (!p.dead) { ctx.shadowColor = p.color; ctx.shadowBlur = 5 + p.act * 12 * Math.min(1.3, cam.zoom) }
-      ctx.fillStyle = p.color
-      ctx.beginPath()
-      ctx.arc(p.sx, p.sy, Math.max(0.7, p.size), 0, Math.PI * 2)
-      ctx.fill()
+    var kinds = Object.keys(KIND_LABEL)
+    var list = visibleStars()
+    var items = []
+    for (var j = 0; j < list.length; j++) items.push({ star: list[j], u: star3d(list[j], Math.max(0, kinds.indexOf(list[j].kind)), kinds.length, R) })
+    drawNodes(project(items, vc, cam), ts, w, h)
+  }
+
+  /** 连线：每条关系一根线。悬停/选中的那几根亮起来，选中时其余的压暗——一眼看出它牵着谁。 */
+  function drawEdges(pts, w, h) {
+    if (!rel.edges.length) return
+    var onScreen = {}
+    for (var i = 0; i < pts.length; i++) onScreen[pts[i].star.id] = pts[i]
+    for (var e = 0; e < rel.edges.length; e++) {
+      var ed = rel.edges[e]
+      var a = onScreen[ed.a], b = onScreen[ed.b]
+      if (!a || !b) continue
+      if ((a.sx < -40 && b.sx < -40) || (a.sx > w + 40 && b.sx > w + 40) || (a.sy < -40 && b.sy < -40) || (a.sy > h + 40 && b.sy > h + 40)) continue
+      var style = REL[ed.rel] || REL.ref
+      var on = hoveredId === ed.a || hoveredId === ed.b || S.selected === ed.a || S.selected === ed.b
+      var depth = Math.max(0.55, Math.min(1.25, (a.scale + b.scale) / 2))
+      ctx.globalAlpha = Math.min(1, style.alpha * depth * (on ? 2.6 : S.selected ? 0.2 : 1))
+      ctx.strokeStyle = style.color
+      ctx.lineWidth = on ? 1.7 : 0.9
+      if (style.dash) ctx.setLineDash(style.dash)
+      if (on) { ctx.shadowColor = style.color; ctx.shadowBlur = 7 }
+      ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke()
       ctx.shadowBlur = 0
-      ctx.globalAlpha = 1
-      if (p.star.id === S.selected) {
-        ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
-        ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(10, p.size + 6), 0, Math.PI * 2); ctx.stroke()
+      if (style.dash) ctx.setLineDash([])
+    }
+    ctx.globalAlpha = 1
+  }
+
+  function wrapLabel(text, maxChars, maxLines) {
+    var chars = Array.from(String(text || ''))
+    var lines = []
+    for (var i = 0; i < chars.length && lines.length < maxLines; i += maxChars) {
+      var line = chars.slice(i, i + maxChars).join('')
+      if (lines.length === maxLines - 1 && i + maxChars < chars.length) line = line.slice(0, Math.max(1, maxChars - 1)) + '…'
+      lines.push(line)
+    }
+    return lines
+  }
+
+  /** 节点（深度序）。选中：放大 + 光晕 + 全文标签；它的邻居亮着、带关系色的环；其余压暗。 */
+  function drawNodes(pts, ts, w, h) {
+    projected = []
+    var nbr = S.selected && rel.adj[S.selected] ? rel.adj[S.selected] : null
+    var nbrRel = {}
+    if (nbr) for (var q = 0; q < nbr.length; q++) nbrRel[nbr[q].id] = nbr[q].rel
+    var hasSel = !!S.selected
+    // 第一遍：大小、亮度
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i], st = p.star
+      var act = clamp01(st.activation)
+      var dead = st.sealed || st.faded || st.superseded || st.transformed
+      var seed = starSeed(st.id)
+      var tw = 0.84 + 0.16 * Math.sin(ts * 0.0011 + ((seed >>> 5) % 1000) / 1000 * Math.PI * 2)
+      var isSel = st.id === S.selected
+      p.size = (dead ? 1.3 : 1.8 + clamp01(st.weight) * 3.2) * Math.max(0.45, Math.min(isSel ? 2.6 : 1.7, p.scale)) * (isSel ? 1.35 : 1)
+      p.alpha = (dead ? 0.2 : Math.min(1, 0.42 + act * 0.58) * tw) * Math.max(0.25, Math.min(1.15, p.scale))
+      if (hasSel && !isSel && !nbrRel[st.id]) p.alpha *= 0.38
+      p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st)
+      p.r = Math.max(12, p.size + 9)
+      p.label = null
+    }
+    // 第二遍：标签排位——选中 > 悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）
+    function rank(p) { return p.isSel ? 0 : p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
+    var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
+    var placed = [], others = 0
+    for (var o = 0; o < order.length; o++) {
+      var p2 = order[o]
+      var r = rank(p2)
+      if (r === 3 && (hasSel || others >= 12)) continue
+      if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
+      var lines = wrapLabel(p2.star.text, r === 0 ? 18 : 14, r === 0 ? 3 : 1)
+      if (!lines.length) continue
+      var wide = r === 0
+      var lh = wide ? 17 : 15
+      var lw = p2.r + (wide ? 12 : 6) + Math.max.apply(null, lines.map(function (l) { return l.length })) * (wide ? 13 : 11)
+      var box = { x1: p2.sx, y1: p2.sy - lines.length * lh / 2 - 2, x2: p2.sx + lw, y2: p2.sy + lines.length * lh / 2 + 2 }
+      var clash = false
+      for (var b = 0; b < placed.length; b++) {
+        var q2 = placed[b]
+        if (box.x1 < q2.x2 && box.x2 > q2.x1 && box.y1 < q2.y2 && box.y2 > q2.y1) { clash = true; break }
       }
-      projected.push({ star: p.star, sx: p.sx, sy: p.sy, r: Math.max(12, p.size + 9), z: p.z })
+      if (clash && r !== 0) continue
+      placed.push(box)
+      if (r === 3) others++
+      p2.label = lines
+    }
+    // 第三遍：按深度画
+    for (var k = 0; k < pts.length; k++) {
+      var p3 = pts[k]
+      if (p3.sx < -60 || p3.sy < -60 || p3.sx > w + 60 || p3.sy > h + 60) continue
+      projected.push({ star: p3.star, sx: p3.sx, sy: p3.sy, r: p3.r, z: p3.z })
+      if (p3.isSel) {
+        var glow = ctx.createRadialGradient(p3.sx, p3.sy, 0, p3.sx, p3.sy, 46)
+        glow.addColorStop(0, 'rgba(108,92,231,.5)'); glow.addColorStop(0.4, 'rgba(108,92,231,.14)'); glow.addColorStop(1, 'rgba(108,92,231,0)')
+        ctx.fillStyle = glow
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, 46, 0, Math.PI * 2); ctx.fill()
+      }
+      ctx.globalAlpha = Math.max(0.05, Math.min(1, p3.alpha))
+      if (!p3.dead) { ctx.shadowColor = p3.color; ctx.shadowBlur = (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom) }
+      ctx.fillStyle = p3.color
+      ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size), 0, Math.PI * 2); ctx.fill()
+      ctx.shadowBlur = 0
+      // 深观层空心圆
+      if (p3.star.private) {
+        ctx.strokeStyle = p3.color; ctx.lineWidth = 1.2
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, p3.size + 3, 0, Math.PI * 2); ctx.stroke()
+      }
+      ctx.globalAlpha = 1
+      // 邻居：关系色的细环
+      if (!p3.isSel && nbrRel[p3.star.id]) {
+        ctx.strokeStyle = (REL[nbrRel[p3.star.id]] || REL.ref).color; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.85
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, p3.size + 3.5, 0, Math.PI * 2); ctx.stroke()
+        ctx.globalAlpha = 1
+      }
+      if (p3.star.id === hoveredId && !p3.isSel) {
+        ctx.strokeStyle = 'rgba(223,230,255,.6)'; ctx.lineWidth = 1
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, p3.size + 4, 0, Math.PI * 2); ctx.stroke()
+      }
+      if (p3.isSel) {
+        ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.6
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(12 + Math.sin(ts * 0.004) * 1.5, p3.size + 7), 0, Math.PI * 2); ctx.stroke()
+        // 镜头飞过去的那一下：一圈光晕从星上散开
+        if (anim && anim.p < 1) {
+          ctx.globalAlpha = (1 - ease(anim.p)) * 0.8
+          ctx.beginPath(); ctx.arc(p3.sx, p3.sy, p3.size + 8 + ease(anim.p) * 46, 0, Math.PI * 2); ctx.stroke()
+          ctx.globalAlpha = 1
+        }
+      }
+      if (p3.label) {
+        var wide2 = p3.isSel
+        ctx.font = (wide2 ? '600 13px ' : '11px ') + '"Microsoft YaHei", "Segoe UI", sans-serif'
+        ctx.fillStyle = wide2 ? '#f0f4ff' : p3.star.id === hoveredId ? '#dfe6ff' : 'rgba(200,212,240,.82)'
+        ctx.shadowColor = 'rgba(7,11,24,.95)'; ctx.shadowBlur = 4
+        ctx.textBaseline = 'middle'
+        var lx = p3.sx + p3.size + (wide2 ? 12 : 6)
+        var lh2 = wide2 ? 17 : 15
+        var ly0 = p3.sy - (p3.label.length - 1) * lh2 / 2
+        for (var L = 0; L < p3.label.length; L++) ctx.fillText(p3.label[L], lx, ly0 + L * lh2)
+        ctx.shadowBlur = 0
+      }
     }
   }
-  requestAnimationFrame(draw)
 
-  // 三维交互：拖动旋转 / 滚轮缩放 / 悬停拾取（冻结自动旋转）/ 点击看档案
+  // ================= 交互：拖动旋转 / 滚轮缩放 / 悬停 / 点星拉近 =================
+  /** 拾取：按屏幕坐标找最近的星（投影每帧更新——转着也点得中）。 */
+  function pickStar(mx, my) {
+    var best = null, bestD = Infinity
+    for (var i = 0; i < projected.length; i++) {
+      var p = projected[i]
+      var d = Math.hypot(p.sx - mx, p.sy - my)
+      if (d <= p.r && d < bestD) { bestD = d; best = p }
+    }
+    return best
+  }
+  function mousePos(e) {
+    var rect = canvas.getBoundingClientRect()
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  }
+  function showTip(st, sx, sy) {
+    var tip = $('tip')
+    tip.style.display = 'block'
+    tip.style.left = Math.min(sx + 16, window.innerWidth - 240) + 'px'
+    tip.style.top = Math.max(58, sy - 46) + 'px'
+    tip.innerHTML = '<div class="mono">' + esc(st.id) + '</div>' +
+      '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + num(st.weight) + ' · 激活 ' + num(st.activation) + '</div>' +
+      '<div style="color:#dfe6ff;word-break:break-word">' + esc(short(st, 40)) + '</div>' +
+      '<div style="color:#8fa0c9">' + esc(statusWord(st)) + ' · 点一下拉近</div>'
+  }
+  function hideTip() { $('tip').style.display = 'none' }
   canvas.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return
     dragging = true
     dragMoved = 0
     lastMx = e.clientX
     lastMy = e.clientY
+    anim = null       // 一上手，镜头归你
+    locked = false
+    canvas.className = 'hold'
+    hideTip()
   })
   window.addEventListener('mousemove', function (e) {
     if (dragging) {
@@ -454,76 +698,44 @@
       var ddy = e.clientY - lastMy
       dragMoved += Math.abs(ddx) + Math.abs(ddy)
       cam.rotY += ddx * 0.005
-      cam.rotX = Math.max(0.1, Math.min(1.4, cam.rotX + ddy * 0.004))
+      cam.rotX = Math.max(-1.4, Math.min(1.4, cam.rotX + ddy * 0.004))
       lastMx = e.clientX
       lastMy = e.clientY
       return
     }
-    var rect = canvas.getBoundingClientRect()
-    var mx = e.clientX - rect.left
-    var my = e.clientY - rect.top
-    mouseX = mx; mouseY = my
-    var tip = $('tip')
-    if (viewMode === 'graph') {
-      hoveredId = nearestGraphNode(mx, my) || ''
-      if (hoveredId) {
-        var st = (S.st && S.st.stars || []).find(function (s) { return s.id === hoveredId })
-        if (st) {
-          var pos = graphPos[hoveredId]
-          tip.style.display = 'block'
-          tip.style.left = Math.min(pos.x + 14, window.innerWidth - 200) + 'px'
-          tip.style.top = Math.max(60, pos.y - 34) + 'px'
-          tip.innerHTML = '<div class="mono">' + esc(st.id) + '</div>' +
-            '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + st.weight + ' · 激活 ' + st.activation + '</div>' +
-            '<div style="color:#8fa0c9">' + (st.sealed ? '被按住了' : st.private ? '深观层' : st.thought ? '带判断' : '原话一条') + '</div>'
-        }
-      } else { tip.style.display = 'none' }
-      return
-    }
-    // 星图模式：原有的悬停拾取
-    var best = null, bestD = 17
-    for (var i = projected.length - 1; i >= 0; i--) {
-      var d = Math.hypot(projected[i].sx - mx, projected[i].sy - my)
-      if (d <= bestD) { bestD = d; best = projected[i] }
-    }
-    if (best) {
-      S.hover = best.star
-      tip.style.display = 'block'
-      tip.style.left = Math.min(best.sx + 14, window.innerWidth - 200) + 'px'
-      tip.style.top = Math.max(60, best.sy - 34) + 'px'
-      tip.innerHTML = '<div class="mono">' + esc(best.star.id) + '</div>' +
-        '<div>' + esc(KIND_LABEL[best.star.kind] || best.star.kind) + ' · 分量 ' + best.star.weight + ' · 激活 ' + best.star.activation + '</div>' +
-        '<div style="color:#8fa0c9">' + (best.star.sealed ? '被按住了' : best.star.private ? '深观层' : best.star.thought ? '带判断' : '原话一条') + '</div>'
-    } else { S.hover = null; tip.style.display = 'none' }
+    var m = mousePos(e)
+    var inside = m.x >= 0 && m.y >= 0 && m.x <= canvas.clientWidth && m.y <= canvas.clientHeight
+    var hit = inside ? pickStar(m.x, m.y) : null
+    hoveredId = hit ? hit.star.id : ''
+    canvas.className = hit ? 'pick' : viewMode === 'graph' ? '' : 'turn'
+    if (hit) showTip(hit.star, hit.sx, hit.sy)
+    else hideTip()
   })
   window.addEventListener('mouseup', function (e) {
     if (!dragging) return
     dragging = false
-    if (dragMoved < 6) {
-      var rect = canvas.getBoundingClientRect()
-      var mx = e.clientX - rect.left
-      var my = e.clientY - rect.top
-      if (viewMode === 'graph') {
-        var nid = nearestGraphNode(mx, my)
-        if (nid) { S.selected = nid; renderStar() }
-        return
-      }
-      var best = null, bestD = 17
-      for (var i = projected.length - 1; i >= 0; i--) {
-        var d = Math.hypot(projected[i].sx - mx, projected[i].sy - my)
-        if (d <= bestD) { bestD = d; best = projected[i] }
-      }
-      if (best) { S.selected = best.star.id; renderStar() }
-    }
+    canvas.className = ''
+    if (dragMoved >= 6) return   // 是拖，不是点
+    var m = mousePos(e)
+    if (m.x < 0 || m.y < 0 || m.x > canvas.clientWidth || m.y > canvas.clientHeight) return
+    var hit = pickStar(m.x, m.y)
+    if (hit) selectStar(hit.star.id)
+    else if (S.selected) resetView()
   })
+  window.addEventListener('blur', function () { dragging = false; canvas.className = '' })
   canvas.addEventListener('mouseleave', function () {
-    if (!dragging) { S.hover = null; $('tip').style.display = 'none' }
+    if (!dragging) { hoveredId = ''; hideTip() }
   })
   canvas.addEventListener('wheel', function (e) {
     e.preventDefault()
-    cam.zoom = Math.max(0.5, Math.min(3, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)))
+    if (anim) anim = null
+    cam.zoom = Math.max(0.5, Math.min(3.2, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)))
   }, { passive: false })
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && (S.selected || locked || anim)) resetView()
+  })
 
+  // ================= 面板 =================
   function renderPills() {
     var out = ''
     var defs = [
@@ -543,7 +755,7 @@
     if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; return }
     function bar(lb, frac, color, tx) {
       return '<div class="hudbar"><span class="lb">' + lb + '</span><div class="rail"><div class="fill" style="width:' +
-        (Math.max(0, Math.min(1, frac)) * 100) + '%;background:' + color + '"></div></div><span class="tx">' + tx + '</span></div>'
+        (clamp01(frac) * 100) + '%;background:' + color + '"></div></div><span class="tx">' + tx + '</span></div>'
     }
     $('bodybars').innerHTML =
       bar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
@@ -561,34 +773,154 @@
       '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective ? S.st.config.effective.enabled : false)
   }
+  function meter(label, value, color, note) {
+    var v = clamp01(value)
+    return '<div class="meter"><span class="k">' + esc(label) + '</span><div class="rail"><div class="fill" style="width:' + (v * 100).toFixed(1) +
+      '%;background:' + color + '"></div></div><span class="n">' + v.toFixed(2) + (note ? ' <span class="meta">' + esc(note) + '</span>' : '') + '</span></div>'
+  }
+  function kv(k, vHtml) { return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + vHtml + '</span></div>' }
+  function whenLine(v, now) { return esc(fmtWhen(v)) + ' <span class="meta">' + esc(ago(v, now)) + '</span>' }
+  function flag(text, cls, color) {
+    return '<span class="flag' + (cls ? ' ' + cls : '') + '"' + (color ? ' style="border-color:' + color + '"' : '') + '>' + esc(text) + '</span>'
+  }
+  function flagsHtml(sel) {
+    var h = ''
+    if (sel.private) h += flag('深观层', 'gold')
+    if (sel.sealed) h += flag(sel.sealUntil ? '按住到 ' + fmtWhen(sel.sealUntil) : sel.sealCond ? '等到 ' + sel.sealCond + ' 翻篇' : '被按住了', 'warn')
+    if (sel.transformed) h += flag('已化成智' + (sel.transformedBy ? ' → ' + sel.transformedBy : ''), 'gold')
+    if (sel.superseded) h += flag('已退下' + (sel.supersededBy ? ' → ' + sel.supersededBy : ''), 'warn')
+    if (sel.faded) h += flag('淡了', 'warn')
+    if (sel.anchor) h += flag('锚', '', '#e84393')
+    if (sel.restoredAt) h += flag('捡回来过', '', '#00b894')
+    if (sel.answered) h += flag('好奇已解', '', '#00b894')
+    return h ? '<div style="margin-top:8px">' + h + '</div>' : ''
+  }
+  function audienceLabel(a) {
+    a = String(a || 'any')
+    return a.indexOf('group:') === 0 ? '群里' : (AUDIENCE_LABEL[a] || a)
+  }
+  function thingOf(id) {
+    for (var p in REF_THING) if (id.indexOf(p) === 0) return REF_THING[p]
+    return '账上的一条'
+  }
+  /** 关联行：指出去的 / 指进来的（点一行跳过去），外加 refs 指到事件层的东西（点不动，说清是什么）。 */
+  function relRows(sel) {
+    var adj = rel.adj[sel.id] || []
+    var h = '', count = 0
+    for (var i = 0; i < adj.length; i++) {
+      var a = adj[i]
+      var st = rel.byId[a.id]
+      var style = REL[a.rel] || REL.ref
+      h += '<button class="rel" data-goto="' + esc(a.id) + '"><span class="arrow" style="color:' + style.color + '">' + (a.fwd ? '→' : '←') + '</span>' +
+        '<span class="dot" style="background:' + starColor(st) + ';margin-top:5px"></span>' +
+        '<span class="rt">' + esc(short(st, 24)) + '<br><span class="rk">' + esc(a.fwd ? style.fwd : style.bak) + ' · ' + esc(KIND_LABEL[st.kind] || st.kind) + '</span></span></button>'
+      count++
+    }
+    var refs = Array.isArray(sel.refs) ? sel.refs : []
+    for (var j = 0; j < refs.length; j++) {
+      var r = String(refs[j])
+      if (rel.byId[r]) continue
+      var hidden = rel.all[r] && rel.all[r].private && !S.reveal
+      h += '<div class="rel off"><span class="arrow">→</span><span class="rt"><span class="mono" style="font-size:10.5px">' + esc(r) + '</span>' +
+        '<br><span class="rk">引用 · ' + esc(hidden ? '深观层的一条（隐着）' : thingOf(r)) + '</span></span></div>'
+      count++
+    }
+    return { html: h, count: count }
+  }
+  /** 星档案：一颗星的全部——正文、此刻的激活四路、四问、时间、写下时、经历、关联。 */
+  function detailHtml(sel) {
+    var now = S.st && S.st.now
+    var AX = (S.st && S.st.activation && S.st.activation.axes) || {}
+    var ax = sel.axes || null
+    var a = ax ? { weight: clamp01(ax.weight), recency: clamp01(ax.recency), fit: clamp01(ax.fit), repeat: clamp01(ax.repeat) } : null
+    var echoDays = (S.st && S.st.echoes && S.st.echoes.windowDays) || ''
+    var h = '<div class="sd-head"><span class="kindchip"><span class="dot" style="background:' + starColor(sel) + '"></span>' + esc(KIND_LABEL[sel.kind] || sel.kind) + '</span>' +
+      '<span class="mono sd-id">' + esc(sel.id) + '</span></div>' +
+      '<div class="sd-text">' + esc(sel.text || '') + '</div>' + flagsHtml(sel)
+    // 此刻的激活：四路 + 众缘跃升 + 老 score + 回声
+    h += '<div class="sd-sec"><div class="t">此刻的激活</div>'
+    if (Number(sel.activation) < 0) h += '<div class="hint">被按住了——不参与排名，四路都不算。</div>'
+    else {
+      var pct = function (k) { return AX[k] != null ? Math.round(AX[k] * 100) + '%' : '' }
+      h += meter('激活', sel.activation, ACCENT)
+      if (a) {
+        var base = (AX.weight || 0) * a.weight + (AX.recency || 0) * a.recency + (AX.fit || 0) * a.fit + (AX.repeat || 0) * a.repeat
+        h += meter('分量', a.weight, '#00b894', pct('weight')) + meter('新近', a.recency, '#0984e3', pct('recency')) +
+          meter('契合', a.fit, '#e17055', pct('fit')) + meter('复现', a.repeat, '#fdcb6e', pct('repeat'))
+        var rise = clamp01(sel.activation) - base
+        if (rise > 0.005) h += kv('众缘', '和合跃升 <span class="mono">+' + rise.toFixed(2) + '</span>')
+      }
+    }
+    h += kv('分值', '<span class="mono">' + num(sel.score, 3) + '</span> <span class="meta">老的 score：只看分量和时间</span>')
+    h += kv('被想起', sel.echoes > 0 ? '<span class="mono">' + esc(sel.echoes) + '</span> 次' + (echoDays ? ' <span class="meta">（近 ' + esc(echoDays) + ' 天的回声）</span>' : '') : '近段没被想起')
+    h += '</div>'
+    // 四问
+    var qs = [['改变了什么', sel.changes], ['跟旧的对上还是撞上', sel.conflicts], ['会不会因此做得不一样', sel.willDo], ['知道了什么', sel.known]]
+    var asked = qs.filter(function (q) { return q[1] })
+    h += '<div class="sd-sec"><div class="t">四问 · ' + (asked.length ? '答了 ' + asked.length + ' 问' : '一问没答') + '</div>'
+    if (asked.length) for (var q = 0; q < asked.length; q++) h += '<div class="q"><span class="qk">' + esc(asked[q][0]) + '：</span>' + esc(asked[q][1]) + '</div>'
+    else h += '<div class="hint">只进原话层——不挂到开头，也不会被翻出来。</div>'
+    h += '</div>'
+    // 时间
+    h += '<div class="sd-sec"><div class="t">时间</div>' + kv('写下', whenLine(sel.at, now))
+    if (sel.happenedAt) h += kv('发生', whenLine(sel.happenedAt, now) + ' <span class="meta">（转述：事情比写下早）</span>')
+    if (sel.lastAt && sel.lastAt !== sel.at) h += kv('最后被动', whenLine(sel.lastAt, now))
+    if (sel.sealed && sel.sealUntil) h += kv('松开于', esc(fmtWhen(sel.sealUntil)))
+    if (sel.sealed && sel.sealCond) h += kv('等到翻篇', '等 <span class="mono">' + esc(sel.sealCond) + '</span> 退下')
+    if (sel.supersededAt) h += kv('退下于', whenLine(sel.supersededAt, now))
+    if (sel.transformedAt) h += kv('化智于', whenLine(sel.transformedAt, now))
+    if (sel.restoredAt) h += kv('捡回于', whenLine(sel.restoredAt, now))
+    h += '</div>'
+    // 写下时：心情 / 受众 / 标签 / 这一类的专属
+    var w = ''
+    if (sel.moodAt) w += kv('心情', '<span class="dot" style="background:' + starColor(sel) + '"></span> ' + esc(EMOTION_LABEL[sel.moodAt.dominant] || sel.moodAt.dominant) + ' · ' + num(sel.moodAt.level, 1))
+    if (sel.audience && sel.audience !== 'any') w += kv('受众', esc(audienceLabel(sel.audience)))
+    if (sel.tags && sel.tags.length) w += kv('标签', esc(sel.tags.join(' · ')))
+    if (sel.kind === 'habit') w += kv('情境', esc(sel.context)) + kv('发作', '<span class="mono">' + esc(sel.hits) + '</span> 次' + (sel.hits >= 3 ? ' <span class="meta">（上了快通路）</span>' : sel.hits >= 2 ? ' <span class="meta">（习惯成立）</span>' : ' <span class="meta">（第 2 次才成立）</span>'))
+    if (sel.kind === 'curiosity') w += kv('主题', esc(sel.context)) + kv('惦记', '<span class="mono">' + esc(sel.hits) + '</span> 遍')
+    if (sel.kind === 'skill') {
+      w += kv('手艺', esc(sel.context))
+      var cs = (sel.contexts || []).filter(function (c) { return c && c.where })
+      if (cs.length) w += kv('成于', esc(cs.map(function (c) { var s = String(c.where); return s.length > 48 ? '…' + s.slice(-46) : s }).join('<br>')))
+    }
+    if (sel.kind === 'self') {
+      w += kv('槽位', esc(SLOT_LABEL[sel.slot] || sel.slot || '—'))
+      if (sel.anchor) w += kv('锚', '在位') + (sel.anchorWhy ? '<div class="q"><span class="qk">三年问：</span>' + esc(sel.anchorWhy) + '</div>' : '')
+    }
+    if (w) h += '<div class="sd-sec"><div class="t">写下时</div>' + w + '</div>'
+    // 经历：最近几笔「又发生了一次 / 又被惦记了一遍」
+    var touches = (sel.touches || []).filter(function (t) { return t && t.note })
+    if (touches.length) {
+      h += '<div class="sd-sec"><div class="t">经历 · 最近 ' + touches.length + ' 笔</div>'
+      for (var t = touches.length - 1; t >= 0; t--) h += '<div class="touch"><span class="at">' + esc(fmtWhen(touches[t].at)) + '</span><span>' + esc(touches[t].note) + '</span></div>'
+      h += '</div>'
+    }
+    var rows = relRows(sel)
+    h += '<div class="sd-sec"><div class="t">关联 · ' + rows.count + '</div>' + (rows.html || '<div class="hint">账上没有指到它的，它也没指到谁。</div>') + '</div>'
+    h += '<div class="hint" style="margin-top:8px">点关联行跳过去 · 拖动仍可转 · 滚轮再推近拉远 · Esc 或点空白处退回</div>'
+    return h
+  }
   function renderStar() {
-    var list = S.st ? S.st.stars || [] : []
-    var sel = null
-    for (var i = 0; i < list.length; i++) if (list[i].id === S.selected) sel = list[i]
+    var list = starList()
+    var sel = S.selected ? starById(S.selected) : null
+    if (S.selected && !sel) { S.selected = ''; locked = false }
     var nar = (S.st && S.st.narration) || {}
     var wis = (S.st && S.st.wisdom) || {}
     var spr = (S.st && S.st.sprout) || {}
     $('four-mech').textContent = '思量 ' + (nar.count || 0) + ' 条 · 智 ' + (wis.count || 0) + ' 条 · 执受今日 ' + (spr.today || 0) + ' 次'
-    var html = ''
-    if (sel) {
-      html += '<div class="mono">' + esc(sel.id) + '</div>' +
-        '<div style="margin-top:4px">' + esc(KIND_LABEL[sel.kind] || sel.kind) + ' · 分量 ' + sel.weight + '</div>' +
-        '<div style="margin-top:2px">激活 ' + sel.activation + ' · 分值 ' + sel.score + '</div>' +
-        '<div class="meta" style="margin-top:4px">写下 ' + esc(fmtWhen(sel.at)) +
-        (sel.thought ? ' · 带判断' : '') + (sel.sealed ? ' · 被按住' : '') + (sel.private ? ' · 深观层' : '') + (sel.superseded ? ' · 已退下' : '') + '</div>' +
-        (sel.text ? '<div class="tx" style="margin-top:6px">' + esc(sel.text) + '</div>' : '') +
-        '<div class="hint" style="margin-top:6px">全文与三问在设置页的观测台或普通 recall 里。</div>' +
-        '<button class="btn" id="resetview" style="margin-top:8px; font-size:11.5px;">重置视角</button>'
-    } else {
-      html = '<div class="hint">拖动旋转星海 · 滚轮缩放 · 点一颗星看她的档案。颜色是她的种类，亮度是激活。</div>' +
-        '<button class="btn" id="resetview" style="margin-top:8px; font-size:11.5px;">重置视角</button>'
-    }
-    $('star-detail').innerHTML = html
-    var rv = document.getElementById('resetview')
-    if (rv) rv.addEventListener('click', function () { cam.rotY = 0.7; cam.rotX = 0.5; cam.zoom = 1 })
     var lg = ''
     for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
     $('legend').innerHTML = lg
+    // 每 5 秒轮询一次：档案内容没变就不重画（滚动的位置、悬停的行都不抖）
+    if (sel) refreshRelations(visibleStars()) // 关联表跟着数据走，不等下一帧
+    var rows = sel ? (rel.adj[sel.id] || []).length : 0
+    var sig = sel ? JSON.stringify(sel) + '|' + list.length + '|' + rows + '|' + S.reveal : ''
+    if (sig === lastDetailSig) return
+    lastDetailSig = sig
+    var panel = $('p-star')
+    var keep = panel.scrollTop
+    $('star-detail').innerHTML = sel ? detailHtml(sel) : HINT
+    panel.scrollTop = keep
   }
   function renderTimeline() {
     var st = S.st || {}
@@ -597,7 +929,7 @@
       for (var i = 0; i < list.length; i++) {
         var x = list[i]
         if (!x.at) continue
-        out.push({ at: x.at, color: color, kindLabel: kindLabel, text: mkText(x), id: x.id })
+        out.push({ at: x.at, color: color, kindLabel: kindLabel, text: mkText(x) })
       }
     }
     push(st.fast ? (st.fast.recent || []) : [], '#00b894', '快层', function (x) { return esc(x.text || '') })
@@ -622,6 +954,13 @@
   function renderMaster() {
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective && S.st.config.effective.enabled)
   }
+  function renderAll() {
+    renderPills(); renderBody(); renderLedger(); renderStar(); renderTimeline(); renderLog(); renderNote(); renderMaster()
+  }
+  function renderMode() {
+    $('modeToggle').textContent = viewMode === 'graph' ? '换成星盘' : '换成星球'
+    $('mode-note').textContent = MODE_NAME[viewMode] || ''
+  }
 
   function poll() {
     function get(url) {
@@ -631,10 +970,16 @@
     }
     Promise.all([get('/dsh-remember/status'), get('/dsh-body/status'), get('/dsh-qq-bridge/status')]).then(function (rs) {
       S.st = rs[0]; S.body = rs[1]; S.bridge = rs[2]
-      renderPills(); renderBody(); renderLedger(); renderStar(); renderTimeline(); renderLog(); renderNote(); renderMaster()
+      renderAll()
     })
   }
 
+  $('resetview').addEventListener('click', resetView)
+  // 关联行（事件委托：行是每轮重画的）
+  $('star-detail').addEventListener('click', function (e) {
+    var row = e.target && e.target.closest ? e.target.closest('.rel[data-goto]') : null
+    if (row) selectStar(row.getAttribute('data-goto'))
+  })
   $('master').addEventListener('change', function (e) {
     fetch('/dsh-remember/config', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ enabled: e.target.checked }) })
       .then(function () { poll() })
@@ -644,6 +989,8 @@
     S.reveal = !S.reveal
     $('reveal').textContent = S.reveal ? '深观层：显形中' : '深观层：隐'
     $('reveal-note').style.display = S.reveal ? 'block' : 'none'
+    graphDirty = true
+    renderStar()
   })
   $('selftest').addEventListener('click', function () {
     var out = $('selftest-out')
@@ -653,13 +1000,40 @@
       .then(function (j) { out.textContent = (j.ok ? '✅ ' : '❌ ') + (j.note || '') + (j.ms != null ? '（' + j.ms + 'ms）' : '') })
       .catch(function (err) { out.textContent = '没连上：' + err })
   })
-
   $('modeToggle').addEventListener('click', function () {
     viewMode = viewMode === 'graph' ? 'starfield' : 'graph'
-    this.textContent = viewMode === 'graph' ? '关系网' : '星图'
-    hoveredId = ''
+    renderMode()
+    resetView()
   })
 
+  // 调试与自动化口（浏览器控制台、vm 钉共用）：看状态、喂一帧、喂数据、点星、退回
+  var api = function () {
+    return { err: lastErr, projected: projected.length, stars: starList().length, hasStatus: !!S.st, reveal: S.reveal, viewMode: viewMode,
+      selected: S.selected, locked: locked, animating: !!anim, edges: rel.edges.length,
+      cam: { rotY: cam.rotY, rotX: cam.rotX, zoom: cam.zoom, dist: cam.dist } }
+  }
+  api.frame = function (ts) {
+    try { step(ts == null ? Date.now() : ts) } catch (err) { lastErr = String((err && err.stack) || err) }
+  }
+  api.setStatus = function (st) { S.st = st; renderAll() }
+  api.select = selectStar
+  api.reset = resetView
+  api.setMode = function (m) { viewMode = m === 'starfield' ? 'starfield' : 'graph'; renderMode() }
+  api.focusAngles = focusAngles
+  api.buildRelations = buildRelations
+  api.computeSphereLayout = computeSphereLayout
+  api.pick = function (mx, my) { var hit = pickStar(mx, my); return hit ? hit.star.id : '' }
+  api.starScreenPos = function (id) {
+    for (var i = 0; i < projected.length; i++) if (projected[i].star.id === String(id)) return { x: projected[i].sx, y: projected[i].sy }
+    return null
+  }
+  api.viewCenter = viewCenter
+  api.detailHtml = function (id) { var st = starById(id); if (!st) return ''; refreshRelations(visibleStars()); return detailHtml(st) }
+  window.__shihaiDebug = api
+  window.__shihaiStarScreenPos = api.starScreenPos
+
+  renderMode()
+  requestAnimationFrame(draw)
   poll()
   setInterval(poll, 5000)
 })()

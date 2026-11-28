@@ -502,28 +502,80 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       })(),
       summary: s,
       nodes: top,
-      // 星图/关系图（2026-11-29 可视化升级）：全部节点的最小集——设置页识海 canvas 的数据源。
-      // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板语义一致。
-      // text 供独立星图页（/ui，同伴的鉴权面）点星看档案——注入面不带正文，口径不变。
-      // refs/moodAt/prev 供关系图模式（力导向连线 + 情绪染色 + 链条）。
-      stars: book.nodes.map((n) => ({
-        id: n.id,
-        kind: normKind(n.kind),
-        weight: Number(n.weight.toFixed(2)),
-        score: Number(score(n, t).toFixed(3)),
-        activation: Number(scoreOf(n, t).toFixed(3)),
-        at: new Date(n.at).toISOString(),
-        sealed: Boolean(n.sealed) || isSealed(n, t, dirNow),
-        faded: Boolean(n.faded),
-        superseded: Boolean(n.superseded),
-        private: Boolean(n.private),
-        thought: hasThought(n),
-        text: String(n.text ?? '').slice(0, 160),
-        refs: (Array.isArray(n.refs) ? n.refs : []).map(String).slice(0, 8),
-        moodAt: n.moodAt && n.moodAt.dominant ? { dominant: String(n.moodAt.dominant), level: Number(n.moodAt.level) || 0 } : null,
-        prev: String(n.prevSelf || n.prev || ''),
-        supersededBy: String(n.supersededBy || ''),
-      })),
+      // 星图/关系图（2026-11-29 可视化升级）：全部节点的档案——设置页识海 canvas 的数据源，
+      // 独立星图页（/ui，同伴的鉴权面）点星拉近看档案吃同一份（全文 + 四路 + 四问 + 状态旗 + 经历 + 关联）。
+      // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板语义一致；四路（axes）跟它同一次算出。
+      // 注入面不带正文，口径不变；深观层的条照旧全给（同伴是操作者，见下面 privacy 一栏）。
+      // 字符串都截顶：status 每 5 秒被拉一次，正文给到能读全就够（1200），四问按写入上限（400）。
+      stars: book.nodes.map((n) => {
+        const detail = typeof scoreOf.detail === 'function' ? scoreOf.detail(n, t) : null
+        const activation = detail ? detail.activation : scoreOf(n, t)
+        const iso = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null)
+        return {
+          id: n.id,
+          kind: normKind(n.kind),
+          weight: Number(n.weight.toFixed(2)),
+          score: Number(score(n, t).toFixed(3)),
+          activation: Number(activation.toFixed(3)),
+          // 四路各自归一化后的值（哪一路在起作用）；按住的条四路全 0、activation = -1
+          axes: {
+            weight: Number((detail?.axes.weight ?? 0).toFixed(3)),
+            recency: Number((detail?.axes.recency ?? 0).toFixed(3)),
+            fit: Number((detail?.axes.fit ?? 0).toFixed(3)),
+            repeat: Number((detail?.axes.repeat ?? 0).toFixed(3)),
+          },
+          at: new Date(n.at).toISOString(),
+          // 得知（写下）/ 最后被动过（被想起、又发生了一次）/ 发生（转述类才有：来话或事件的原始时刻）
+          lastAt: new Date(Number(n.lastAt) || Number(n.at) || t).toISOString(),
+          happenedAt: iso(n.happenedAt),
+          // 按住的三种形态（都不设 = 没封）：读时算——sealUntil 过了/sealCond 那条翻篇了，sealed 就自己松开
+          sealed: Boolean(n.sealed) || isSealed(n, t, dirNow),
+          sealUntil: Number(n.sealUntil) || 0,
+          sealCond: String(n.sealCond || ''),
+          faded: Boolean(n.faded),
+          superseded: Boolean(n.superseded),
+          supersededAt: iso(n.supersededAt),
+          supersededBy: String(n.supersededBy || ''),
+          // 转识成智：原种子盖三旗，智的 id 在 transformedBy
+          transformed: Boolean(n.transformed),
+          transformedBy: String(n.transformedBy || ''),
+          transformedAt: iso(n.transformedAt),
+          private: Boolean(n.private),
+          thought: hasThought(n),
+          text: String(n.text ?? '').slice(0, 1200),
+          // 四问（答上任意一问才算「想过了」，才配挂到开头）
+          changes: String(n.changes ?? '').slice(0, 400),
+          conflicts: String(n.conflicts ?? '').slice(0, 400),
+          willDo: String(n.willDo ?? '').slice(0, 400),
+          known: String(n.known ?? '').slice(0, 400),
+          tags: (Array.isArray(n.tags) ? n.tags : []).map(String).slice(0, 8),
+          audience: String(n.audience || 'any'),
+          // 关联：refs 指过去（种子 r_，或快层 f_/意图 i_/情绪 e_ 的事件）、prev 是链（思量相续 / 我执演化）
+          refs: (Array.isArray(n.refs) ? n.refs : []).map(String).slice(0, 8),
+          prev: String(n.prevSelf || n.prev || ''),
+          moodAt: n.moodAt && n.moodAt.dominant ? { dominant: String(n.moodAt.dominant), level: Number(n.moodAt.level) || 0 } : null,
+          // 「我」那一栏：槽位 / 锚与三年问 / 回滚栈（这条顶过谁）/ 捡回来的时刻
+          slot: String(n.slot || ''),
+          anchor: Boolean(n.anchor),
+          anchorWhy: String(n.anchorWhy ?? '').slice(0, 240),
+          replaces: (Array.isArray(n.replaces) ? n.replaces : []).map(String).slice(0, 8),
+          restoredAt: iso(n.restoredAt),
+          // 习惯的情境 / 好奇的主题 / 技能的名字，与次数、解答
+          context: String(n.context || ''),
+          hits: Number(n.hits) || 0,
+          answered: Boolean(n.answered),
+          // 技能真成过的情境（两处不同各成一次才算成立）
+          contexts: (Array.isArray(n.contexts) ? n.contexts : [])
+            .slice(-3)
+            .map((c) => ({ at: iso(c?.at), where: String(c?.where ?? '').slice(0, 120) })),
+          // 经历：最近几笔「又发生了一次 / 又被惦记了一遍」
+          touches: (Array.isArray(n.touches) ? n.touches : [])
+            .slice(-5)
+            .map((x) => ({ at: iso(x?.at), note: String(x?.note ?? '').slice(0, 80) })),
+          // 回声窗口内被想起几次（给人数；排名吃的是熏习势力）
+          echoes: eStats.get(n.id)?.count ?? 0,
+        }
+      }),
       activation: {
         /** 四路的权重，和为 1。写死在代码里，不开面板口子。 */
         axes: { ...ACTIVATION_AXES },
