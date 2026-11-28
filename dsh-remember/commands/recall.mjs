@@ -128,9 +128,17 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     // 条件封存也算按住：到点/翻篇之前，不给 include_sealed 就不翻出来。
     const dir = indexNodes(book.nodes)
     const wantSealed = Boolean(args?.include_sealed)
+    // 深观层（识海路线图七，2026-11-28 拍板）：private 条不进普通 recall——
+    // 只有 args.deep=true（被直接问及、或她主动深观）才翻出来。翻身位在 core 就不回流。
+    // **过滤必须先于检索截断**（2026-11-28 审核修的洞）：searchNodes/rankNodes 内部
+    // 按 limit 截断，深观条往往是刚写的重条——截断后再滤会把公开结果整个挤光
+    // （top5 全 private、公开匹配在第 6 位被静默吞掉）。与 memory_list 的
+    // visibleNodes 先滤后排同口径。
+    const wantDeep = args?.deep === true
+    const searchable = wantDeep ? book.nodes : book.nodes.filter((n) => !n.private)
     let list = args?.query
-      ? searchNodes(book.nodes, args.query, { limit, now: t, scoreOf, byId: dir, includeSealed: wantSealed }).map((h) => h.node)
-      : rankNodes(book.nodes, t, {
+      ? searchNodes(searchable, args.query, { limit, now: t, scoreOf, byId: dir, includeSealed: wantSealed }).map((h) => h.node)
+      : rankNodes(searchable, t, {
           limit,
           includeSealed: wantSealed,
           kind,
@@ -153,6 +161,8 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
         list = [...visible, ...list.filter((n) => !audienceVisible(n.audience, audienceTurn))]
       }
     }
+    // 深观层（识海路线图七，2026-11-28 拍板）：wantDeep 不受受众机限制——
+    // 受众机管的是「别的场」，private 层是她自己的层（深观的说明里写明；钉在 privacy.test）。
     // 染色层（whale-card P0-4）：这次翻账时心里有颜色、且到了再染的时机，才在条目后带一句
     let recolors = new Map()
     if (list.length) {
@@ -181,19 +191,29 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
       const le = c.recallOrigin === false ? null : book.latestEchoRow.get(n.id)
       let originSuffix = ''
       if (le) {
+        // 深观旗（识海路线图七，2026-11-28）：这次现行的缘（query）来自 deep recall 时，
+        // query 可能就是 private 层的原文——普通 recall 的缘起链打码为「（深观）」，
+        // 机读 origins.lastQuery 一并清空（id 指针保留；deep recall 面全见）。
+        const deepMasked = le.deep === true && !wantDeep
         origins[n.id] = {
           lastSproutAt: new Date(le.at).toISOString(),
-          lastQuery: le.query ?? '',
+          lastQuery: deepMasked ? '' : (le.query ?? ''),
           with: Array.isArray(le.with) ? le.with : [],
         }
         const withNames = (Array.isArray(le.with) ? le.with : [])
           .map((id) => {
             const w = findNode(id)
-            return w ? `「${cutByCodePoints(w.text, 12)}」` : null
+            // 深观层（识海路线图七）：同现的 private 条只隐名不出正文——
+            // deep recall 与公开种子同批现行过之后，普通 recall 的缘起链会经
+            // findNode（全量账）把 private 正文前 12 字带出来（2026-11-28 审核堵的缝）。
+            // id 指针保留在机读 origins 里（id 不是隐私；深观是她的权利）。
+            if (!w || w.private) return null
+            return `「${cutByCodePoints(w.text, 12)}」`
           })
           .filter(Boolean)
           .slice(0, 3)
-        originSuffix = `\n（${relTime(le.at, t)}前因「${String(le.query || '（无缘）').slice(0, 24)}」想起${
+        const qShown = deepMasked ? '（深观）' : String(le.query || '（无缘）').slice(0, 24)
+        originSuffix = `\n（${relTime(le.at, t)}前因「${qShown}」想起${
           withNames.length ? `，当时与 ${withNames.join('、')} 一起浮上来` : ''
         }）`
       }
@@ -228,7 +248,7 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     }
     // 唤醒回弹：按词翻到的都记一笔「被想起」（原话层只增不改；节点本身不动）。
     let echoed = false
-    if (args?.query && list.length) echoed = noteEcho(book, list, args.query, t, dir)
+    if (args?.query && list.length) echoed = noteEcho(book, list, args.query, t, dir, wantDeep)
     // 执受（定案 C）：带情绪的现行通知身体 —— 反射弧，不是思量。写完 echo 就发。
     if (list.length) {
       try {
@@ -273,12 +293,19 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
         }`,
       )
     }
+    if (wantDeep) {
+      const deepCount = list.filter((n) => n.private).length
+      if (deepCount) noteParts.push(`深观 ${deepCount} 条（private 层）`)
+    }
     const note = noteParts.join('；')
     // 账本被翻也是一件真事 —— 情绪流听这个。
     // 同一分钟里翻同一条只算一次；隔了半小时再翻，算新的（人被提醒一次和被提醒十次不一样）。
+    // 深观层（识海路线图七）：private 条的现行照常熏习（echo 是诚实的账），
+    // 但正文不落情绪流——emotion_state 会渲染行文，private 正文不落任何新面（2026-11-28 审核）。
     if (list.length) {
       const bucket = Math.floor(t / (30 * 60_000))
       for (const n of list.slice(0, 5)) {
+        if (n.private) continue
         emo.noteEmotion({
           source: 'recall',
           ref: n.id,

@@ -394,6 +394,10 @@ export function makeNode(input = {}, now = Date.now()) {
     known: cleanText(src.known, 400),
     /** 染色层（whale-card P0-4）：写下这条时我心里是什么颜色 {dominant, level}。正文一字不动。 */
     moodAt: normMood(src.moodAt),
+    /** 深观层（识海路线图七，2026-11-28 拍板）：写给自己的一层——不进任何注入段（含 solo）、
+     *  普通 recall 不翻、翻身位不回流、瀑流只计数不出文本；recall 带 deep=true 才见。
+     *  写下那一刻定死（只增不改）：节点没有「解除 private」的操作。 */
+    private: Boolean(src.private),
     tags,
     refs,
     touches: Array.isArray(src.touches) ? src.touches.slice(-20) : [],
@@ -463,6 +467,7 @@ export function renderLine(node, now, { byId } = {}) {
     if (node.sealUntil && now < Number(node.sealUntil)) extra.push(`按住·还有 ${relSealLeft(node.sealUntil, now)}`)
     else if (node.sealCond) extra.push('按住·等翻篇')
   }
+  if (node.private) extra.push('深观')
   if (node.superseded) extra.push('已退下')
   if (kind === 'self') {
     if (node.anchor) extra.push('锚')
@@ -664,10 +669,11 @@ export function renderYesterdayStream({ nodes = [], echoTimes = new Map(), vikar
   const ws = todayStart - dayMs
   const we = todayStart
   // ① 昨日新写节点数（单次过滤，不整本扫）
+  // private 只计数不出文本（识海路线图七）：流是给她看的叙述，藏一行数比漏一段字稳
   const nodeList = Array.isArray(nodes) ? nodes : []
   const written = nodeList.filter((n) => {
     const at = Number(n?.at) || 0
-    return at >= ws && at < we
+    return at >= ws && at < we && !n.private
   })
   // ② 现行最频主题：昨日窗内被想起最多的种子（echoTimes 是内存索引，零文件读）
   let topSeed = null
@@ -677,11 +683,11 @@ export function renderYesterdayStream({ nodes = [], echoTimes = new Map(), vikar
     for (const t of Array.isArray(times) ? times : []) if (t >= ws && t < we) c += 1
     if (c > topCount) {
       topCount = c
-      topSeed = nodeList.find((n) => n && n.id === id) ?? null
+      topSeed = nodeList.find((n) => n && n.id === id && !n.private) ?? null
     }
   }
   // ③ 撞车未结：昨日写下的、conflicts 非空的
-  const clash = written.find((n) => cleanText(n?.conflicts))
+  const clash = written.find((n) => !n.private && cleanText(n?.conflicts))
   const parts = []
   if (written.length) parts.push(`昨天写下 ${written.length} 条账`)
   if (topSeed && topCount >= 2) parts.push(`最惦记的是「${cutByCodePoints(topSeed.text, 16)}」（反复现行）`)
@@ -1568,6 +1574,7 @@ export function pickResurrect(nodes, echoAt, now, opts = {}) {
     if (isSealed(n, t, byId)) continue
     if (n.superseded) continue
     if (n.transformed) continue
+    if (n.private) continue // 深观层不回流（识海路线图七）
     if (n.faded) continue // 显式淡出的不回流（批 C5）：fade 是她自己转过的推杆，翻身位不越过它
     if (hadEcho(String(n.id))) continue
     if (!(Number(n.at) < floor)) continue

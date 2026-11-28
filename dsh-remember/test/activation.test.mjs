@@ -1,23 +1,36 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import {
   ACTIVATION_AXES,
+  DEEP_NIGHT_END_H,
+  DEEP_NIGHT_START_H,
   ECHO_TAU_MS,
   ECHO_WINDOW_MS,
+  RECENT_RECALL_MS,
   RECENCY_TAU_BASE_MIN,
   RECENCY_TAU_SPAN_MIN,
   REPEAT_FULL,
+  RISE,
   activationOf,
+  conditionMatches,
+  conditionRise,
+  isDeepNight,
   recencyAxis,
   recencyTauMinutes,
   repeatAxis,
   repeatCounts,
+  textHitsBody,
   themeKey,
   weightAxis,
 } from '../../core/activation.js'
 import { rankNodes, renderSection, searchNodes, summaryOf } from '../../core/memory.js'
 import { fitAxis } from '../../core/activation.js'
+import { createBook } from '../../core/protocol/book.js'
+import { createLedgerCommands } from '../commands/ledger.mjs'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -238,4 +251,183 @@ test('违熏不进 repeatAxis：repeatAxis 只吃 hits/touches/peers/echoes 四�
   // 签名钉死：第三个参数是熏习势力（数字），没有第五个「违熏」参数
   assert.equal(repeatAxis({ id: 'r1', hits: 0, touches: [], tags: [] }, new Map(), 0), 0)
   assert.equal(repeatAxis({ id: 'r1', hits: 2, touches: [], tags: [] }, new Map(), 1), 0.75)
+})
+
+// ---------------------------------------------------------------- 待众缘（识海路线图五，2026-11-28）
+
+test('待众缘：无 conditions 的 ctx 与旧结果逐位一致（底座不动的钉）', () => {
+  // 染色都在场的节点：缺省路径照旧走纯凸组合，一分不多
+  const node = { id: 'a', kind: 'decision', weight: 0.9, at: NOW, lastAt: NOW, tags: ['重要'], text: '先做地基', changes: 'x', moodAt: { dominant: 'warm' } }
+  const without = activationOf(node, NOW, { events: [] })
+  const withUndefined = activationOf(node, NOW, { events: [], conditions: undefined })
+  const bare = activationOf(node, NOW)
+  assert.equal(withUndefined.activation, without.activation, 'ctx.conditions 显式 undefined 与不给逐位一致')
+  assert.equal(bare.activation, without.activation, '连 ctx 都不给也一样')
+  // 逐位 = 就是 ADR-0002 那笔凸组合
+  const convex =
+    ACTIVATION_AXES.weight * without.axes.weight +
+    ACTIVATION_AXES.recency * without.axes.recency +
+    ACTIVATION_AXES.fit * without.axes.fit +
+    ACTIVATION_AXES.repeat * without.axes.repeat
+  assert.ok(Math.abs(without.activation - Math.max(0, Math.min(1, convex))) < 1e-12, `结果就是凸组合本身：${without.activation} vs ${convex}`)
+  // conditions 在场但一条缘都不中 → 同样不动底座
+  const empty = activationOf(node, NOW, { events: [], conditions: { tone: 'calm', deepnight: false, recentRecalls: new Map(), bodyWords: [] } })
+  assert.equal(empty.activation, without.activation)
+})
+
+test('待众缘：单缘不加、两缘 +0.08、三缘 +0.18（众缘和合非线性钉）', () => {
+  assert.equal(RISE.two, 0.08)
+  assert.equal(RISE.three, 0.18)
+  assert.ok(RISE.three > 2 * RISE.two, '三缘大跃比两个小跃高——条件聚合，不是线性翻倍')
+  const node = { id: 'm', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: '肚子有点饿', changes: 'x', moodAt: { dominant: 'warm' } }
+  const toneWarm = { tone: 'warm' }
+  const bodyHit = { bodyWords: ['此刻有点饿'] }
+  const justRecalled = { recentRecalls: new Map([['m', NOW - 5 * MIN]]) }
+  // 单缘：众缘和合，不是单缘起意——一条缘不加
+  assert.equal(conditionRise(node, toneWarm), 0)
+  assert.equal(conditionRise(node, bodyHit), 0)
+  assert.equal(conditionRise(node, justRecalled), 0)
+  // 两缘：小跃
+  assert.equal(conditionRise(node, { ...toneWarm, ...bodyHit }), RISE.two)
+  // 三缘：大跃
+  const three = { ...toneWarm, ...bodyHit, ...justRecalled }
+  assert.equal(conditionRise(node, three), RISE.three)
+  // 端到端：activationOf = 底座 + 跃升，且四路 axes 一动不动（跃升不进任何一路）
+  const base = activationOf(node, NOW, { events: [] })
+  const risen = activationOf(node, NOW, { events: [], conditions: three })
+  assert.ok(Math.abs(risen.activation - (base.activation + RISE.three)) < 1e-9, `跃升应恰好 +0.18：${risen.activation} - ${base.activation}`)
+  assert.ok(Math.abs(activationOf(node, NOW, { events: [], conditions: { ...toneWarm, ...bodyHit } }).activation - (base.activation + RISE.two)) < 1e-9, '两缘应恰好 +0.08')
+  assert.deepEqual(risen.axes, base.axes)
+})
+
+test('待众缘：sealed 直接 -1，不吃跃升', () => {
+  // 三条缘全中的按住条：要是吃跃升早就翻倍了——sealed 早退在最前，一分不加
+  const sealed = { id: 's', kind: 'fact', weight: 1, at: NOW, lastAt: NOW, tags: [], text: '肚子有点饿', changes: 'x', sealed: true, moodAt: { dominant: 'warm' } }
+  const conditions = { tone: 'warm', bodyWords: ['此刻有点饿'], recentRecalls: new Map([['s', NOW - MIN]]) }
+  assert.equal(conditionMatches(sealed, conditions), 3, '三条缘在场——早退不是缘不够')
+  const d = activationOf(sealed, NOW, { events: [], conditions })
+  assert.equal(d.activation, -1)
+  assert.deepEqual(d.axes, { weight: 0, recency: 0, fit: 0, repeat: 0 })
+})
+
+test('待众缘：clamp [0,1]——底座顶格时跃升不越界', () => {
+  // 刚写下的重条 + 4 次 hits + 事件池同题：底座 ~0.86，三缘再跃 +0.18 越过 1，必须被 clamp 回 1
+  const hot = { id: 'h', kind: 'decision', weight: 1, at: NOW, lastAt: NOW, tags: [], text: '肚子有点饿', changes: 'x', hits: 4, moodAt: { dominant: 'warm' } }
+  const conditions = { tone: 'warm', bodyWords: ['此刻有点饿'], recentRecalls: new Map([['h', NOW - MIN]]) }
+  const base = activationOf(hot, NOW, { events: [{ id: 'e1', text: '肚子有点饿' }] })
+  assert.ok(base.activation < 1, `底座未封死：${base.activation}`)
+  const risen = activationOf(hot, NOW, { events: [{ id: 'e1', text: '肚子有点饿' }], conditions })
+  assert.equal(risen.activation, 1, '底座 + 跃升越过 1 时必须被 clamp 回 1')
+  assert.ok(risen.activation >= base.activation)
+})
+
+test('待众缘：tone=calm 不算情绪缘；等无间缘 30 分钟窗外不算', () => {
+  assert.equal(RECENT_RECALL_MS, 30 * MIN)
+  // tone=calm：calm 是底色不是缘，谁都不该靠平静白拿跃升
+  const calmNode = { id: 'c1', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: 'x', changes: 'x', moodAt: { dominant: 'calm' } }
+  assert.equal(conditionMatches(calmNode, { tone: 'calm' }), 0)
+  assert.equal(conditionRise(calmNode, { tone: 'calm' }), 0)
+  // 节点染着色，但当下 tone=calm → 同样不算
+  const warmNode = { ...calmNode, id: 'c2', moodAt: { dominant: 'warm' } }
+  assert.equal(conditionMatches(warmNode, { tone: 'calm' }), 0)
+  // 等无间缘的窗在快照侧收口（conditionMatches 没有时钟，只认收口过的图）：
+  // 过期 at / 正好压线（= 窗长，严格小于）/ 未来的现行都进不了 recentRecalls。
+  const book = { nodes: [], echoAt: new Map(), echoStatsCache: { at: 0, stats: new Map() } }
+  book.echoAt.set('fresh', [NOW - 5 * MIN])
+  book.echoAt.set('stale', [NOW - 31 * MIN])
+  book.echoAt.set('edge', [NOW - RECENT_RECALL_MS])
+  book.echoAt.set('future', [NOW + MIN])
+  const ledger = createLedgerCommands({
+    book,
+    log: () => {},
+    cfg: () => ({ enabled: true }),
+    now: () => NOW,
+    pulls: { pullFast() {}, pullIntent() {}, fastAllEvents: () => [], intentAllEvents: () => [] },
+  })
+  const actx = ledger.activationCtx({ cwd: '' }, NOW)
+  const seed = (id) => ({ id, kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: 'x', changes: 'x' })
+  assert.equal(actx.conditions.recentRecalls.has('fresh'), true, '窗内的现行在图上')
+  assert.equal(actx.conditions.recentRecalls.has('stale'), false, '31 分钟前过期——窗外不算')
+  assert.equal(actx.conditions.recentRecalls.has('edge'), false, '正好压线不算（严格小于）')
+  assert.equal(actx.conditions.recentRecalls.has('future'), false, '未来的不算现行')
+  assert.equal(conditionMatches(seed('stale'), actx.conditions), 0, '过期 at 不抬缘')
+  assert.equal(conditionMatches(seed('fresh'), actx.conditions), 1, '窗内现行抬一缘')
+  // conditionMatches 本身没时钟：图里有什么算什么——别人的 id 不串门；坏入参不炸
+  assert.equal(conditionMatches(seed('c3'), { recentRecalls: new Map([['别人', NOW - MIN]]) }), 0)
+  assert.equal(conditionMatches(null, { tone: 'warm' }), 0)
+  assert.equal(conditionMatches(seed('c3'), null), 0)
+  assert.equal(conditionMatches(seed('c3')), 0)
+})
+
+test('待众缘：深夜旗只在 lonely/down 色上算命中；白天不算', () => {
+  assert.equal(DEEP_NIGHT_START_H, 23)
+  assert.equal(DEEP_NIGHT_END_H, 6)
+  // 用本地钟点构造时刻——不赌测试机时区
+  const atLocal = (h) => {
+    const d = new Date(NOW)
+    d.setHours(h, 0, 0, 0)
+    return d.getTime()
+  }
+  assert.equal(isDeepNight(atLocal(23)), true, '23 点入深夜')
+  assert.equal(isDeepNight(atLocal(0)), true, '0 点算深夜')
+  assert.equal(isDeepNight(atLocal(5)), true, '5 点还算深夜')
+  assert.equal(isDeepNight(atLocal(6)), false, '6 点整出深夜')
+  assert.equal(isDeepNight(atLocal(12)), false, '白天不算深夜')
+  assert.equal(isDeepNight(Number.NaN), false, '坏时间不炸，答不算')
+  // 深夜旗只对低色（lonely/down）算命中
+  const lonely = { id: 'n1', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: 'x', changes: 'x', moodAt: { dominant: 'lonely' } }
+  const down = { ...lonely, id: 'n2', moodAt: { dominant: 'down' } }
+  const warm = { ...lonely, id: 'n3', moodAt: { dominant: 'warm' } }
+  assert.equal(conditionMatches(lonely, { deepnight: true }), 1)
+  assert.equal(conditionMatches(down, { deepnight: true }), 1)
+  assert.equal(conditionMatches(warm, { deepnight: true }), 0, '暖色不吃深夜共鸣')
+  // 白天（deepnight=false）：同样的低色不算
+  assert.equal(conditionMatches(lonely, { deepnight: false }), 0)
+  // 深夜共鸣单独在场也只是 1 缘——单缘不加
+  assert.equal(conditionRise(lonely, { deepnight: true }), 0)
+})
+
+test('textHitsBody：剥脚手架后命中/不命中/空串不炸（2026-11-28 审核改：泛化双字不再白送身体缘）', () => {
+  assert.equal(textHitsBody('肚子有点饿，想吃口热的', '此刻有点饿'), true, '剥掉「有点/此刻」后靠实字「饿」命中')
+  assert.equal(textHitsBody('今天去了趟图书馆', '图书馆闭馆了'), true, '三字词拆双字滑窗也能中')
+  assert.equal(textHitsBody('今天天气不错', '食堂开饭了'), false, '没有共享双字不算命中')
+  assert.equal(textHitsBody('项目排期有点紧', '此刻有点饿'), false, '泛化双字「有点」不再命中（审核抓的误命中）')
+  assert.equal(textHitsBody('中午吃过了，味道还行', '此刻刚吃过'), true, '「刚吃/吃过」实词照常命中')
+  assert.equal(textHitsBody('今天心里挺高兴', '心里不平静'), false, '剥掉「心里」后无共享实词不硬凑（否定词不剥——粗粒度是声明取舍，复核看误命中分布）')
+  assert.equal(textHitsBody('meeting at noon', 'coffee break'), false, '非 CJK 不命中')
+  // 空串/坏值不炸，一律答不命中
+  assert.equal(textHitsBody('', '有点饿'), false)
+  assert.equal(textHitsBody('正文', ''), false)
+  assert.equal(textHitsBody(null, '有点饿'), false)
+  assert.equal(textHitsBody(undefined, undefined), false)
+})
+
+// 生产闸（2026-11-28 审核补钉）：conditionsEnabled=false 时 ctx 不带 conditions——
+// 底座回到纯凸组合，跃升零触发。
+test('待众缘生产闸：conditionsEnabled=false 关掉跃升，true 时快照挂 book（2026-11-28 回归钉）', () => {
+  const NOW2 = Date.parse('2026-11-01T02:00:00.000Z')
+  const mkBook = (conditionsEnabled) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cond-gate-'))
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir })
+    const cfg = () => ({ enabled: true, conditionsEnabled, recallAudience: 'off' })
+    const ledger = createLedgerCommands({ book, log: () => {}, cfg, now: () => NOW2, pulls: { pullFast: () => 0, pullIntent: () => 0, fastAllEvents: () => [], intentAllEvents: () => [] } })
+    return { book, ledger, dir }
+  }
+  const off = mkBook(false)
+  try {
+    const ctxOff = off.ledger.activationCtx({}, NOW2)
+    assert.equal(ctxOff.conditions, undefined, '关闸 → ctx 不带 conditions（底座回纯凸组合）')
+  } finally {
+    rmSync(off.dir, { recursive: true, force: true })
+  }
+  const on = mkBook(true)
+  try {
+    const ctxOn = on.ledger.activationCtx({}, NOW2)
+    assert.ok(ctxOn.conditions && typeof ctxOn.conditions === 'object', '开闸 → ctx 带 conditions')
+    assert.equal(on.book.conditionsCache?.at, NOW2, '快照缓存挂 book（5 秒 TTL，ADR-0006 同族）')
+    const ctxOn2 = on.ledger.activationCtx({}, NOW2 + 1000)
+    assert.equal(on.book.conditionsCache.at, NOW2, '5 秒窗内复用缓存不重算')
+  } finally {
+    rmSync(on.dir, { recursive: true, force: true })
+  }
 })

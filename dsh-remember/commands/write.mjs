@@ -126,6 +126,8 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
         why: cleanText(args?.why, 200),
         sealUntil: next.sealUntil ?? 0,
         sealCond: next.sealCond ?? '',
+        // 深观层（识海路线图七）：留痕行照记原话，旗跟着节点走（旧行没这字段 = 不是深观）
+        private: Boolean(next.private),
         sessionId: ctx.sessionId,
         cwd: ctx.cwd,
       })

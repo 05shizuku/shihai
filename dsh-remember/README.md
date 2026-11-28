@@ -358,8 +358,8 @@ recall 的回执末尾会带一句「（翻到的都记了一笔「被想起」�
 
 - **【我记得的】段** —— 人、事和「还没结的」都按激活度挑（`scoreOf` 注进 `renderSection`）；
 - **`recall`** —— 不给词就按激活度翻最热的几条；给了词先按命中词数、同命中再按激活度；
-- **`memory_list`** —— 「最重的几条」按激活度排，行尾标 `· 激活 0.42` 这样的值；
-- **`GET /dsh-remember/status`** —— `nodes[]` 每条带 `activation` 和拆开的四路 `axes`，
+- **`memory_list`** —— 「最重的几条」按激活度排，行尾标质性词（`· 最近常被想起 / 偶尔浮上来 / 快沉下去了`，识海路线图七：对她的回执不报分数；设置页保留数值）；
+- **`GET /dsh-remember/status`** —— `nodes[]` 每条带 `activation`（含待众缘跃升）和拆开的四路 `axes`，
   顶层 `activation.axes` 是那组权重、`activation.recencyTau` 是新近那把钟、
   `echoes` 是被想起的回声（`windowDays`/`total`/`top`）。
 

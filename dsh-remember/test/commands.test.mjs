@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createBook, loadEmotionIndex, loadFeelTracker } from '../../core/protocol/book.js'
+import { appendJsonLine } from '../../core/protocol/io.js'
 import { createEmotionCommands } from '../commands/emotion.mjs'
 import { createLedgerCommands } from '../commands/ledger.mjs'
 import { createRecallCommands } from '../commands/recall.mjs'
@@ -282,7 +283,18 @@ test('memory_list：off 档全显——他场条照进 top 与 recent（批 A �
   assert.ok(out.summary.includes('一共 2 条'), 'summary 计数真实（' + out.summary.slice(0, 30) + '…）')
 })
 
-test('memory_list：hard 档群轮——他场条退场，行尾激活值两位小数（批 A 特征钉）', () => {
+// 深观层（识海路线图七）：private 的留痕行不进契合路——正文可以做她自己的钥匙，
+// 不做公开记忆排名的信号（2026-11-28 审核补，钉在此）
+test('recentLineEvents：private 留痕行不进契合路（2026-11-28 回归钉）', async () => {
+  const { book, ledger } = ledgerRig({ recallAudience: 'off' })
+  appendJsonLine(book.files.lines, { id: 'r_pub9', at: T0 - 60_000, kind: 'fact', text: '公开的最近一行' })
+  appendJsonLine(book.files.lines, { id: 'r_prv9', at: T0 - 30_000, kind: 'fact', text: '深观层的最近一行原文', private: true })
+  const evts = ledger.recentLineEvents()
+  assert.ok(evts.some((e) => e.id === 'r_pub9'), '公开行照进契合路')
+  assert.ok(!evts.some((e) => e.id === 'r_prv9'), `private 行不进（${JSON.stringify(evts.map((e) => e.id))}）`)
+})
+
+test('memory_list：hard 档群轮——他场条退场，行尾质性激活（识海路线图七改钉，2026-11-28）', () => {
   const { book, ledger } = ledgerRig({ recallAudience: 'hard' })
   book.nodes.push(nodeOf('r_prv2', '私聊场写下的条不该出现', 'private'), nodeOf('r_grp1', '群场写下的条', 'group:222'))
   book.intentIndex.unshift({ at: T0 - 60_000, id: 'i_g1', kind: 'ask', chatType: 'group', atMe: true, groupId: '222', intensity: 2, text: '群里的来话' })
@@ -291,7 +303,8 @@ test('memory_list：hard 档群轮——他场条退场，行尾激活值两位�
   assert.ok(!out.items.some((l) => l.includes('不该出现')), 'hard 群轮私账退场')
   assert.ok(out.items.some((l) => l.includes('群场写下的条')), '同场条保留')
   const actLine = out.items.find((l) => l.includes('群场写下的条'))
-  assert.match(actLine ?? '', / · 激活 [01]\.\d{2}$/, '行尾激活值两位小数（原始形态：toFixed(2)）')
+  assert.match(actLine ?? '', / · (最近常被想起|偶尔浮上来|快沉下去了)$/, '行尾质性激活词（识海路线图七：对她的回执不报分数）')
+  assert.ok(!out.items.some((l) => / · 激活 [01]\.\d{2}$/.test(l)), '分数不再出现在她的回执里（设置页保留数值）')
 })
 
 test('activationCtx 热路径：echoStats 缓存挂 book——命令层与闭包同一份（批 A 特征钉）', () => {

@@ -11,6 +11,7 @@
  *   · **热路径资产同车**（验收注脚 2026-11-27）：echoStats 的 5 秒缓存挂在 book.echoStatsCache
  *     （ADR-0006）——搬的是函数，缓存不换家，命令层与闭包读同一份缓存；
  *   · 拉取族不二次实现：pulls 由 createEmotionCommands 的实例注入（单实现纪律）；
+ *   · 待众缘快照 5 秒缓存挂 book（ADR-0006 同族）；
  *   · import 白名单：core/* + 注入参数，lib/* 不进。
  */
 
@@ -19,7 +20,10 @@ import { isAbsolute, join } from 'node:path'
 import {
   ECHO_TAU_MS,
   ECHO_WINDOW_MS,
+  RECENT_RECALL_MS,
   activationOf,
+  activationWordOf,
+  isDeepNight,
   repeatCounts,
 } from '../../core/activation.js'
 import {
@@ -50,7 +54,7 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
 
-export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), pulls }) {
+export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), pulls, emo }) {
   if (!pulls || typeof pulls.pullFast !== 'function') {
     throw new Error('createLedgerCommands：pulls 必填注入（{ pullFast, pullIntent, fastAllEvents, intentAllEvents }，来自 createEmotionCommands 实例——拉取族单实现）')
   }
@@ -107,11 +111,13 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
 
   /* ---------------- 激活度要的「此刻」（activationCtx 全家，cwd 来自 ctx） ---------------- */
 
-  /** 原话层最近写下的几行 —— 真的刚发生过的事，我自己写的那份。 */
+  /** 原话层最近写下的几行 —— 真的刚发生过的事，我自己写的那份。
+   *  深观层（识海路线图七）：private 的留痕行不进契合路——正文可以做她自己的钥匙，
+   *  不做公开记忆排名的信号（2026-11-28 审核补）。 */
   function recentLineEvents(maxLines = 12) {
     try {
       return readJsonLines(book.files.lines, maxLines)
-        .filter((r) => r && typeof r.text === 'string' && r.text.trim())
+        .filter((r) => r && typeof r.text === 'string' && r.text.trim() && r.private !== true)
         .map((r) => ({ id: r.id ?? '', text: r.text }))
     } catch {
       return []
@@ -186,10 +192,35 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     return out
   }
 
+  /** 众缘快照（5 秒缓存，挂 book.conditionsCache）：tone/等无间缘/身体词/深夜旗。缺 emo 时 tone=calm。 */
+  function buildConditions(t, standing) {
+    const c = cfg()
+    if (c.conditionsEnabled === false) return undefined
+    if (book.conditionsCache && t - book.conditionsCache.at < 5000 && t >= book.conditionsCache.at) return book.conditionsCache.snap
+    const emoState = typeof emo?.emotionStateRaw === 'function' ? emo.emotionStateRaw(t) : null
+    const recent = new Map()
+    for (const [id, list] of book.echoAt) {
+      let latest = 0
+      for (const at of list) if (at > latest && at <= t) latest = at
+      if (latest && t - latest < RECENT_RECALL_MS) recent.set(id, latest)
+    }
+    const snap = {
+      tone: String(emoState?.dominant ?? 'calm'),
+      deepnight: isDeepNight(t),
+      recentRecalls: recent,
+      bodyWords: (Array.isArray(standing) ? standing : []).map((s) => String(s?.text ?? '')).filter(Boolean),
+    }
+    book.conditionsCache = { at: t, snap }
+    return snap
+  }
+
   /** 激活度要的「此刻」：目录、范围、刚发生的事、文件在不在、每个主题几条、最近被想起几次。 */
   function activationCtx(ctx, t = now()) {
     // 身→识（定案 C）：身体现状折成契合路的事件词——进 topic 匹配，不进激活权重
     const standing = deriveStandingBodyStates(fastAllEvents(t), t)
+    // 待众缘的缘快照（5 秒缓存同族，ADR-0006）：tone 是折出来的当下主导（只读内存索引），
+    // recentRecalls 从 echo 内存索引现算（等无间缘），bodyWords 取 standing 的文本。
+    const conditions = buildConditions(t, standing)
     return {
       cwd: ctx?.cwd ?? '',
       roots: scopeRoots(),
@@ -197,7 +228,14 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
       exists: scopedExists(ctx?.cwd ?? '', scopeRoots()),
       repeatCounts: repeatCounts(book.nodes),
       echoes: echoCounts(t),
+      conditions,
     }
+  }
+
+  /** 众缘快照的单点出口（status 面板复算用——面板的 activation 与排名吃同一份公式，
+   *  2026-11-28 审核修的「面板数字解释不了排名」）。 */
+  function conditionsSnapshot(t = now()) {
+    return buildConditions(t, deriveStandingBodyStates(fastAllEvents(t), t))
   }
 
   /** 给分函数：某条此刻的激活度。rankNodes／renderSection／searchNodes 都吃这一个。 */
@@ -210,6 +248,9 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
 
   function memoryList(_args, ctx = {}) {
     const t = now()
+    // 深观层（识海路线图七，2026-11-28）：memory_list 是她自己的面——private 条一处都不露。
+    // 下面所有集合（summary/top/self/fast/curiosities/recent/链/思量头）都吃这份可见池。
+    const visibleNodes = book.nodes.filter((n) => !n.private)
     const c = cfg()
     // 受众过滤（批 A3，外部审查 P1-3）：各源集合在组装行之前套一层过滤——
     // 判定复用 recall 的同一条函数（currentAudience + audienceVisible，两边一致才不出大肥鱼式偏差）；
@@ -219,17 +260,18 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     const hardAud = c.recallAudience === 'hard' && turnAud !== 'solo'
     const nodeVisible = (n) => !hardAud || audienceVisible(n?.audience, turnAud)
     const eventVisible = (ev) => !hardAud || audienceVisible(intentEventAudience(ev), turnAud)
-    // 最重的几条按激活度排（此刻的目录、刚发生的事都算数），行尾把激活值标出来
+    // 最重的几条按激活度排（此刻的目录、刚发生的事都算数），行尾用质性激活词
+    // （识海路线图七：对她的回执不报分数——「这条最近常被想起 / 这条快沉下去了」；设置页保留数值）
     const scoreOf = activationScorer({ cwd: ctx?.cwd ?? '' }, t)
-    const s = summaryOf(book.nodes, t, { scoreOf })
+    const s = summaryOf(visibleNodes, t, { scoreOf })
     const top = rankNodes(
-      book.nodes.filter((n) => nodeVisible(n) && normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity'),
+      visibleNodes.filter((n) => nodeVisible(n) && normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity'),
       t,
       { limit: 5, scoreOf },
-    ).map((h) => `${h.node.id} ${renderLine(h.node, t)} · 激活 ${scoreOf(h.node, t).toFixed(2)}`)
-    const self = activeSelfNodes(book.nodes.filter(nodeVisible), t)
-    const fast = fastHabits(book.nodes.filter(nodeVisible), t, { limit: clamp(c.habitLimit, 0, 10) })
-    const curiosities = activeCuriosities(book.nodes.filter(nodeVisible), t, { limit: clamp(c.curiosityLimit, 0, 10) })
+    ).map((h) => `${h.node.id} ${renderLine(h.node, t)} · ${activationWordOf(scoreOf(h.node, t))}`)
+    const self = activeSelfNodes(visibleNodes.filter(nodeVisible), t)
+    const fast = fastHabits(visibleNodes.filter(nodeVisible), t, { limit: clamp(c.habitLimit, 0, 10) })
+    const curiosities = activeCuriosities(visibleNodes.filter(nodeVisible), t, { limit: clamp(c.curiosityLimit, 0, 10) })
     // 快层：先接过来最新的那几条，别让它们只闪一下
     try {
       pullFast(t)
@@ -249,7 +291,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     const intentSum = summarizeIntents(intentAll)
     const intentWeighed = weighedIntentIds()
     const intentPending = intentAll.filter((ev) => !intentWeighed.has(ev.id)).length
-    const recent = book.nodes.filter(nodeVisible).slice(-3).map((n) => {
+    const recent = visibleNodes.filter(nodeVisible).slice(-3).map((n) => {
       const when = relTime(n.at, t)
       return `${n.id}（${when === '刚写下' ? '刚写下' : `${when}写的`}）${n.text.slice(0, 40)}`
     })
@@ -268,7 +310,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
       const out = []
       let cur = String(id ?? '').trim()
       for (let i = 0; i < depth && cur; i += 1) {
-        const n = book.nodes.find((x) => x && x.id === cur)
+        const n = visibleNodes.find((x) => x && x.id === cur)
         if (!n) break
         out.push(n)
         cur = n.prevSelf || n.prev || ''
@@ -281,7 +323,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
         chainLines.push(`· ${slotLabel(n.slot)}：现行「${n.text.slice(0, 24)}」← ${chain.map((c) => `「${c.text.slice(0, 20)}」`).join(' ← ')}`)
       }
     }
-    const narrHead = book.nodes
+    const narrHead = visibleNodes
       .filter((x) => x && normKind(x.kind) === 'narration')
       .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0]
     if (narrHead) {
@@ -348,6 +390,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     weighedIntentIds,
     activationCtx,
     activationScorer,
+    conditionsSnapshot,
     echoStats,
     echoCounts,
     scopeRoots,

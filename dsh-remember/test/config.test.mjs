@@ -21,7 +21,7 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(patch({ sproutBodyDailyTotalCap: 50 }).overrides.sproutBodyDailyTotalCap, 50)
   assert.ok(patch({ sproutBodyDailyTotalCap: 2 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '低于 3 拒')
   assert.ok(patch({ sproutBodyDailyTotalCap: 51 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '高于 50 拒')
-  assert.equal(Object.keys(EDITABLE).length, 55, 'EDITABLE 全集 55 键')
+  assert.equal(Object.keys(EDITABLE).length, 56, 'EDITABLE 全集 56 键')
 })
 
 // 回归钉（2026-11-28 审核）：inRange 曾对所有数值键一律 Math.round——

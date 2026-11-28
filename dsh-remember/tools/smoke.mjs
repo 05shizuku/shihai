@@ -1228,8 +1228,8 @@ try {
   await configRoute.handler(fakeReq('POST', JSON.stringify({ fastMaxEvents: 500 })), resCap4)
   ok(JSON.parse(resCap4.body).ok === true, '上限放回 500')
 
-  // 激活度：最重的几条按激活度排，行尾把激活值标出来；status 带公式
-  ok(list2.items.some((x) => /激活 [01]\.\d\d/.test(x)), '最重的几条行尾带着激活值')
+  // 质性激活（识海路线图七，2026-11-28 改钉）：最重的几条按激活度排，行尾是质性词不报分数；status 带公式
+  ok(list2.items.some((x) => / · (最近常被想起|偶尔浮上来|快沉下去了)/.test(x)), '最重的几条行尾带质性激活词（识海路线图七）')
   const actRecall = await h.tools.get('recall').execute({ limit: 3 }, exec)
   ok(actRecall.ok && actRecall.items.length >= 2, '不给词的 recall 也翻得出（按激活度）')
   ok(status.activation && status.nodes[0].activation !== undefined, 'status 带激活值')

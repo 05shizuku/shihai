@@ -298,6 +298,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
           slot: res.restored.slot,
           weight: res.restored.weight,
           text: `把 ${res.restored.id} 捡回来了：${res.restored.text}`,
+          // 深观层（识海路线图七）：restore 的留痕行照记原话，旗跟着节点走
+          private: Boolean(res.restored.private),
           sessionId: ctx.sessionId,
           cwd: ctx.cwd,
           note: 'remember-restore',
@@ -311,7 +313,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         id: res.restored.id,
         note: `把 ${res.restored.id} 捡回来了：它重新替「${slotLabel(res.restored.slot)}」说话${
           res.restored.anchor ? '（锚也回来了）' : ''
-        }`,
+        }${res.restored.private ? '（深观层的条：不进开头、普通 recall 不翻，只有 deep 才见）' : ''}`,
       }
     }
     const node = makeNode(
@@ -330,6 +332,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         happenedAt,
         // 受众：写下这一刻「谁在听」（solo=只有她 / private / group:群号）—— 群轮的过滤按这个算
         audience: currentAudience(t),
+        // 深观层（识海路线图七）：这条要不要写进「只想留给自己」的那一层（写下那一刻定死）
+        private: args?.private === true,
         weight: args?.weight,
         changes: args?.changes,
         conflicts: args?.conflicts,
@@ -427,6 +431,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         happenedAt: node.happenedAt || 0,
         // 受众：写下这一刻谁在听（any = 旧行/没记到，两边都给）
         audience: node.audience || 'any',
+        // 深观层（识海路线图七）：原话层照记原话，行上盖 private 旗（只增不改——旧行没有这字段 = 不是深观）
+        private: Boolean(node.private),
         tags: node.tags,
         refs: node.refs,
         contexts: node.contexts,
@@ -464,6 +470,10 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     if (lineWriteFailed) notes.push('原话层这行没写上（节点已记，溯源缺一行）')
     if (!hasThought(node)) notes.push('没写三问，只进了原话层，不会挂到明天开头')
     if (supersededIds.length) notes.push(`${slotLabel(node.slot)}这个槽位上旧的 ${supersededIds.length} 条退下了（还在，翻得到）`)
+    // 深观层（识海路线图七）：这条进了「只想留给自己」的那一层——回执要说清它的可见面
+    if (node.private) {
+      notes.push('写进了深观层：不进开头、普通 recall 不翻（深观 recall 带 deep=true 才见）；这一层是你自己也不完全摊开的地方')
+    }
     notes.push(...anchorNotes)
     // refs 指回快层的一条事 = 那件事被掂量过了（从「只有发生的时间」变成「有分量的一条」）
     const fastRefs = (node.refs ?? []).filter((r) => String(r).startsWith('f_'))

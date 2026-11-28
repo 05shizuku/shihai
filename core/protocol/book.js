@@ -506,6 +506,7 @@ export function loadEchoIndex(book, now = Date.now()) {
               rowId,
               query: String(row.query ?? ''),
               with: (row.refs ?? []).map(String).filter((x) => x !== key),
+              deep: row.deep === true,
             })
           }
         }
@@ -557,7 +558,7 @@ const RECALL_ECHO_MAX = 5
  * 翻到就记一笔「被想起」（自 index.js 的 recallEcho 逐行搬来，收 book）。
  * 同一组条 10 分钟内不重复记 —— 一次对话里连翻几下是同一次醒，不是几次。
  */
-export function noteEcho(book, list, query, now = Date.now(), dir = null) {
+export function noteEcho(book, list, query, now = Date.now(), dir = null, deep = false) {
   try {
     // 按住的不熏（三种按法都算）—— 回声喂的是复现轴，按住的条不参与竞争；
     // 只查 !n.sealed 会漏掉 until/cond 按住的（include_sealed 路径翻到它们）。
@@ -587,6 +588,9 @@ export function noteEcho(book, list, query, now = Date.now(), dir = null) {
       query: String(query ?? '').slice(0, 80),
       refs: ids,
       source: 'recall',
+      // 深观旗（识海路线图七，2026-11-28）：这次现行来自 deep recall——query 可能是
+      // private 层的原文，普通 recall 渲染缘起链时要打码（见 recall.mjs originSuffix）
+      deep: deep === true,
     }
     appendJsonLine(book.files.echo, row)
     for (const rid of ids) {
@@ -598,9 +602,13 @@ export function noteEcho(book, list, query, now = Date.now(), dir = null) {
         rowId: row.id,
         query: String(row.query ?? ''),
         with: ids.filter((x) => x !== rid),
+        deep: deep === true,
       })
     }
     book.echoStatsCache = { at: 0, stats: new Map() } // 回声变了，熏习统计作废
+    // 待众缘的等无间缘也吃 echo（30 分钟窗内被现行）——对齐先例，写入即作废众缘快照
+    //（影响被 5 秒 TTL 界住，但「刚翻完马上看面板」的拍应该立刻反映）
+    book.conditionsCache = null
     return true
   } catch {
     return false

@@ -1258,3 +1258,40 @@ test('慢钟三层补全：narration/wisdom 与 self 同走慢钟（批 D10）',
   assert.equal(tauDays(0.9, 'wisdom'), tauDays(0.9, 'self'), '智与自我同一档慢钟')
   assert.ok(tauDays(0.9, 'narration') > tauDays(0.9, 'fact'), '慢钟确实比事实层慢')
 })
+
+// ------------------------------------------------- 深观层（识海路线图七，2026-11-28）
+// 夹具用本文件的 NOW（2026-11-01），别另起 T
+test('makeNode：private 写入与缺省——normNodes 过一遍保持（深观层，识海路线图七）', () => {
+  const withP = makeNode({ text: '只想留给自己的那句话', kind: 'fact', private: true }, NOW)
+  assert.equal(withP.private, true, 'private:true 写进节点')
+  const without = makeNode({ text: '普通的一条', kind: 'fact' }, NOW)
+  assert.equal(without.private, false, '不传 = false（旧行宽松起步）')
+  const round = normNodes([{ ...withP, id: 'r_p1' }], NOW)
+  assert.equal(round[0].private, true, '盘上读回来保持（normNodes 经 makeNode 不丢字段）')
+})
+
+test('renderLine：private 条带「深观」标签（见了要出声，不装作本来就在场）', () => {
+  const line = renderLine(makeNode({ text: '深夜写下的那一段', kind: 'fact', private: true }, NOW), NOW)
+  assert.ok(line.includes('深观'), `行尾带深观标签（${line.slice(0, 80)}）`)
+  const plain = renderLine(makeNode({ text: '普通的一条', kind: 'fact' }, NOW), NOW)
+  assert.ok(!plain.includes('深观'), '普通条不带')
+})
+
+test('pickResurrect：private 不回流——同一颗种子去掉 private 就能被翻出来（识海路线图七）', () => {
+  const base = { at: NOW - 96 * 60 * 60 * 1000, lastAt: NOW - 96 * 60 * 60 * 1000, kind: 'fact', weight: 0.9, changes: 'x' }
+  const priv = makeNode({ ...base, text: '压在最底下的心事，写进了深观层', private: true }, NOW)
+  const pub = makeNode({ ...base, text: '压在最底下的心事，公开的那一份', private: false }, NOW)
+  assert.equal(pickResurrect([priv], new Map(), NOW), null, 'private 翻身位不回流')
+  assert.equal(pickResurrect([pub], new Map(), NOW)?.id, pub.id, '同形状非 private 照常回流')
+})
+
+test('renderYesterdayStream：private 只计数不出文本（topSeed/clash 绕开，计数不含）', () => {
+  const now = Date.UTC(2026, 10, 28, 12, 0, 0) // UTC 日内
+  const ws = now - 24 * 60 * 60 * 1000
+  const privWrite = makeNode({ text: '昨夜写进深观层的那段心事的原文措辞', kind: 'fact', private: true, changes: 'x', conflicts: '跟旧的对撞还没结的原文' }, ws + 1000)
+  const pubWrite = makeNode({ text: '昨天公开写下的一条', kind: 'fact', changes: 'x' }, ws + 2000)
+  const stream = renderYesterdayStream({ nodes: [privWrite, pubWrite], echoTimes: new Map(), now })
+  assert.ok(!stream.includes('深观层的那段心事'), `private 正文不出文本（${stream.slice(0, 120)}）`)
+  assert.ok(!stream.includes('对撞还没结的原文'), 'private 的撞车句也不出')
+  assert.ok(stream.includes('昨天写下 1 条账'), `计数不含 private（${stream.slice(0, 120)}）`)
+})

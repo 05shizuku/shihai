@@ -36,7 +36,6 @@ import {
   KINDS,
   SELF_SLOTS,
   activeCuriosities,
-  activeSelfNodes,
   audienceVisible,
   cleanText,
   cutByCodePoints,
@@ -45,8 +44,6 @@ import {
   fastHabits,
   hasThought,
   habitState,
-  indexNodes,
-  isSealed,
   makeNode,
   normContext,
   normKind,
@@ -67,7 +64,6 @@ import {
   renderSelfSection,
   renderUnsettledSection,
   renderYesterdayStream,
-  clipSection,
   restoreSelfNode,
   score,
   searchNodes,
@@ -86,8 +82,6 @@ import {
 import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 import {
   ACTIVATION_AXES,
-  ECHO_TAU_MS,
-  ECHO_WINDOW_MS,
   RECENCY_TAU_BASE_MIN,
   RECENCY_TAU_SPAN_MIN,
   REPEAT_FULL,
@@ -101,7 +95,6 @@ import {
   pushFastIndex,
   renderFastLine,
   searchFastEvents,
-  deriveStandingBodyStates,
 } from '../core/fast.js'
 import {
   INTENT_LABEL,
@@ -118,7 +111,6 @@ import {
   emotionCoefficients,
   emotionDelta,
   emotionEventId,
-  emotionFeelPhrase,
   emotionRelTime,
   emotionTuneId,
   foldEmotion,
@@ -280,6 +272,8 @@ export const DEFAULTS = {
    *  off=现状（全可见）；soft=别的场排到尾上；hard=别的场不翻出来。
    *  solo 轮（桌面打字/自己醒来）永远全可见。 */
   recallAudience: 'off',
+  /** 待众缘（识海路线图五，2026-11-28 拍板）：众缘和合的非线性跃升——关掉即回纯凸组合 */
+  conditionsEnabled: true,
   /** 思量（定案 A，2026-11-18）：恒审思量是「我」自己的动作——系统只给时机 */
   narrationEnabled: true,
   narrationIntervalDays: 7,
@@ -913,160 +907,20 @@ export function apply(ctx, baseConfig = {}) {
     return []
   }
 
-  // ---------------------------------------------------------------- 激活度
+  // ---------------------------------------------------------------- 激活度（2026-11-28 审核清理）
   //
-  // 一条记忆此刻有多容易被想起：四路真实信号各归一化，再按固定权重做凸组合。
-  // 权重写死在 lib/activation.js 里，不开面板口子 —— 分量是我写下的判断，
-  // 那几条系数也不该让别人替我拨。这里的活儿只有一件：把「此刻真实的东西」凑齐 ——
-  // 当前目录、账本允许的范围、真的刚发生过的事、真的还在的文件。
-  // 读取路径上一个字节都不写：账本不被时间改，同一天重放永远同一个结果。
+  // 这一带的闭包副本（recentLineEvents / realEvents / echoStats / echoCounts /
+  // recolorRecall / scopedExists / activationCtx / activationScorer）已整体删除——
+  // 批 A 后它们全是孤儿：激活Ctx 全家（含待众缘的 conditions）单实现住在
+  // commands/ledger.mjs，唤醒回弹（noteEcho）与染色（recolorRecall）单实现住在
+  // core/protocol/book.js 与 commands/recall.mjs。死副本没有 conditions 语义，
+  // 谁「顺手接回去」待众缘就会静默失效——删掉是最稳的防分叉。
 
-  /** 原话层最近写下的几行 —— 真的刚发生过的事，我自己写的那份。 */
-  function recentLineEvents(maxLines = 12) {
-    try {
-      return readJsonLines(book.files.lines, maxLines)
-        .filter((r) => r && typeof r.text === 'string' && r.text.trim())
-        .map((r) => ({ id: r.id ?? '', text: r.text }))
-    } catch {
-      return []
-    }
-  }
-
-  /** 契合这一路的事件池：身体那边的秒级事件 + 原话层最近写下的行。
-   *  批 B2 刀 b（2026-11-25）：身体源（source 标注 dsh-body，含 mood 情绪源）最多取
-   *  最新 3 条进契合路——情绪对「翻出什么」的影响封顶；超出的不进 ctx.events
-   *  （不是删事件，是不喂检索）。原话层自己的行不在此限（那是我写下的字，不是身体抢话）。 */
-  function realEvents(now = Date.now(), max = 12) {
-    let fast = []
-    try {
-      fast = fastAllEvents(now)
-        .filter((ev) => String(ev?.source ?? 'dsh-body') === 'dsh-body')
-        .slice(-3)
-    } catch {
-      fast = []
-    }
-    return [...fast, ...recentLineEvents(max)]
-  }
-
-  // ------------------------------------------------------- 唤醒回弹（被想起）
+  // ------------------------------------------------------- 叫醒（身体越线）
   //
-  // 翻到一条 = 它又被想起了一次。记在原话层（只增不改），节点本身不动；
-  // 复现这一路数最近 7 天的回声 —— 常被翻到的条更热，几天没人问就自己凉回去。
-
-  /** 一笔回声/一次染色最多带几条（跟 recall 的默认 limit 对齐；noteEcho 在 core/protocol 另持一份同值） */
-  const RECALL_ECHO_MAX = 5
-
-  /**
-   * 窗口内每条的回声统计（现行熏种子，2026-11-16）：count = 被想起几次（整数，给人看），
-   * strength = 熏习势力（每次记 1 份、按 ECHO_TAU_MS 指数衰减的和 —— 喂给复现轴）。
-   * 刚被熏的 ≈1，一周前 ≈0.61，一个月前 ≈0.12 —— 习气的意思就是：最近熏的才顶用。
-   * 带 5 秒缓存：热路径上 activationScorer 每轮都来要，底下的 exp 是全索引量；
-   * noteEcho 写入时作废 —— 读多写少才划算（对齐 cfgCache 的口吻）。
-   */
-  function echoStats(now = Date.now()) {
-    if (now - book.echoStatsCache.at < 5000 && now >= book.echoStatsCache.at) return book.echoStatsCache.stats
-    const stats = new Map()
-    for (const [id, list] of book.echoAt) {
-      let count = 0
-      let strength = 0
-      for (const t of list) {
-        if (now - t >= ECHO_WINDOW_MS || t > now + 60_000) continue
-        count += 1
-        strength += Math.exp(-(now - t) / ECHO_TAU_MS)
-      }
-      if (count) stats.set(id, { count, strength })
-    }
-    book.echoStatsCache = { at: now, stats }
-    return stats
-  }
-
-  /** 复现轴吃的形状：每条一个熏习势力数（activation.js 不关心次数）。 */
-  function echoCounts(now = Date.now()) {
-    const out = new Map()
-    for (const [id, s] of echoStats(now)) out.set(id, s.strength)
-    return out
-  }
-
-
-  /** 染色层（whale-card P0-4）：翻到旧事时心里有颜色，才在条目后补一句「现在想起它」。
-   * 限流（饭桶④）：一条一周最多染一次 + 情绪明显变了才染。正文一字不动，只在 echo.jsonl 记行。 */
-  const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
-  const RECOLOR_LEVEL_DELTA = 0.3
-  function recolorRecall(list, state, now = Date.now(), dir = null) {
-    const out = new Map()
-    if (!state || state.dominant === 'calm') return out
-    // dir 同 noteEcho：cond 按住要查另一条还在不在（'out' 字符串曾经被当成目录传进来）
-    const ids = list.filter((n) => !isSealed(n, now, dir)).slice(0, RECALL_ECHO_MAX).map((n) => n.id)
-    for (const id of ids) {
-      const last = book.recolorAt.get(id)
-      const changed =
-        !last || state.dominant !== last.dominant || Math.abs(state.level - (last.level || 0)) >= RECOLOR_LEVEL_DELTA
-      if (!changed) continue
-      if (last && now - last.at < RECOLOR_GAP_MS) continue
-      try {
-        appendJsonLine(book.files.echo, {
-          id: `rc_${now.toString(36)}_${String(id).slice(-4)}`,
-          at: now,
-          kind: 'recolor',
-          ref: id,
-          dominant: state.dominant,
-          level: state.level,
-          note: emotionFeelPhrase(state),
-          source: 'recall',
-        })
-        book.recolorAt.set(id, { at: now, dominant: state.dominant, level: state.level })
-        const note = emotionFeelPhrase(state)
-        if (note) out.set(id, note)
-      } catch {
-        /* 染色失败不挡 recall */
-      }
-    }
-    return out
-  }
-
-  /**
-   * 「这个文件还在吗」只查够得着的地方：相对路径按当前目录拼，绝对路径原样；
-   * 超出账本允许的范围（allowRoots/targetRoot 和当前目录）一律答「不在」——
-   * 不拿这个问题去探工作区外有什么。
-   */
-  function scopedExists(agent) {
-    const cwd = agentCwd(agent)
-    const roots = scopeRoots()
-    return (p) => {
-      try {
-        const raw = String(p ?? '').trim()
-        if (!raw) return false
-        const abs = isAbsolute(raw) ? raw : cwd ? join(cwd, raw) : ''
-        if (!abs) return false
-        const inScope = roots.some((r) => isUnder(abs, r)) || (cwd ? isUnder(abs, cwd) : false)
-        if (!inScope) return false
-        return exists(abs) === true
-      } catch {
-        return false
-      }
-    }
-  }
-
-  /** 激活度要的「此刻」：目录、范围、刚发生的事、文件在不在、每个主题几条、最近被想起几次。 */
-  function activationCtx(agent, now = Date.now()) {
-    // 身→识（定案 C，2026-11-18）：身体现状折成契合路的事件词——「此刻有点饿」「心里不平静」
-    // 进 topic 匹配，不进激活权重（那是待众缘的地盘）
-    const standing = deriveStandingBodyStates(fastAllEvents(now), now)
-    return {
-      cwd: agentCwd(agent),
-      roots: scopeRoots(),
-      events: [...realEvents(now), ...standing],
-      exists: scopedExists(agent),
-      repeatCounts: repeatCounts(book.nodes),
-      echoes: echoCounts(now),
-    }
-  }
-
-  /** 给分函数：某条此刻的激活度。rankNodes／renderSection／searchNodes 都吃这一个。 */
-  function activationScorer(agent, now = Date.now()) {
-    const actx = activationCtx(agent, now)
-    return (node, t = now) => activationOf(node, t, actx).activation
-  }
+  // 身体那边越过线（饿到发慌、困得撑不住、错过一顿）就该把我叫醒 —— 不拿定时器
+  // 轮询什么状态，用身体的事件流当叫醒源。叫醒＝往会话递一行【身体】；
+  // 醒来之后说不说、跟他说什么，我自己定 —— 这里只负责「叫」。
 
   // ------------------------------------------------------- 叫醒（身体越线）
   //
@@ -1509,7 +1363,7 @@ export function apply(ctx, baseConfig = {}) {
   // 还有 buildStatus/recall 等消费者，后续批次逐域切到 commands 再退役。
   const emotionCommands = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome })
   // 批 A 第二步：账本视图命令层（activationCtx 全家 + 缓存同车 + memory_list）
-  const ledgerCommands = createLedgerCommands({ book, log, cfg: getCfg, pulls: emotionCommands })
+  const ledgerCommands = createLedgerCommands({ book, log, cfg: getCfg, pulls: emotionCommands, emo: emotionCommands })
   // 批 A 第三步：recall 决策本体（染色/翻身位/执受接线随迁；回执含条件字段 resurrect）
   const recallCommands = createRecallCommands({ book, log, cfg: getCfg, pulls: emotionCommands, ledger: ledgerCommands, emo: emotionCommands })
   // 批 A 第四步：写路径命令层（forget/narrate/transform；remember 单独一批）
@@ -1631,6 +1485,12 @@ export function apply(ctx, baseConfig = {}) {
         description:
           '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。',
       },
+      private: {
+        type: 'boolean',
+        required: false,
+        description:
+          '写进深观层（识海路线图七）：这条不进任何开头注入、普通 recall 翻不到、瀑布流不提它的内容——只有 recall 带 deep=true（被直接问及、或你自己主动深观）才见。写下那一刻定死，不可解除。适合自我叙述与情绪记录里「只想留给自己」的那部分。',
+      },
     }),
     output: {
       schema: {
@@ -1670,6 +1530,11 @@ export function apply(ctx, baseConfig = {}) {
       group: { type: 'string', required: false, description: "只翻意图层里某个场：群号，或 'private' 只翻私聊。" },
       include_sealed: { type: 'boolean', required: false, description: '连被按住的也翻出来，默认不。' },
       full: { type: 'boolean', required: false, description: '要原文全文（默认每条截到 recallItemMax 字）。' },
+      deep: {
+        type: 'boolean',
+        required: false,
+        description: '深观（识海路线图七）：连 private 层的条也翻出来。不主动用——这是被直接问及、或你自己想看那一层时才带。深观不受受众机限制：private 层是你自己的层，不是「别的场」（2026-11-28 拍板，钉在 privacy.test）。',
+      },
     }),
     output: {
       schema: {

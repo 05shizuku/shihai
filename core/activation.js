@@ -165,10 +165,106 @@ export function activationOf(node, now, ctx = {}) {
       ctx.echoes && typeof ctx.echoes.get === 'function' ? ctx.echoes.get(node.id) || 0 : 0,
     ),
   }
-  const activation =
+  let activation =
     ACTIVATION_AXES.weight * axes.weight +
     ACTIVATION_AXES.recency * axes.recency +
     ACTIVATION_AXES.fit * axes.fit +
     ACTIVATION_AXES.repeat * axes.repeat
+  // 待众缘：众缘和合的跃升（识海路线图五）。缺省 ctx 不带 conditions —— 底座行为逐位不变。
+  if (ctx.conditions && typeof ctx.conditions === 'object') {
+    activation += conditionRise(node, ctx.conditions)
+  }
   return { activation: Math.max(0, Math.min(1, activation)), axes }
+}
+
+// ---------------------------------------------------------------- 待众缘（识海路线图五，2026-11-28 拍板）
+//
+// 线性凸组合仍是底座（ADR-0002 不推翻）；其上加「众缘和合」的跃升项：
+// 多条缘同时命中时非线性加成，命中不足两条不加——「众缘和合」不是线性加权，
+// 是条件聚合。跃升吃的是节点自带的缘（染色 moodAt、正文与身体词的重叠、
+// 最近被现行过、深夜的沉色），全部读时现算，不写回、不开面板口子。
+
+/** 跃升档位（裁量 2026-11-28；复核=考卷重放与两周观测）：两缘小跃、三缘大跃，封顶即 step3 */
+export const RISE = Object.freeze({ two: 0.08, three: 0.18 })
+/** 等无间缘窗（约定 2026-11-28，出处=识海路线图五「刚想过的事更容易再被想起」）：最近这么久内被现行过的算此缘 */
+export const RECENT_RECALL_MS = 30 * 60 * 1000
+/** 深夜时段（约定 2026-11-28，出处=识海路线图五「深夜和清晨的激活倾向不同」；与 urge 安静段 23:30–07:30 同族取整点） */
+export const DEEP_NIGHT_START_H = 23
+export const DEEP_NIGHT_END_H = 6
+/** 深夜共鸣的色（裁量 2026-11-28）：深夜里低色（孤单/低落）的种子更容易现行 */
+const NIGHT_COLORS = new Set(['lonely', 'down'])
+
+/** 当下是不是深夜（本地时）。 */
+export function isDeepNight(now) {
+  const d = new Date(Number(now))
+  if (!Number.isFinite(d.getTime())) return false
+  const h = d.getHours()
+  return h >= DEEP_NIGHT_START_H || h < DEEP_NIGHT_END_H
+}
+
+/** 正文与缘词的命中（裁量 2026-11-28，复核=两周观测误命中分布）：standing 句子是
+ *  「此刻有点饿／此刻刚吃过／心里不平静」三族——先剥脚手架虚词再取双字/剩字，
+ *  不然「有点/此刻」这类最高频泛化双字会给无关老账白送身体缘
+ *（2026-11-28 审核抓的误命中：'项目排期有点紧' 曾命中 '此刻有点饿'）。 */
+const BODY_STOP_WORDS = new Set(['此刻', '有点', '一点', '心里', '很'])
+const BODY_STOP_CHARS = new Set(['的', '了', '在', '是'])
+
+export function textHitsBody(text, bodyWords) {
+  const s = String(text ?? '')
+  const w = String(bodyWords ?? '')
+  if (!s || !w) return false
+  const runs = w.match(/[\u4e00-\u9fff]{2,}/g)
+  if (!runs) return false
+  const tokens = []
+  for (const seg of runs) {
+    let rest = seg
+    for (const stop of BODY_STOP_WORDS) rest = rest.split(stop).join('')
+    if (rest.length >= 2) {
+      for (let i = 0; i + 2 <= rest.length; i++) {
+        const bg = rest.slice(i, i + 2)
+        if (!BODY_STOP_CHARS.has(bg[0]) && !BODY_STOP_CHARS.has(bg[1])) tokens.push(bg)
+      }
+    }
+    // 剥完只剩一个实字的也认（「饿」）：身体词的字本来就少，单字命中是这路缘的主力
+    if (rest.length === 1 && !BODY_STOP_CHARS.has(rest)) tokens.push(rest)
+  }
+  return tokens.some((tok) => s.includes(tok))
+}
+
+/**
+ * 众缘命中数（0–4，读时现算）：
+ *   ① 情绪基调缘：节点的染色（moodAt.dominant）与当下主导情绪同色（calm 不算）
+ *   ② 身体缘：身体现状词（standing 折出的「此刻有点饿」一类）与节点正文双字重叠
+ *   ③ 等无间缘：这条种子最近 RECENT_RECALL_MS 内被现行过（ctx.recentRecalls Map<id,at>）
+ *   ④ 深夜共鸣缘：深夜 + 节点染色是低色（lonely/down）
+ */
+export function conditionMatches(node, conditions = {}) {
+  if (!node || !conditions || typeof conditions !== 'object') return 0
+  let n = 0
+  const tone = String(conditions.tone ?? 'calm')
+  if (tone !== 'calm' && node.moodAt && String(node.moodAt.dominant ?? '') === tone) n += 1
+  if (Array.isArray(conditions.bodyWords) ? textHitsBody(node.text, conditions.bodyWords.join(' ')) : textHitsBody(node.text, conditions.bodyWords)) n += 1
+  if (conditions.recentRecalls && typeof conditions.recentRecalls.has === 'function' && conditions.recentRecalls.has(String(node.id ?? ''))) n += 1
+  if (conditions.deepnight === true && node.moodAt && NIGHT_COLORS.has(String(node.moodAt.dominant ?? ''))) n += 1
+  return n
+}
+
+/** 跃升项：两缘 +0.08，三缘及以上 +0.18，一缘与零缘不加（众缘和合，不是单缘起意）。 */
+export function conditionRise(node, conditions = {}) {
+  const n = conditionMatches(node, conditions)
+  if (n >= 3) return RISE.three
+  if (n === 2) return RISE.two
+  return 0
+}
+
+/** 质性激活词（2026-11-28，识海路线图七「这条最近常被想起 / 这条快沉下去了」）：
+ *  对她的工具回执不报分数——memory_list 行尾用它替代 toFixed(2)。设置页（同伴的仪表盘）保留数值。
+ *  档位：词表=约定（出处=路线图七原文）；0.55/0.3 两档=裁量（当时理由：与注入池的
+ *  实际激活分布对齐的粗分界；复核=两周观测 memory_list 行尾分布，偏了就挪档）。 */
+export function activationWordOf(act) {
+  const a = Number(act)
+  if (!Number.isFinite(a)) return '快沉下去了'
+  if (a >= 0.55) return '最近常被想起'
+  if (a >= 0.3) return '偶尔浮上来'
+  return '快沉下去了'
 }

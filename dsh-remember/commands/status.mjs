@@ -83,11 +83,17 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
   const { activationScorer, currentAudience, echoStats, echoCounts, intentEventAudience } = ledger
 
   /** hard 档的段级受众闸（批 D13b）：各分段与主池同一条判定——群/私聊轮不挂别的场的条。
-   *  soft 档不动分段（开头本来就几条，降存在感没有排位可让，与主段同口径）。 */
+   *  soft 档不动分段（开头本来就几条，降存在感没有排位可让，与主段同口径）。
+   *  private 深观层同闸（识海路线图七）：注入段不看她藏起来的那一层——**两条路都滤**，
+   *  solo/soft 的早退分支也不例外（深观不是分场可见性，是那一层本身不摊开；
+   *  2026-11-28 审核堵的洞：早退分支原样返回曾让 solo 轮把 private 内容整个挂进【我】）。 */
   function hardAudNodes(nodes, t = now()) {
     const turnAud = currentAudience(t)
-    if (cfg().recallAudience !== 'hard' || turnAud === 'solo') return nodes
-    return nodes.filter((n) => audienceVisible(n.audience, turnAud))
+    const pool =
+      cfg().recallAudience === 'hard' && turnAud !== 'solo'
+        ? nodes.filter((n) => audienceVisible(n.audience, turnAud))
+        : nodes
+    return pool.filter((n) => !n.private)
   }
 
   /* ---------------- 主池段（含展示观测——唯一写侧：noteDisplay 只记展示不喂排名） ---------------- */
@@ -102,8 +108,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       const turnAud = currentAudience(t)
       const poolNodes =
         c.recallAudience === 'hard' && turnAud !== 'solo'
-          ? book.nodes.filter((n) => audienceVisible(n.audience, turnAud))
-          : book.nodes
+          ? book.nodes.filter((n) => !n.private && audienceVisible(n.audience, turnAud))
+          : book.nodes.filter((n) => !n.private)
       const text = renderSection(poolNodes, {
         now: t,
         limit: clamp(c.injectLimit, 0, 10),
@@ -299,16 +305,20 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     // 排名仍用激活度 —— 跟真机会话里看到的顺序一致（差的那点只是 fit 的目录分量）。
     const scoreOf = activationScorer({ cwd: '' }, t)
     const s = summaryOf(book.nodes, t, { scoreOf })
+    // 待众缘（识海路线图五）：面板复算带同一份众缘快照——排名与展示吃同一个公式，
+    // 不然跃升触发时排序从展示值推不出来（2026-11-28 审核修的「面板脱节」）
+    const conds = typeof ledger.conditionsSnapshot === 'function' ? ledger.conditionsSnapshot(t) : undefined
     const top = rankNodes(book.nodes, t, { limit: 8, scoreOf }).map((h) => {
       const { activation, axes } = activationOf(h.node, t, {
         repeatCounts: repeatCounts(book.nodes),
         echoes: echoCounts(t),
+        conditions: conds,
       })
       return {
         id: h.node.id,
         kind: h.node.kind,
         weight: Number(h.node.weight.toFixed(2)),
-        // 分值 = 老 score（只看分量和时间）；激活 = 四路凸组合（还看契合和复现）
+        // 分值 = 老 score（只看分量和时间）；激活 = 四路凸组合 + 众缘跃升（还看契合和复现）
         score: Number(score(h.node, t).toFixed(3)),
         activation: Number(activation.toFixed(3)),
         axes: {
@@ -499,6 +509,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         recencyTau: { baseMin: RECENCY_TAU_BASE_MIN, spanMin: RECENCY_TAU_SPAN_MIN, full: REPEAT_FULL },
         /** 唤醒回弹：被想起的回声只数最近几天的。 */
         echoWindowDays: Math.round(ECHO_WINDOW_MS / 86400000),
+        /** 待众缘（识海路线图五）：跃升不在 axes 里，单独亮出当下的缘——面板数字解释排名 */
+        conditions: conds
+          ? { tone: conds.tone, deepnight: conds.deepnight, recent: conds.recentRecalls?.size ?? 0, rise: { two: 0.08, three: 0.18 } }
+          : null,
       },
       echoes: (() => {
         // count = 次数（给人看），strength = 熏习势力（真信号）—— 按 strength 排。
@@ -536,6 +550,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         mode: String(c.recallAudience ?? 'off'),
         stamped: book.nodes.filter((n) => n.audience && n.audience !== 'any').length,
       },
+      // 深观层观测（识海路线图七）：同伴的仪表盘看得见「有这一层」；内容照旧全可见（同伴是操作者）
+      privacy: { count: book.nodes.filter((n) => n.private).length },
       // 思量（定案 A）：全内存算（hub 每 5 秒拉一次 status，别读文件——灯案教训）
       narration: (() => {
         const all = hardAudNodes(book.nodes, t).filter((n) => n && normKind(n.kind) === 'narration')

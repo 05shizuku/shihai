@@ -60,6 +60,8 @@ export const EDITABLE = {
   wakeCooldownMinutes: 'number',
   /** 受众过滤（借自晴猫，2026-11-17）：群轮/私聊轮不翻别的场的账。off=现状；soft=别的场排尾上；hard=不翻出来 */
   recallAudience: 'enum:off,soft,hard',
+  /** 众缘和合的非线性跃升——识别海路线图五 */
+  conditionsEnabled: 'boolean',
   /** 思量（定案 A，2026-11-18）：恒审思量是「我」自己的动作——系统只给时机 */
   narrationEnabled: 'boolean',
   /** 思量的到期间隔（天）：超过就提示「有一阵没这么看过自己了」 */
