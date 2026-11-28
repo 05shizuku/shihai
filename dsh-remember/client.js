@@ -360,6 +360,9 @@ window.__ModuleLoader__.load({
       const dataRef = useRef({ stars: stars ?? [], selectedId, showPrivate })
       dataRef.current = { stars: stars ?? [], selectedId, showPrivate }
       const frameRef = useRef({ projected: [] })
+      const hoverRef = useRef(null)
+      const rotRef = useRef(0)
+      const lastTsRef = useRef(0)
 
       useEffect(() => {
         const canvas = canvasRef.current
@@ -389,7 +392,11 @@ window.__ModuleLoader__.load({
           const kindsArr = Object.keys(KIND_LABEL)
           const kindCount = kindsArr.length
           const R = Math.min(w, height) * 0.47
-          const rot = (ts || 0) * 0.00004
+          const dt = lastTsRef.current ? Math.min(120, (ts || 0) - lastTsRef.current) : 16
+      lastTsRef.current = ts || 0
+      // 悬停即冻结：瞄准中的星海停下——移动靶变定点靶（与 ui.html 同款）
+      if (!hoverRef.current) rotRef.current += dt * 0.00002
+      const rot = rotRef.current
           // 远景尘星（种子固定——不随数据变，只随旋涡慢转）
           for (let i = 0; i < 90; i++) {
             const sd = starSeed(`dust-${i}`)
@@ -459,11 +466,15 @@ window.__ModuleLoader__.load({
         h('canvas', {
           ref: canvasRef,
           style: { display: 'block', cursor: 'pointer' },
-          onMouseMove: (e) => {
-            const p = pick(e)
-            setHover(p ? { star: p.star, x: p.x, y: p.y } : null)
-          },
-          onMouseLeave: () => setHover(null),
+        onMouseMove: (e) => {
+          const p = pick(e)
+          hoverRef.current = p ? p.star : null
+          setHover(p ? { star: p.star, x: p.x, y: p.y } : null)
+        },
+        onMouseLeave: () => {
+          hoverRef.current = null
+          setHover(null)
+        },
           onClick: (e) => {
             const p = pick(e)
             if (p && onSelect) onSelect(p.star)
@@ -1713,6 +1724,10 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('h2', { className: 'shihai-title' }, '识海', h('span', { className: 'en' }, 'Shihai')),
           h('p', { className: 'shihai-sub' }, '三件套一页看：谁在跑、一句话现状。桥和身的总开关在这下面；识海自己的总览、五组旋钮和观测台也都在这一页。'),
+          h('div', { className: 'shihai-row', style: { marginTop: 8 } },
+            h('a', { href: '/dsh-remember/ui', target: '_blank', className: 'shihai-btn shihai-btn-primary', style: { textDecoration: 'none', display: 'inline-block' } }, '✦ 打开识海星图（全屏 HUD）↗'),
+            h('span', { className: 'shihai-meta' }, '整页星海——身体条、时间线、日志都在那边'),
+          ),
         ),
         pillRow,
         ...blocks,

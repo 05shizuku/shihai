@@ -2093,6 +2093,28 @@ export function apply(ctx, baseConfig = {}) {
     }
     const routes = [
       [
+        '/ui',
+        guarded(async (req, res) => {
+          if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {
+            send(res, 405, { ok: false, error: '只收 GET' })
+            return
+          }
+          // 独立星图页（2026-11-29）：整页游戏 HUD——设置槽里塞不下全屏星海。
+          // 同源 cookie 鉴权走 guarded（fail-closed 与其它路由一致）；数据全部
+          // 来自同源 fetch（/dsh-remember/status、/dsh-body/status、/dsh-qq-bridge/status）。
+          try {
+            const html = readTextSafe(join(HERE, 'ui.html'), '')
+            if (!html) throw new Error('ui.html 不存在或为空')
+            res.statusCode = 200
+            res.setHeader('content-type', 'text/html; charset=utf-8')
+            res.setHeader('cache-control', 'no-store')
+            res.end(html)
+          } catch (err) {
+            send(res, 500, { ok: false, error: `星图页读不出来：${String(err?.message ?? err).slice(0, 120)}` })
+          }
+        }),
+      ],
+      [
         '/status',
         guarded(async (req, res) => {
           if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {

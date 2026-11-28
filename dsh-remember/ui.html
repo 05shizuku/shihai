@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>识海 · Shihai</title>
+<style>
+  :root { --acc:#6c5ce7; --ink:#cdd3e8; --dim:#8fa0c9; --panel:rgba(7,11,24,.82); --line:rgba(108,92,231,.35);
+    /* 独立页不经过宿主主题——dsw-alias 令牌在这里按暗色定值，.shihai-* 类才有边框底色可拿 */
+    --dsw-alias-border-l2:rgba(108,92,231,.38); --dsw-alias-border-l1:rgba(108,92,231,.75);
+    --dsw-alias-bg-l1:rgba(108,92,231,.07); --dsw-alias-bg-l2:rgba(255,255,255,.07);
+    --dsw-alias-label-primary:#cdd3e8; --dsw-alias-label-tertiary:#8fa0c9;
+    --dsw-alias-label-error:#ff7675; --dsw-alias-label-selected:#6c5ce7; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:#070b18; color:var(--ink); font-family:'Segoe UI','Microsoft YaHei',system-ui,sans-serif; overflow:hidden; }
+  #top { position:fixed; top:0; left:0; right:0; height:52px; display:flex; align-items:center; gap:14px;
+    padding:0 18px; background:rgba(7,11,24,.9); border-bottom:1px solid var(--line); backdrop-filter:blur(8px); z-index:20; }
+  #top .brand { font-size:17px; font-weight:650; letter-spacing:.04em; }
+  #top .brand .en { font-size:10.5px; font-weight:500; letter-spacing:.18em; color:var(--dim); text-transform:uppercase; margin-left:8px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; border:1px solid var(--line); border-radius:999px; padding:3px 12px; font-size:12px; background:rgba(108,92,231,.08); }
+  .dot { width:8px; height:8px; border-radius:999px; display:inline-block; flex:none; }
+  #top .grow { flex:1; }
+  .btn { font-size:12.5px; padding:5px 13px; border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer; transition:all .15s; }
+  .btn:hover { background:rgba(108,92,231,.16); }
+  .btn.primary { background:var(--acc); border-color:transparent; color:#fff; font-weight:600; }
+  .switch { position:relative; display:inline-block; width:34px; height:20px; }
+  .switch input { opacity:0; width:0; height:0; }
+  .switch .track { position:absolute; inset:0; border-radius:999px; cursor:pointer; background:rgba(255,255,255,.14); transition:background .18s; }
+  .switch .track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:999px; background:#dfe6ff; transition:transform .18s; }
+  .switch input:checked + .track { background:var(--acc); }
+  .switch input:checked + .track::after { transform:translateX(14px); background:#fff; }
+  #skywrap { position:fixed; inset:52px 0 0 0; }
+  #sky { display:block; width:100%; height:100%; cursor:pointer; }
+  .panel { position:absolute; background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    padding:10px 12px; font-size:12px; backdrop-filter:blur(6px); color:var(--ink); }
+  .panel .kicker { font-size:10.5px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:#9fb3ff;
+    display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .panel .kicker::before { content:''; width:3px; height:11px; border-radius:2px; background:var(--acc); opacity:.85; }
+  .chip { display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; border:1px solid var(--line);
+    font-size:11px; background:rgba(108,92,231,.08); margin:0 6px 6px 0; }
+  .hudbar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+  .hudbar .lb { width:32px; color:var(--dim); font-size:11px; flex:none; }
+  .hudbar .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
+  .hudbar .fill { height:100%; border-radius:3px; }
+  .hudbar .tx { width:36px; color:var(--dim); font-size:10.5px; text-align:right; flex:none; }
+  .item { display:flex; gap:9px; align-items:flex-start; padding:5px 0; border-top:1px solid rgba(108,92,231,.18); }
+  .item:first-child { border-top:none; }
+  .meta { color:var(--dim); font-size:10.5px; line-height:15px; }
+  .tx { font-size:12px; line-height:18px; word-break:break-word; color:var(--ink); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#9fb3ff; }
+  #tip { position:absolute; display:none; background:rgba(7,11,24,.94); border:1px solid rgba(108,92,231,.5); border-radius:8px;
+    padding:6px 10px; font-size:11.5px; color:#dfe6ff; pointer-events:none; max-width:190px; z-index:10; }
+  .statrow { display:flex; flex-wrap:wrap; gap:0; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:8px; }
+  .legend span { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--dim); }
+  #logbox { max-height:150px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:10.5px; line-height:16px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
+  #tlbox { max-height:170px; overflow:auto; }
+  .hint { color:var(--dim); font-size:11px; line-height:16px; }
+  #downstrip { position:fixed; bottom:0; left:0; right:0; z-index:20; display:grid; grid-template-columns:1fr 1fr; gap:10px;
+    padding:0 12px 12px; }
+  #downstrip .panel { position:relative; max-height:200px; overflow:auto; }
+</style>
+</head>
+<body>
+<div id="top">
+  <span class="brand">识海<span class="en">Shihai</span></span>
+  <span id="pills"></span>
+  <span class="grow"></span>
+  <label class="switch" title="总开关：账本开着（每次对话开头挂几行记忆）">
+    <input type="checkbox" id="master"><span class="track"></span>
+  </label>
+  <span class="meta" style="color:var(--dim);font-size:11px;">总开关</span>
+  <button class="btn" id="selftest">自检</button>
+  <span id="selftest-out" class="meta" style="color:var(--dim);"></span>
+</div>
+
+<div id="skywrap">
+  <canvas id="sky"></canvas>
+  <div id="tip"></div>
+  <div class="panel" style="left:14px; top:14px; width:216px;" id="p-body">
+    <div class="kicker">身体</div>
+    <div id="bodybars"><div class="hint">身体没起来——去总控点亮它</div></div>
+    <div class="meta" id="hb-note" style="margin-top:6px;"></div>
+  </div>
+  <div class="panel" style="left:14px; bottom:14px; width:216px;" id="p-ledger">
+    <div class="kicker">账本</div>
+    <div class="statrow" id="ledger-chips"></div>
+    <div style="margin-top:8px;">
+      <button class="btn" id="reveal" style="font-size:11.5px; padding:4px 10px;">深观层：隐</button>
+      <div class="hint" id="reveal-note" style="margin-top:6px; display:none;">同伴的钥匙——她的那一层此刻对你可见</div>
+    </div>
+  </div>
+  <div class="panel" style="right:14px; top:14px; width:246px; max-height:calc(100vh - 420px); overflow:auto;" id="p-star">
+    <div class="kicker">星档案</div>
+    <div id="star-detail"><div class="hint">点一颗星，看她的档案。越亮的越容易被想起——颜色是她的种类，大小是分量。</div></div>
+    <hr style="border:none; border-top:1px solid rgba(108,92,231,.3); margin:8px 0;">
+    <div class="meta" id="four-mech"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="panel" style="right:14px; bottom:14px; width:246px; max-height:210px; overflow:auto;" id="p-tl">
+    <div class="kicker">时间线</div>
+    <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
+  </div>
+</div>
+
+<div id="downstrip">
+  <div class="panel" id="p-log">
+    <div class="kicker">日志末尾</div>
+    <div id="logbox">还没有日志</div>
+  </div>
+  <div class="panel" id="p-note">
+    <div class="kicker">上次的笔记</div>
+    <div id="emo-note"><div class="hint">此刻是平静的（calm 的时候不写笔记）。</div></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict'
+  var KIND_LABEL = { fact:'事实', decision:'决定', lesson:'教训', skill:'会了', open:'没结', self:'我', habit:'习惯', curiosity:'好奇', narration:'思量', wisdom:'智', seed:'种子' }
+  var KIND_COLOR = { fact:'#6c5ce7', decision:'#0984e3', lesson:'#00b894', skill:'#fdcb6e', open:'#e17055', self:'#e84393', habit:'#636e72', curiosity:'#a29bfe', narration:'#dfe6ff', wisdom:'#ffeaa7', seed:'#b2bec3' }
+  var EMOTION_COLOR = { warm:'#e17055', pleased:'#fdcb6e', curious:'#6c5ce7', tense:'#d63031', down:'#0984e3', restless:'#e84393', lonely:'#636e72', calm:'#b2bec3' }
+  var EMOTION_LABEL = { warm:'被暖到', pleased:'高兴', curious:'好奇', tense:'紧绷', down:'低落', restless:'躁', lonely:'孤单', calm:'平静' }
+  var FAST_LABEL = { meal:'吃了一口', missed:'错过一顿', topup:'添了饭', mood:'心里动了一下', threshold:'身上到线', other:'有件事' }
+  var INTENT_LABEL = { farewell:'告别', greet:'招呼', praise:'夸', conflict:'顶嘴', criticize:'骂', invite:'邀', teach:'教我', ask:'问', agree:'认同', share:'分享', other:'其它' }
+  var ACCENT = '#6c5ce7'
+
+  var S = { st:null, body:null, bridge:null, selected:'', reveal:false, hover:null }
+  function $(id) { return document.getElementById(id) }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c] }) }
+  function num(v, d) { var n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—' }
+  function fmtWhen(iso) { if (!iso) return '还没发生'; var t = new Date(iso); if (isNaN(t.getTime())) return String(iso); var p = function (n) { return String(n).padStart(2, '0') }; return p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes()) }
+
+  function starSeed(id) {
+    var hh = 2166136261
+    var str = String(id == null ? '' : id)
+    for (var i = 0; i < str.length; i++) { hh ^= str.charCodeAt(i); hh = Math.imul(hh, 16777619) }
+    return hh >>> 0
+  }
+  function starPos(star, kindIndex, kindCount, R) {
+    var seed = starSeed(star.id)
+    var r01 = (seed % 10000) / 10000
+    var r02 = ((seed >>> 9) % 10000) / 10000
+    var arm = (kindIndex / Math.max(1, kindCount)) * Math.PI * 2
+    var angle = arm + (r01 - 0.5) * 2.4
+    var act = Math.max(0, Math.min(1, Number(star.activation) || 0))
+    var radius = R * (0.16 + (1 - act) * 0.78) * (0.8 + r02 * 0.4)
+    return { angle: angle, radius: radius, phase: r01 * Math.PI * 2 }
+  }
+
+  // ---- 星图渲染循环（vanilla canvas，逻辑与设置槽内同款） ----
+  var canvas = $('sky')
+  var ctx = canvas.getContext('2d')
+  var projected = []
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1)
+    var w = canvas.clientWidth || window.innerWidth
+    var h = canvas.clientHeight || window.innerHeight
+    canvas.width = Math.floor(w * dpr)
+    canvas.height = Math.floor(h * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  }
+  window.addEventListener('resize', function () { resize() })
+  resize()
+
+  window.__shihaiDebug = function () {
+    return { err: lastErr, projected: projected.length, stars: (S.st && S.st.stars || []).length, hasStatus: !!S.st, reveal: S.reveal }
+  }
+  // 调试口：某颗星在当前帧的屏幕坐标（每帧随 projecteds 更新——自动化瞄准用）
+  window.__shihaiStarScreenPos = function (id) {
+    for (var i = 0; i < projected.length; i++) {
+      if (projected[i].star.id === String(id)) return { x: projected[i].x, y: projected[i].y }
+    }
+    return null
+  }
+  var lastErr = null
+  var rotAcc = 0
+  var lastTs = 0
+  function draw(ts) {
+    try {
+      drawInner(ts)
+    } catch (err) {
+      lastErr = String((err && err.stack) || err)
+    }
+    requestAnimationFrame(draw)
+  }
+  function drawInner(ts) {
+    var dt = lastTs ? Math.min(120, (ts || 0) - lastTs) : 16
+    lastTs = ts || 0
+    // 悬停即冻结：瞄准中的星海停下——移动靶变定点靶（游戏 UI 惯例）
+    if (!S.hover) rotAcc += dt * 0.00002
+    var rot = rotAcc
+    // 画布自己的坐标系（#skywrap：顶栏 52px 之下、底栏悬浮其上）——
+    // 旋涡中心按「可用可见带」取，别把星系画进底部面板的背里（2026-11-29 真浏览器验证抓的几何错）
+    var w = canvas.clientWidth || window.innerWidth
+    var h = canvas.clientHeight || window.innerHeight
+    ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0)
+    var cx = w / 2
+    var cy = h * 0.44
+    var g = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, h) * 0.75)
+    g.addColorStop(0, '#131e3c'); g.addColorStop(0.55, '#0a1226'); g.addColorStop(1, '#070b18')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+    var list = (S.st.stars || [])
+    var kindsArr = Object.keys(KIND_LABEL)
+    var R = Math.min(w * 0.42, (h - 240) * 0.55)
+    var rot = (ts || 0) * 0.00002
+    for (var i = 0; i < 110; i++) {
+      var sd = starSeed('dust-' + i)
+      var rr = (sd % 1000) / 1000
+      var aa = (((sd >>> 5) % 1000) / 1000) * Math.PI * 2 + rot * 0.4
+      var dd = Math.min(w, h) * (0.06 + rr * 0.5)
+      ctx.globalAlpha = 0.10 + ((sd >>> 11) % 100) / 100 * 0.12
+      ctx.fillStyle = '#9fb3ff'
+      ctx.beginPath()
+      ctx.arc(cx + Math.cos(aa) * dd, cy + Math.sin(aa) * dd * 0.8, 0.8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalAlpha = 1
+    projected = []
+    for (var j = 0; j < list.length; j++) {
+      var st = list[j]
+      if (st.private && !S.reveal) continue
+      var kIdx = Math.max(0, kindsArr.indexOf(st.kind))
+      var pos = starPos(st, kIdx, kindsArr.length, R)
+      var a = pos.angle + rot
+      var x = cx + Math.cos(a) * pos.radius
+      var y = cy + Math.sin(a) * pos.radius * 0.8
+      var dead = st.sealed || st.faded || st.superseded
+      var act = Math.max(0, Math.min(1, Number(st.activation) || 0))
+      var tw = 0.84 + 0.16 * Math.sin((ts || 0) * 0.0011 + pos.phase)
+      var size = dead ? 1.3 : 1.7 + Number(st.weight) * 3.1
+      var alpha = dead ? 0.22 : Math.min(1, (0.4 + act * 0.6) * tw)
+      var color = dead ? '#5b6478' : (KIND_COLOR[st.kind] || ACCENT)
+      ctx.globalAlpha = alpha
+      if (!dead) { ctx.shadowColor = color; ctx.shadowBlur = 5 + act * 11 }
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.arc(x, y, size, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.shadowBlur = 0
+      ctx.globalAlpha = 1
+      if (st.id === S.selected) {
+        ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.arc(x, y, size + 6, 0, Math.PI * 2); ctx.stroke()
+      }
+      projected.push({ star: st, x: x, y: y, r: Math.max(10, size + 8) })
+    }
+  }
+  requestAnimationFrame(draw)
+
+  canvas.addEventListener('mousemove', function (e) {
+    var rect = canvas.getBoundingClientRect()
+    var mx = e.clientX - rect.left
+    var my = e.clientY - rect.top
+    var best = null, bestD = 16
+    for (var i = 0; i < projected.length; i++) {
+      var d = Math.hypot(projected[i].x - mx, projected[i].y - my)
+      if (d <= bestD) { bestD = d; best = projected[i] }
+    }
+    var tip = $('tip')
+    if (best) {
+      S.hover = best.star
+      tip.style.display = 'block'
+      tip.style.left = Math.min(best.x + 14, w() - 200) + 'px'
+      tip.style.top = Math.max(60, best.y - 30) + 'px'
+      tip.innerHTML = '<div class="mono">' + esc(best.star.id) + '</div>' +
+        '<div>' + esc(KIND_LABEL[best.star.kind] || best.star.kind) + ' · 分量 ' + best.star.weight + ' · 激活 ' + best.star.activation + '</div>' +
+        '<div style="color:#8fa0c9">' + (best.star.sealed ? '被按住了' : best.star.private ? '深观层' : best.star.thought ? '带判断' : '原话一条') + '</div>'
+    } else { S.hover = null; tip.style.display = 'none' }
+    function w() { return window.innerWidth }
+  })
+  canvas.addEventListener('mouseleave', function () { $('tip').style.display = 'none' })
+  canvas.addEventListener('click', function (e) {
+    var rect = canvas.getBoundingClientRect()
+    var mx = e.clientX - rect.left
+    var my = e.clientY - rect.top
+    var best = null, bestD = 16
+    for (var i = 0; i < projected.length; i++) {
+      var d = Math.hypot(projected[i].x - mx, projected[i].y - my)
+      if (d <= bestD) { bestD = d; best = projected[i] }
+    }
+    if (best) { S.selected = best.star.id; renderStar() }
+  })
+
+  function renderPills() {
+    var out = ''
+    var defs = [
+      { key: 'st', label: '识海记忆', v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? '账本 ' + ((S.st.summary || {}).total || 0) + ' 条' : '没起来' },
+      { key: 'bridge', label: 'QQ 桥', v: S.bridge && S.bridge.version ? S.bridge.version : '', ok: !!(S.bridge && S.bridge.running), note: S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来' },
+      { key: 'body', label: '身体', v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? '心跳在' : '没起来' },
+    ]
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i]
+      out += '<span class="pill"><span class="dot" style="background:' + (d.ok ? ACCENT : '#5b6478') + '"></span>' +
+        esc(d.label + (d.v ? ' ' + d.v : '')) + '<span style="color:var(--dim)">' + esc(d.note) + '</span></span>'
+    }
+    $('pills').innerHTML = out
+  }
+  function renderBody() {
+    var rd = S.body && S.body.readings
+    if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; return }
+    function bar(lb, frac, color, tx) {
+      return '<div class="hudbar"><span class="lb">' + lb + '</span><div class="rail"><div class="fill" style="width:' +
+        (Math.max(0, Math.min(1, frac)) * 100) + '%;background:' + color + '"></div></div><span class="tx">' + tx + '</span></div>'
+    }
+    $('bodybars').innerHTML =
+      bar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
+      bar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
+      bar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? ACCENT : '#0984e3', num(rd.mood, 0))
+    var hb = S.body.heartbeat || {}
+    $('hb-note').textContent = hb.ageMs != null ? '上一拍 ' + Math.round(hb.ageMs / 60000) + ' 分钟前' : ''
+  }
+  function renderLedger() {
+    var s = (S.st && S.st.summary) || {}
+    var inj = (S.st && S.st.injection) || {}
+    $('ledger-chips').innerHTML =
+      '<span class="chip">总 ' + (s.total || 0) + '</span><span class="chip">活着 ' + (s.alive || 0) + '</span>' +
+      '<span class="chip">按住 ' + (s.sealed || 0) + '</span><span class="chip">原话 ' + (S.st ? S.st.rawLines || 0 : 0) + ' 行</span>' +
+      '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
+    $('master').checked = !!(S.st && S.st.config && S.st.config.effective ? S.st.config.effective.enabled : false)
+  }
+  function renderStar() {
+    var list = S.st ? S.st.stars || [] : []
+    var sel = null
+    for (var i = 0; i < list.length; i++) if (list[i].id === S.selected) sel = list[i]
+    var nar = (S.st && S.st.narration) || {}
+    var wis = (S.st && S.st.wisdom) || {}
+    var spr = (S.st && S.st.sprout) || {}
+    $('four-mech').textContent = '思量 ' + (nar.count || 0) + ' 条 · 智 ' + (wis.count || 0) + ' 条 · 执受今日 ' + (spr.today || 0) + ' 次'
+    var html = ''
+    if (sel) {
+      html += '<div class="mono">' + esc(sel.id) + '</div>' +
+        '<div style="margin-top:4px">' + esc(KIND_LABEL[sel.kind] || sel.kind) + ' · 分量 ' + sel.weight + '</div>' +
+        '<div style="margin-top:2px">激活 ' + sel.activation + ' · 分值 ' + sel.score + '</div>' +
+        '<div class="meta" style="margin-top:4px">写下 ' + esc(fmtWhen(sel.at)) +
+        (sel.thought ? ' · 带判断' : '') + (sel.sealed ? ' · 被按住' : '') + (sel.private ? ' · 深观层' : '') + (sel.superseded ? ' · 已退下' : '') + '</div>'
+    } else {
+      html = '<div class="hint">点一颗星，看她的档案。越亮的越容易被想起——颜色是她的种类，大小是分量。</div>'
+    }
+    $('star-detail').innerHTML = html
+    var lg = ''
+    for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
+    $('legend').innerHTML = lg
+  }
+  function renderTimeline() {
+    var st = S.st || {}
+    var out = []
+    function push(list, color, kindLabel, mkText) {
+      for (var i = 0; i < list.length; i++) {
+        var x = list[i]
+        if (!x.at) continue
+        out.push({ at: x.at, color: color, kindLabel: kindLabel, text: mkText(x), id: x.id })
+      }
+    }
+    push(st.fast ? (st.fast.recent || []) : [], '#00b894', '快层', function (x) { return esc(x.text || '') })
+    push(st.intent ? (st.intent.recent || []) : [], '#0984e3', '意图层', function (x) { return esc((INTENT_LABEL[x.kind] || x.kind || '') + '·' + (x.intensity || 0) + '·' + (x.text || '')) })
+    push(st.emotion ? (st.emotion.recent || []) : [], EMOTION_COLOR[(st.emotion && st.emotion.recent && st.emotion.recent[0] && st.emotion.recent[0].emotion)] || ACCENT, '情绪流', function (x) { return esc((EMOTION_LABEL[x.emotion] || x.emotion || '') + '（' + (x.text || '') + '）') })
+    out.sort(function (a, b) { return new Date(b.at) - new Date(a.at) })
+    var html = ''
+    for (var i = 0; i < Math.min(6, out.length); i++) {
+      html += '<div class="item"><span class="dot" style="background:' + out[i].color + ';margin-top:5px"></span>' +
+        '<div><div class="tx" style="font-size:11.5px">' + out[i].text + '</div><div class="meta">' + out[i].kindLabel + ' · ' + fmtWhen(out[i].at) + '</div></div></div>'
+    }
+    $('tlbox').innerHTML = html || '<div class="hint">最近还没有真事落下来。</div>'
+  }
+  function renderLog() {
+    var logs = (S.st && S.st.logs) || []
+    $('logbox').textContent = logs.length ? logs.slice(-8).join('\n') : '还没有日志'
+  }
+  function renderNote() {
+    var e = (S.st && S.st.emotion) || {}
+    $('emo-note').innerHTML = e.note ? '<div class="tx">' + esc(e.note) + '</div>' : '<div class="hint">此刻是平静的（calm 的时候不写笔记）。</div>'
+  }
+  function renderMaster() {
+    $('master').checked = !!(S.st && S.st.config && S.st.config.effective && S.st.config.effective.enabled)
+  }
+
+  function poll() {
+    function get(url) {
+      return fetch(url, { headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined })
+        .then(function (r) { return r.ok ? r.json() : null })
+        .catch(function () { return null })
+    }
+    Promise.all([get('/dsh-remember/status'), get('/dsh-body/status'), get('/dsh-qq-bridge/status')]).then(function (rs) {
+      S.st = rs[0]; S.body = rs[1]; S.bridge = rs[2]
+      renderPills(); renderBody(); renderLedger(); renderStar(); renderTimeline(); renderLog(); renderNote(); renderMaster()
+    })
+  }
+
+  $('master').addEventListener('change', function (e) {
+    fetch('/dsh-remember/config', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ enabled: e.target.checked }) })
+      .then(function () { poll() })
+      .catch(function () { poll() })
+  })
+  $('reveal').addEventListener('click', function () {
+    S.reveal = !S.reveal
+    $('reveal').textContent = S.reveal ? '深观层：显形中' : '深观层：隐'
+    $('reveal-note').style.display = S.reveal ? 'block' : 'none'
+  })
+  $('selftest').addEventListener('click', function () {
+    var out = $('selftest-out')
+    out.textContent = '测着呢…'
+    fetch('/dsh-remember/selftest', { method: 'POST', headers: { accept: 'application/json' } })
+      .then(function (r) { return r.json() })
+      .then(function (j) { out.textContent = (j.ok ? '✅ ' : '❌ ') + (j.note || '') + (j.ms != null ? '（' + j.ms + 'ms）' : '') })
+      .catch(function (err) { out.textContent = '没连上：' + err })
+  })
+
+  poll()
+  setInterval(poll, 5000)
+})()
+</script>
+</body>
+</html>
