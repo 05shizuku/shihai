@@ -9,6 +9,9 @@
  *   识海（order 9.0）是唯一入口：三盏灯 → 桥/身总控块 → 总览（含总开关）
  *   → 五组（身心之间 / 感 / 记 / 我与思 / 界）→ 观测台 fold。
  *   旧的「记得」槽（order 9.6）退役。
+ * 2026-11-28 视觉重设计：scoped CSS 注入（hover/focus/过渡/开关，内联样式做不到的）
+ *   + 纯 SVG 可视化（账本构成环 / 激活度四路解剖条 / 情绪强度条 / 此刻时间线）——
+ *   色彩全部走 dsw-alias 主题变量，深浅主题随宿主；逻辑层（表单/映射/路由）一字未动。
  *
  * 刻意**不**提供「改某一条的分量」的入口：分量是我自己写下来的判断，
  * 要动就用 forget(mode)，那是账本的规矩，会留下痕迹。
@@ -92,27 +95,229 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- 样式
+    // 2026-11-28 重设计：注入一段 scoped CSS（内联样式做不了 hover/focus/过渡），
+    // 色彩全部走 dsw-alias 主题变量 + 紫底兜底（README 徽章同款 #6c5ce7）——
+    // 深浅主题都随宿主，识海自己只出结构与质感。
+    const ACCENT = 'var(--dsw-alias-label-selected, #6c5ce7)'
+    const SHIHAI_CSS = `
+      .shihai { display:flex; flex-direction:column; gap:18px; color:var(--dsw-alias-label-primary); }
+      .shihai-card { border:1px solid var(--dsw-alias-border-l2); border-radius:14px; padding:16px 18px;
+        background:var(--dsw-alias-bg-l1, rgba(127,127,127,.045));
+        display:flex; flex-direction:column; gap:10px; transition:border-color .18s ease; }
+      .shihai-card:hover { border-color:var(--dsw-alias-border-l1, var(--dsw-alias-border-l2)); }
+      .shihai-hero { background:linear-gradient(135deg, rgba(108,92,231,.10), rgba(108,92,231,.02) 60%),
+        var(--dsw-alias-bg-l1, rgba(127,127,127,.045)); }
+      .shihai-title { margin:0; font-size:20px; font-weight:650; letter-spacing:.04em; display:flex; align-items:baseline; gap:10px; }
+      .shihai-title .en { font-size:12px; font-weight:500; letter-spacing:.18em; color:var(--dsw-alias-label-tertiary); text-transform:uppercase; }
+      .shihai-sub { margin:0; color:var(--dsw-alias-label-tertiary); font-size:12.5px; line-height:19px; }
+      .shihai-kicker { margin:0; font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+        color:var(--dsw-alias-label-tertiary); display:flex; align-items:center; gap:8px; }
+      .shihai-kicker::before { content:''; width:3px; height:12px; border-radius:2px; background:${ACCENT}; opacity:.85; }
+      .shihai-fold-head { cursor:pointer; user-select:none; display:flex; align-items:center; gap:10px;
+        padding:9px 12px; margin:-6px -8px 2px; border-radius:10px; transition:background .15s ease; }
+      .shihai-fold-head:hover { background:var(--dsw-alias-bg-l2, rgba(127,127,127,.08)); }
+      .shihai-chevron { color:var(--dsw-alias-label-tertiary); transition:transform .18s ease; font-size:11px; width:12px; text-align:center; }
+      .shihai-fold.open .shihai-chevron { transform:rotate(90deg); }
+      .shihai-fold-body { display:flex; flex-direction:column; gap:12px; padding:4px 2px 2px; }
+      .shihai-btn { font-size:13px; padding:6px 14px; border-radius:9px; border:1px solid var(--dsw-alias-border-l2);
+        background:transparent; color:inherit; cursor:pointer; transition:all .15s ease; }
+      .shihai-btn:hover { border-color:var(--dsw-alias-border-l1, var(--dsw-alias-border-l2)); background:var(--dsw-alias-bg-l2, rgba(127,127,127,.08)); }
+      .shihai-btn:disabled { opacity:.55; cursor:default; }
+      .shihai-btn-primary { background:${ACCENT}; border-color:transparent; color:#fff; font-weight:600; }
+      .shihai-btn-primary:hover { background:${ACCENT}; opacity:.88; }
+      .shihai-input { font-size:13px; padding:5px 9px; border-radius:8px; border:1px solid var(--dsw-alias-border-l2);
+        background:var(--dsw-alias-bg-l1, transparent); color:inherit; transition:border-color .15s ease, box-shadow .15s ease; }
+      .shihai-input:focus { outline:none; border-color:${ACCENT}; box-shadow:0 0 0 2.5px rgba(108,92,231,.18); }
+      .shihai-area { font-size:12.5px; padding:6px 9px; border-radius:8px; border:1px solid var(--dsw-alias-border-l2);
+        background:var(--dsw-alias-bg-l1, transparent); color:inherit; resize:vertical; font-family:inherit;
+        transition:border-color .15s ease, box-shadow .15s ease; }
+      .shihai-area:focus { outline:none; border-color:${ACCENT}; box-shadow:0 0 0 2.5px rgba(108,92,231,.18); }
+      .shihai-switch { position:relative; display:inline-block; width:34px; height:20px; flex:none; }
+      .shihai-switch input { opacity:0; width:0; height:0; position:absolute; }
+      .shihai-switch .track { position:absolute; inset:0; border-radius:999px; cursor:pointer;
+        background:var(--dsw-alias-bg-l2, rgba(127,127,127,.25)); border:1px solid var(--dsw-alias-border-l2);
+        transition:background .18s ease, border-color .18s ease; }
+      .shihai-switch .track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px;
+        border-radius:999px; background:var(--dsw-alias-label-primary, #fff); transition:transform .18s ease; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+      .shihai-switch input:checked + .track { background:${ACCENT}; border-color:transparent; }
+      .shihai-switch input:checked + .track::after { transform:translateX(14px); background:#fff; }
+      .shihai-switch input:disabled + .track { opacity:.5; cursor:default; }
+      .shihai-chip { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:999px;
+        border:1px solid var(--dsw-alias-border-l2); font-size:12px; line-height:20px;
+        background:var(--dsw-alias-bg-l1, rgba(127,127,127,.05)); }
+      .shihai-dot { width:8px; height:8px; border-radius:999px; flex:none; display:inline-block; }
+      .shihai-pill { display:inline-flex; gap:8px; align-items:center; border:1px solid var(--dsw-alias-border-l2);
+        border-radius:999px; padding:4px 13px; font-size:12.5px; background:var(--dsw-alias-bg-l1, rgba(127,127,127,.05)); }
+      .shihai-item { display:flex; flex-direction:column; gap:3px; padding:8px 0; border-top:1px solid var(--dsw-alias-border-l2); }
+      .shihai-item:first-child { border-top:none; }
+      .shihai-log { margin:0; padding:10px 12px; border-radius:10px; background:var(--dsw-alias-bg-l2, rgba(127,127,127,.08));
+        font-size:12px; line-height:18px; white-space:pre-wrap; word-break:break-all; max-height:200px; overflow:auto;
+        font-family:ui-monospace, SFMono-Regular, Consolas, monospace; }
+      .shihai-pre { margin:0; padding:12px 14px; border-radius:10px; border:1px dashed var(--dsw-alias-border-l2);
+        background:var(--dsw-alias-bg-l2, rgba(127,127,127,.07)); font-size:12.5px; line-height:20px;
+        white-space:pre-wrap; word-break:break-word; }
+      .shihai-kv { display:grid; grid-template-columns:auto 1fr; gap:5px 16px; font-size:13px; line-height:20px; }
+      .shihai-k { color:var(--dsw-alias-label-tertiary); white-space:nowrap; }
+      .shihai-v { word-break:break-all; }
+      .shihai-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+      .shihai-meta { color:var(--dsw-alias-label-tertiary); font-size:11.5px; line-height:17px; }
+      .shihai-text { font-size:13px; line-height:20px; word-break:break-word; }
+      .shihai-err { color:var(--dsw-alias-label-error, #c0392b); font-size:12.5px; line-height:19px; margin:0; }
+      .shihai-ok { color:var(--dsw-alias-label-tertiary); font-size:12px; margin:0; }
+      .shihai-mono { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; font-size:12px; }
+      .shihai-divider { border:none; border-top:1px solid var(--dsw-alias-border-l2); margin:4px 0; }
+      .shihai-statrow { display:flex; gap:8px; flex-wrap:wrap; }
+    `
+
+    /** scoped 样式只注入一次（两个 section 都会渲染，id 兜重）。 */
+    function ShihaiStyle() {
+      return h('style', { key: 'shihai-css', id: 'shihai-css' }, SHIHAI_CSS)
+    }
+
     const C = {
-      wrap: { display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--dsw-alias-label-primary)' },
-      h2: { margin: 0, fontSize: 16, fontWeight: 500, lineHeight: '24px' },
-      sub: { margin: 0, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12.5, lineHeight: '19px' },
-      card: { border: '.5px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 },
-      cardTitle: { margin: 0, fontSize: 12, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--dsw-alias-label-tertiary)' },
-      kv: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '5px 14px', fontSize: 13, lineHeight: '19px' },
-      k: { color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' },
-      v: { wordBreak: 'break-all' },
-      row: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' },
-      input: { fontSize: 13, padding: '3px 6px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'inherit', width: 88 },
-      area: { fontSize: 12.5, padding: '5px 6px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'inherit', width: 360, minHeight: 52, resize: 'vertical', fontFamily: 'inherit' },
-      mono: { fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 12 },
-      item: { display: 'flex', flexDirection: 'column', gap: 2, padding: '6px 0', borderTop: '.5px solid var(--dsw-alias-border-l2)' },
-      meta: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 11.5, lineHeight: '17px' },
-      text: { fontSize: 13, lineHeight: '20px', wordBreak: 'break-word' },
-      log: { margin: 0, padding: 10, borderRadius: 8, background: 'var(--dsw-alias-bg-l2, rgba(127,127,127,.08))', fontSize: 12, lineHeight: '18px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 180, overflow: 'auto' },
-      section: { margin: 0, padding: 10, borderRadius: 8, background: 'var(--dsw-alias-bg-l2, rgba(127,127,127,.08))', fontSize: 12.5, lineHeight: '20px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
-      btn: { fontSize: 13, padding: '4px 12px', borderRadius: 7, border: '.5px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'inherit', cursor: 'pointer' },
-      err: { color: 'var(--dsw-alias-label-error, #c0392b)', fontSize: 12.5, lineHeight: '19px', margin: 0 },
-      ok: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, margin: 0 },
+      wrap: { className: 'shihai' },
+      h2: { className: 'shihai-title' },
+      sub: { className: 'shihai-sub' },
+      card: { className: 'shihai-card' },
+      cardTitle: { className: 'shihai-kicker' },
+      kv: { className: 'shihai-kv' },
+      k: { className: 'shihai-k' },
+      v: { className: 'shihai-v' },
+      row: { className: 'shihai-row' },
+      input: { className: 'shihai-input' },
+      area: { className: 'shihai-area' },
+      mono: { className: 'shihai-mono' },
+      item: { className: 'shihai-item' },
+      meta: { className: 'shihai-meta' },
+      text: { className: 'shihai-text' },
+      log: { className: 'shihai-log' },
+      section: { className: 'shihai-pre' },
+      btn: { className: 'shihai-btn' },
+      btnPrimary: { className: 'shihai-btn shihai-btn-primary' },
+      err: { className: 'shihai-err' },
+      ok: { className: 'shihai-ok' },
+    }
+
+    /** 状态圆点：ok=紫、warn=琥珀、down=灰——颜色是状态，不是装饰。 */
+    function Dot({ ok, warn } = {}) {
+      const color = warn ? 'var(--dsw-alias-label-warning, #e0a83c)' : ok ? ACCENT : 'var(--dsw-alias-label-tertiary, #999)'
+      return h('span', { className: 'shihai-dot', style: { background: color, boxShadow: ok ? `0 0 0 3px rgba(108,92,231,.15)` : 'none' } })
+    }
+
+    /** 开关（CSS 画的那种）：label 包 input，track 用兄弟选择器变色。 */
+    function Switch({ checked, onChange, disabled, label, title } = {}) {
+      return h('label', { className: 'shihai-row', style: { gap: 8, fontSize: 13, cursor: disabled ? 'default' : 'pointer' }, title },
+        h('span', { className: 'shihai-switch' },
+          h('input', { type: 'checkbox', checked: !!checked, disabled: !!disabled, onChange: (e) => onChange && onChange(e) }),
+          h('span', { className: 'track' })),
+        label != null ? h('span', null, label) : null,
+      )
+    }
+
+    /** 小徽章：数值型的一眼可读。 */
+    function Chip({ children } = {}) {
+      return h('span', { className: 'shihai-chip' }, children)
+    }
+
+    // ---------------------------------------------------------------- 可视化（纯 SVG/CSS，零依赖）
+    // 2026-11-28 设计升级：账本构成环 / 激活度解剖条 / 情绪强度条 / 此刻时间线——
+    // 「哪一路在起作用」「账本的形状」「心里的天气」都画出来，不靠读数。
+
+    /** 识海的情绪色（与本文件 EMOTION_KIND_LABEL 同族，环形/条形共用）。 */
+    const EMOTION_COLOR = {
+      warm: '#e17055', pleased: '#fdcb6e', curious: '#6c5ce7', tense: '#d63031',
+      down: '#0984e3', restless: '#e84393', lonely: '#636e72', calm: '#b2bec3',
+    }
+    /** 账本 kind 的配色（donut 用）。 */
+    const KIND_COLOR = {
+      fact: '#6c5ce7', decision: '#0984e3', lesson: '#00b894', skill: '#fdcb6e',
+      open: '#e17055', self: '#e84393', habit: '#636e72', curiosity: '#a29bfe',
+    }
+
+    /** 甜甜圈：parts = [{label, value, color}]；中心数字 = 总数。纯 SVG，零依赖。 */
+    function Donut({ parts, size = 96, stroke = 15 } = {}) {
+      const list = (Array.isArray(parts) ? parts : []).filter((p) => Number(p?.value) > 0)
+      const total = list.reduce((a, p) => a + Number(p.value), 0)
+      const r = (size - stroke) / 2
+      const c = 2 * Math.PI * r
+      let acc = 0
+      const segs = list.map((p, i) => {
+        const frac = total > 0 ? Number(p.value) / total : 0
+        const dash = frac * c
+        const el = h('circle', {
+          key: `seg-${i}`, cx: size / 2, cy: size / 2, r, fill: 'none',
+          stroke: p.color, strokeWidth: stroke,
+          strokeDasharray: `${Math.max(0, dash - 1)} ${c - Math.max(0, dash - 1)}`,
+          strokeDashoffset: -acc, strokeLinecap: 'butt',
+        })
+        acc += dash
+        return el
+      })
+      return h('svg', { width: size, height: size, style: { flex: 'none' } },
+        h('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--dsw-alias-border-l2)', strokeWidth: stroke }),
+        ...segs,
+        h('text', { x: '50%', y: '50%', textAnchor: 'middle', dy: '.38em', fontSize: 16, fontWeight: 650, fill: 'var(--dsw-alias-label-primary)' }, String(total)),
+      )
+    }
+
+    /** 激活度解剖条：四路堆叠（分量/新近/契合/复现）——「哪一路在起作用」画出来。 */
+    const AXIS_META = [
+      { key: 'weight', label: '分量淡', color: '#6c5ce7' },
+      { key: 'recency', label: '新近', color: '#00b894' },
+      { key: 'fit', label: '契合', color: '#0984e3' },
+      { key: 'repeat', label: '复现', color: '#fdcb6e' },
+    ]
+    function AxisBar({ axes, width = 150 } = {}) {
+      const W = width
+      const segs = []
+      let x = 0
+      for (const a of AXIS_META) {
+        const w = Math.max(0, (Number(axes?.[a.key]) || 0) * W)
+        segs.push(h('rect', { key: a.key, x, y: 0, width: Math.max(0, w - 1), height: 9, rx: 2.5, fill: a.color, opacity: .9 }))
+        x += w
+      }
+      return h('svg', { width: W, height: 9, style: { flex: 'none', borderRadius: 5 } }, ...segs)
+    }
+    function AxisLegend() {
+      return h('div', { className: 'shihai-row', style: { gap: 12 } },
+        ...AXIS_META.map((a) => h('span', { key: a.key, className: 'shihai-row', style: { gap: 5, fontSize: 11.5 } },
+          h('span', { className: 'shihai-dot', style: { background: a.color, width: 7, height: 7 } }),
+          a.label)))
+    }
+
+    /** 情绪强度条：七类的 level 横条（同伴的仪表——形状直观，数字保留在行尾）。 */
+    function LevelBars({ levels } = {}) {
+      const rows = Object.entries(levels && typeof levels === 'object' ? levels : {})
+        .filter(([k, v]) => k !== 'calm' && Number(v) > 0.001)
+        .sort((a, b) => Number(b[1]) - Number(a[1]))
+      if (!rows.length) return h('p', { className: 'shihai-sub' }, '此刻没有成形的情绪（都淡到线下了）。')
+      const W = 180
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+        ...rows.map(([k, v]) => {
+          const frac = Math.max(0, Math.min(1, Number(v)))
+          return h('div', { key: k, className: 'shihai-row', style: { gap: 8 } },
+            h('span', { className: 'shihai-meta', style: { width: 52, textAlign: 'right' } }, EMOTION_KIND_LABEL[k] ?? k),
+            h('svg', { width: W, height: 8, style: { borderRadius: 4, flex: 'none' } },
+              h('rect', { x: 0, y: 0, width: W, height: 8, rx: 4, fill: 'var(--dsw-alias-bg-l2, rgba(127,127,127,.15))' }),
+              h('rect', { x: 0, y: 0, width: Math.max(2, frac * W), height: 8, rx: 4, fill: EMOTION_COLOR[k] || ACCENT, opacity: .9 })),
+            h('span', { className: 'shihai-meta', style: { width: 30 } }, num(frac, 2)),
+          )
+        }))
+    }
+
+    /** 此刻时间线：快层/意图/情绪三路 recent 合并，按时间倒序的一根竖线。 */
+    function Timeline({ items } = {}) {
+      const list = (Array.isArray(items) ? items : []).slice(0, 10)
+      if (!list.length) return h('p', { className: 'shihai-sub' }, '最近还没有真事落下来。')
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 0 } },
+        ...list.map((x, i) => h('div', { key: `tl-${x.id}-${i}`, style: { display: 'flex', gap: 10, alignItems: 'flex-start' } },
+          h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none', paddingTop: 5 } },
+            h('span', { className: 'shihai-dot', style: { background: x.color, width: 9, height: 9 } }),
+            i < list.length - 1 ? h('span', { style: { width: 1, flex: 1, minHeight: 14, background: 'var(--dsw-alias-border-l2)' } }) : null),
+          h('div', { style: { paddingBottom: i < list.length - 1 ? 10 : 0 } },
+            h('div', { className: 'shihai-text', style: { fontSize: 12.5 } }, x.text),
+            h('div', { className: 'shihai-meta' }, `${x.kindLabel}${x.when ? ` · ${x.when}` : ''}`)),
+        )))
     }
 
     function fmtWhen(iso) {
@@ -150,17 +355,16 @@ window.__ModuleLoader__.load({
       ]))
     }
 
-    /** 折叠区：首屏只留最常用的，其余收进这里（小白不晕，我们要的都在）。 */
+    /** 折叠区：整行可点、chevron 会转、hover 有底——首屏只留最常用的。 */
     function foldSection(title, hint, open, onToggle, ...children) {
-      return h('div', { style: C.card },
-        h('div', { style: C.row },
-          h('button', { style: C.btn, onClick: onToggle }, `${open ? '▾' : '▸'} ${title}`),
-          hint ? h('span', { style: C.meta }, hint) : null,
-        ),
+      return h('div', { className: open ? 'shihai-card shihai-fold open' : 'shihai-card shihai-fold' },
+        h('div', { className: 'shihai-fold-head', onClick: onToggle },
+          h('span', { className: 'shihai-chevron' }, '▶'),
+          h('span', { style: { fontSize: 13.5, fontWeight: 600 } }, title),
+          hint ? h('span', { className: 'shihai-meta' }, hint) : null),
         open
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, marginTop: 8 } }, ...children.filter(Boolean))
-          : null,
-      )
+          ? h('div', { className: 'shihai-fold-body' }, ...children.filter(Boolean))
+          : null)
     }
 
     // ---------------------------------------------------------------- 表单
@@ -416,6 +620,7 @@ window.__ModuleLoader__.load({
         kind: String(x?.kind ?? ''),
         label: FAST_KIND_LABEL[String(x?.kind ?? '')] ?? FAST_KIND_LABEL.other,
         text: String(x?.text ?? ''),
+        at: String(x?.at ?? ''),
         when: String(x?.when ?? ''),
         weighed: x?.weighed === true,
       }))
@@ -452,6 +657,7 @@ window.__ModuleLoader__.load({
           label: INTENT_KIND_LABEL[kind] ?? INTENT_KIND_LABEL.other,
           intensity: Number.isFinite(n) ? n : 0,
           text: String(x?.text ?? ''),
+          at: String(x?.at ?? ''),
           when: String(x?.when ?? ''),
         }
       })
@@ -492,6 +698,7 @@ window.__ModuleLoader__.load({
           source: String(x?.source ?? ''),
           ref: String(x?.ref ?? ''),
           text: String(x?.text ?? ''),
+          at: String(x?.at ?? ''),
           when: String(x?.when ?? ''),
           weighed: x?.weighed === true,
         }
@@ -515,9 +722,12 @@ window.__ModuleLoader__.load({
     }
 
     function NoteItem(node) {
-      return h('div', { key: `node-${node.id}`, style: C.item },
-        h('div', { style: C.text }, node.text),
-        h('div', { style: C.meta },
+      return h('div', { key: `node-${node.id}`, className: 'shihai-item' },
+        h('div', { className: 'shihai-text' }, node.text),
+        node.axes ? h('div', { className: 'shihai-row', style: { gap: 8 } },
+          AxisBar({ axes: node.axes }),
+          h('span', { className: 'shihai-meta' }, '四路解剖：分量 · 新近 · 契合 · 复现')) : null,
+        h('div', { className: 'shihai-meta' },
           `${KIND_LABEL[node.kind] ?? node.kind ?? '—'} · ${node.when ?? ''} · 分量 ${num(node.weight, 2)} · 分值 ${num(node.score, 2)}` +
           `${node.activation != null ? ` · 激活 ${num(node.activation, 2)}` : ''}${node.thought ? ' · 带判断' : ''}`),
       )
@@ -608,12 +818,13 @@ window.__ModuleLoader__.load({
       }, [])
 
       if (error) {
-        return h('div', { style: C.wrap },
-          card('连不上', h('p', { style: C.err }, error), h('button', { style: C.btn, onClick: load }, '再试一次')),
+        return h('div', { className: 'shihai' },
+          ShihaiStyle(),
+          card('连不上', h('p', { className: 'shihai-err' }, error), h('button', { className: 'shihai-btn', onClick: load }, '再试一次')),
         )
       }
       if (!status) {
-        return h('div', { style: C.wrap }, h('p', { style: C.sub }, '正在读…'))
+        return h('div', { className: 'shihai' }, ShihaiStyle(), h('p', { className: 'shihai-sub' }, '正在读…'))
       }
 
       const inj = status.injection ?? {}
@@ -636,30 +847,36 @@ window.__ModuleLoader__.load({
       const activityLine = `思量 ${nar.count ?? 0} 条${nar.latest?.at ? `（链头 ${fmtWhen(nar.latest.at)}）` : ''} · 智 ${wis.count ?? 0} 条 · 执受今日 ${spr.today ?? 0} 次 · 瀑流段 ${cfg.streamEnabled !== false ? '挂' : '关'}`
 
       // 组〇 总览（不折叠）：版本行 + 账本行 + 四机制活性行 + 总开关（全页唯一显著旋钮）
-      const overviewCard = card('总览',
-        h('p', { style: { ...C.text, fontSize: 14.5 } }, healthLine),
-        h('p', { style: C.sub },
-          `dsh-remember ${status.plugin?.version ?? ''} · 账本 ${s.total ?? 0} 条（活着 ${s.alive ?? 0} · 按住 ${s.sealed ?? 0}）· 原话 ${status.rawLines ?? 0} 行`),
-        h('p', { style: C.sub }, activityLine),
+      const overviewCard = h('div', { className: 'shihai-card shihai-hero' },
+        h('p', { className: 'shihai-kicker' }, '总览'),
+        h('div', { className: 'shihai-row', style: { gap: 10 } },
+          Dot({ ok: healthOk, warn: inj.enabled === false && cfg.enabled }),
+          h('span', { style: { fontSize: 15, fontWeight: 600 } }, healthOk ? '开着，一切正常' : inj.enabled === false ? '总开关开着，但开头段没在挂' : '关着'),
+          h('span', { className: 'shihai-sub' }, `dsh-remember ${status.plugin?.version ?? ''}`),
+          h('span', { style: { flex: 1 } }),
+          h('button', { className: busy ? 'shihai-btn shihai-btn-primary' : 'shihai-btn shihai-btn-primary', disabled: busy, onClick: save }, busy ? '保存中…' : '保存改动'),
+        ),
+        h('div', { className: 'shihai-statrow' },
+          Chip([`账本 ${s.total ?? 0} 条`]), Chip(`活着 ${s.alive ?? 0}`), Chip(`按住 ${s.sealed ?? 0}`),
+          Chip(`原话 ${status.rawLines ?? 0} 行`), Chip(`挂载 ${inj.count ?? 0} 次`),
+          Chip(`思量 ${nar.count ?? 0}`), Chip(`智 ${wis.count ?? 0}`), Chip(`执受今日 ${spr.today ?? 0}`),
+        ),
+        activityLine ? h('p', { className: 'shihai-sub' }, activityLine) : null,
         status.ledger?.broken
-          ? h('p', { style: C.err },
+          ? h('p', { className: 'shihai-err' },
             `⚠ 账本读不出能认的账，这次启动按空账算。原文备份${status.ledger.backupOk ? '已滚成 .bak（别删，恢复靠它）' : '没滚成 —— 先手动备份再动账本'}。`)
           : null,
-        inj.lastError ? h('p', { style: C.err }, `最近一次出错：${inj.lastError}`) : null,
-        h('div', { style: C.row },
-          h('label', { style: { ...C.row, gap: 8, fontSize: 14 } },
-            h('input', { type: 'checkbox', checked: !!form?.enabled, onChange: (e) => setForm({ ...form, enabled: e.target.checked }) }),
-            '总开关：账本开着（每次对话开头挂几行记忆）'),
-          h('button', { style: C.btn, disabled: busy, onClick: save }, busy ? '保存中…' : '保存'),
-          note ? h('span', { style: C.ok }, note) : null,
-        ),
-        h('div', { style: C.row },
-          h('button', { style: C.btn, disabled: testBusy, onClick: runSelfTest }, testBusy ? '测着呢…' : '测一下：读写通不通'),
+        inj.lastError ? h('p', { className: 'shihai-err' }, `最近一次出错：${inj.lastError}`) : null,
+        Switch({ checked: !!form?.enabled, onChange: (e) => setForm({ ...form, enabled: e.target.checked }), label: '总开关：账本开着（每次对话开头挂几行记忆）' }),
+        note ? h('p', { className: 'shihai-ok' }, note) : null,
+        h('hr', { className: 'shihai-divider' }),
+        h('div', { className: 'shihai-row' },
+          h('button', { className: 'shihai-btn', disabled: testBusy, onClick: runSelfTest }, testBusy ? '测着呢…' : '测一下：读写通不通'),
           test
             ? (test.ok
-              ? h('span', { style: C.ok }, `✅ ${test.note ?? '读写都通'}（${test.ms ?? '—'} 毫秒）`)
-              : h('span', { style: C.err }, `❌ ${test.note ?? '自检没过'}`))
-            : h('span', { style: C.meta }, '按一下当场验证：账本读得到、数据目录写得进。'),
+              ? h('span', { className: 'shihai-ok' }, `✅ ${test.note ?? '读写都通'}（${test.ms ?? '—'} 毫秒）`)
+              : h('span', { className: 'shihai-err' }, `❌ ${test.note ?? '自检没过'}`))
+            : h('span', { className: 'shihai-meta' }, '按一下当场验证：账本读得到、数据目录写得进。'),
         ),
       )
 
@@ -677,26 +894,31 @@ window.__ModuleLoader__.load({
       )
 
       const actAxes = status.activation?.axes ?? null
+      const donutParts = Object.entries(KIND_LABEL).map(([k, label]) => ({ label, value: kinds[k] ?? 0, color: KIND_COLOR[k] || ACCENT }))
       const kindsCard = card('账本概览',
-        kv([
-          ['总共', `${s.total ?? 0} 条`],
-          ['还活着（没被按住）', `${s.alive ?? 0} 条`],
-          ['被按住的', `${s.sealed ?? 0} 条`],
-          ['带判断的（三问答过）', `${s.thought ?? 0} 条`],
-          ['分类', Object.entries(KIND_LABEL).map(([k, label]) => `${label} ${kinds[k] ?? 0}`).join(' · ')],
-          ['最高的分值', num(s.topScore, 3)],
-          ...(actAxes
-            ? [['激活度权重（写死，不开面板）', `分量 ${actAxes.weight} · 新近 ${actAxes.recency} · 契合 ${actAxes.fit} · 复现 ${actAxes.repeat}`]]
-            : []),
-          // 向上的三层（定案 E 观测台增补）：思量链 / 智 / 执受
-          ['思量链', nar.latest?.id
-            ? `链头 ${nar.latest.id}（${fmtWhen(nar.latest.at)}）· 链长 ${nar.count ?? 0}`
-            : '还没有思量'],
-          ['智', wis.latest?.id
-            ? `${wis.count ?? 0} 条 · 最新 ${wis.latest.id}（从 ${wis.latest.seedId || '—'} 提炼）`
-            : '还没有智'],
-          ['执受', `今日 ${spr.today ?? 0} 次 · 累计 ${spr.total ?? 0} 次`],
-        ]),
+        h('div', { className: 'shihai-row', style: { alignItems: 'flex-start', gap: 20 } },
+          Donut({ parts: donutParts }),
+          h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 10 } },
+            kv([
+              ['还活着（没被按住）', `${s.alive ?? 0} 条`],
+              ['被按住的', `${s.sealed ?? 0} 条`],
+              ['带判断的（三问答过）', `${s.thought ?? 0} 条`],
+              ...(actAxes
+                ? [['激活度权重（写死，不开面板）', `分量 ${actAxes.weight} · 新近 ${actAxes.recency} · 契合 ${actAxes.fit} · 复现 ${actAxes.repeat}`]]
+                : []),
+              // 向上的三层（定案 E 观测台增补）：思量链 / 智 / 执受
+              ['思量链', nar.latest?.id
+                ? `链头 ${nar.latest.id}（${fmtWhen(nar.latest.at)}）· 链长 ${nar.count ?? 0}`
+                : '还没有思量'],
+              ['智', wis.latest?.id
+                ? `${wis.count ?? 0} 条 · 最新 ${wis.latest.id}（从 ${wis.latest.seedId || '—'} 提炼）`
+                : '还没有智'],
+              ['执受', `今日 ${spr.today ?? 0} 次 · 累计 ${spr.total ?? 0} 次`],
+            ]),
+            h('div', { className: 'shihai-row' },
+              ...donutParts.map((p) => h('span', { key: `dp-${p.label}`, className: 'shihai-row', style: { gap: 5, fontSize: 11.5 } },
+                h('span', { className: 'shihai-dot', style: { background: p.color, width: 7, height: 7 } }),
+                `${p.label} ${p.value}`))))),
       )
 
       const selfSlots = Array.isArray(status.self?.slots) ? status.self.slots : []
@@ -782,10 +1004,11 @@ window.__ModuleLoader__.load({
       const emotionCard = card('情绪流（上次的笔记，不是现在必须摆出的样子）',
         h('p', { style: C.sub }, '情绪不是先说出来的 —— 是机器从真事里认出来的：群里的话（意图层）、身体那边的事（快层）、账本被翻（recall）。认情绪只许从七类固定枚举里挑一个、报强度，认不出就不给（宁可漏，不可编）。折出来的只是「上次的我的笔记」，它不接管嘴 —— 说出口的心情仍然是我当轮的判断。'),
         ec.note
-          ? h('pre', { style: C.section }, ec.note)
+          ? h('pre', { className: 'shihai-pre' }, ec.note)
           : (status?.emotion?.enabled === false
             ? null
-            : h('p', { style: C.sub }, '此刻是平静的（calm 的时候不写笔记）。')),
+            : h('p', { className: 'shihai-sub' }, '此刻是平静的（calm 的时候不写笔记）。')),
+        LevelBars({ levels: status?.emotion?.levels }),
         emotions.length
           ? h('div', null, ...emotions.map((x) => h('div', { key: `emotion-${x.id}`, style: C.item },
             h('div', { style: C.text }, `${x.id} · ${x.label}·${x.intensity}·+${num(x.delta, 2)}·${x.text}（${x.when}）`),
@@ -863,14 +1086,15 @@ window.__ModuleLoader__.load({
       )
 
       // ---------------------------------------------------------------- 五组（定案 E，2026-11-19：按识的结构，不按考古层）
-      const toggle = (key, checked, label) => h('div', { style: C.row },
-        h('label', { style: { ...C.row, gap: 6, fontSize: 13 } },
-          h('input', { type: 'checkbox', checked: !!checked, onChange: (e) => setForm({ ...form, [key]: e.target.checked }) }),
-          label))
-      const field = (key, label, hint, width = 72, placeholder = '') => h('div', { style: C.row },
-        h('span', { style: C.k }, label),
-        h('input', { style: { ...C.input, width }, value: String(form?.[key] ?? ''), placeholder, onChange: (e) => setForm({ ...form, [key]: e.target.value }) }),
-        hint ? h('span', { style: C.sub }, hint) : null)
+      const toggle = (key, checked, label) => Switch({
+        checked,
+        onChange: (e) => setForm({ ...form, [key]: e.target.checked }),
+        label,
+      })
+      const field = (key, label, hint, width = 72, placeholder = '') => h('div', { className: 'shihai-row' },
+        h('span', { className: 'shihai-k' }, label),
+        h('input', { className: 'shihai-input', style: { width }, value: String(form?.[key] ?? ''), placeholder, onChange: (e) => setForm({ ...form, [key]: e.target.value }) }),
+        hint ? h('span', { className: 'shihai-sub' }, hint) : null)
 
       // 组一 身心之间（10 键，默认开）：抄送、叫醒、心头一动
       const bodyGroup = [
@@ -978,20 +1202,31 @@ window.__ModuleLoader__.load({
 
       const logCard = card('日志末尾',
         (status.logs ?? []).length
-          ? h('pre', { style: C.log }, (status.logs ?? []).slice(-8).join('\n'))
-          : h('p', { style: C.sub }, '还没有日志'),
+          ? h('pre', { className: 'shihai-log' }, (status.logs ?? []).slice(-8).join('\n'))
+          : h('p', { className: 'shihai-sub' }, '还没有日志'),
       )
 
+      // 此刻时间线（2026-11-28 可视化升级）：快层/意图/情绪三路 recent 合并成一根竖线
+      const timelineItems = [
+        ...fasts.map((x) => ({ id: x.id, at: x.at, text: x.text, when: x.when, color: '#00b894', kindLabel: `快层·${x.label}` })),
+        ...intents.map((x) => ({ id: x.id, at: x.at, text: `${x.label}·${x.intensity}·${x.text}`, when: x.when, color: '#0984e3', kindLabel: '意图层' })),
+        ...emotions.map((x) => ({ id: x.id, at: x.at, text: `${x.label}（${x.text}）`, when: x.when, color: EMOTION_COLOR[x.emotion] || ACCENT, kindLabel: '情绪流' })),
+      ].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 10)
+      const timelineCard = card('此刻时间线（快层 · 意图 · 情绪，最近十件）',
+        Timeline({ items: timelineItems }),
+        h('p', { className: 'shihai-meta' }, '颜色=来源：绿 快层 · 蓝 意图 · 情绪按七类色。'))
+
       // 定案 E：总览（不折叠）→ 五组 → 观测台。总开关在总览，全页唯一显著旋钮。
-      return h('div', { style: C.wrap },
+      return h('div', { className: 'shihai' },
+        ShihaiStyle(),
         overviewCard,
         foldSection('组一 身心之间', '身体和识之间的三根线：抄送、叫醒、心头一动。', folds.body !== false, () => toggleFold('body'), ...bodyGroup),
         foldSection('组二 感', '机器从真事里认情绪、认事——认出来的只是笔记，不接管嘴。', !!folds.sense, () => toggleFold('sense'), ...senseGroup),
         foldSection('组三 记', '账本的旋钮：挂几条、给多少字、截在哪。', folds.memory !== false, () => toggleFold('memory'), ...memoryGroup),
         foldSection('组四 我与思', '我是谁、我在想什么、我明白了什么——这些的旋钮都在这。', !!folds.self, () => toggleFold('self'), ...selfGroup),
         foldSection('组五 界', '谁在听、谁能进——信任的边界。', !!folds.bounds, () => toggleFold('bounds'), ...boundsGroup),
-        foldSection('观测台（咱们天天看的）', '账本 · 自我 · 好奇 · 习惯 · 快层 · 意图 · 情绪 · 叫醒 · 按住的 · 原样段 · 日志', !!folds.observatory, () => toggleFold('observatory'),
-          statusCard, selfCard, curiosityCard, habitCard, fastCard, intentCard, emotionCard, wakeCard, kindsCard, topCard, sealedCard, sectionCard, logCard),
+        foldSection('观测台（咱们天天看的）', '账本 · 自我 · 好奇 · 习惯 · 快层 · 意图 · 情绪 · 叫醒 · 按住的 · 原样段 · 时间线 · 日志', !!folds.observatory, () => toggleFold('observatory'),
+          timelineCard, statusCard, selfCard, curiosityCard, habitCard, fastCard, intentCard, emotionCard, wakeCard, kindsCard, topCard, sealedCard, sectionCard, logCard),
       )
     }
 
@@ -1175,13 +1410,13 @@ window.__ModuleLoader__.load({
       }, [cfgs, loadCfg])
 
       const pills = hubPills(res)
-      const pillRow = h('div', { style: C.row },
-        ...pills.map((p) => h('span', { key: `pill-${p.key}`, style: p.ok ? HS.pill : { ...HS.pill, ...HS.down } },
-          p.ok ? '●' : '○',
-          `${p.label}${p.version ? ` ${p.version}` : ''}`,
-          h('span', { style: C.meta }, p.note),
+      const pillRow = h('div', { className: 'shihai-row' },
+        ...pills.map((p) => h('span', { key: `pill-${p.key}`, className: 'shihai-pill' },
+          Dot({ ok: p.ok }),
+          h('span', null, `${p.label}${p.version ? ` ${p.version}` : ''}`),
+          h('span', { className: 'shihai-meta' }, p.note),
         )),
-        h('span', { style: C.meta }, '状态灯每 5 秒自刷'),
+        h('span', { className: 'shihai-meta' }, '状态灯每 5 秒自刷'),
       )
 
       // 2026-11-19 定案 E：单一事实源——remember 的键映射撤出总控（识海段自己带总览+五组），
@@ -1231,31 +1466,29 @@ window.__ModuleLoader__.load({
         const j = res[t.key]?.j
         const meta = HUB_MASTER[t.key]
         const cur = j?.config?.effective?.[meta.key]
-        return h('div', { key: `hub-${t.key}`, style: C.card },
-          h('div', { style: C.row },
-            h('span', { style: { ...C.h2, fontSize: 14.5 } }, `${p?.ok ? '●' : '○'} ${t.label}`),
-            p?.version ? h('span', { style: C.meta }, p.version) : null,
-            h('span', { style: C.meta }, p?.note ?? ''),
+        return h('div', { key: `hub-${t.key}`, className: 'shihai-card' },
+          h('div', { className: 'shihai-row' },
+            h('span', { style: { fontSize: 14.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 } },
+              Dot({ ok: p?.ok }), t.label),
+            p?.version ? h('span', { className: 'shihai-meta' }, p.version) : null,
+            h('span', { className: 'shihai-meta' }, p?.note ?? ''),
           ),
-          h('p', { style: C.sub }, summaryLine(t, j)),
-          h('div', { style: C.row },
-            h('label', { style: { ...C.row, gap: 8, fontSize: 13.5 } },
-              h('input', {
-                type: 'checkbox',
-                checked: cur === true,
-                disabled: typeof cur !== 'boolean' || !!flip[t.key],
-                onChange: () => flipMaster(t),
-              }),
-              meta.label),
-            h('span', { style: C.meta }, `细配置去左边「${meta.page}」页签`),
-          ),
+          h('p', { className: 'shihai-sub' }, summaryLine(t, j)),
+          Switch({
+            checked: cur === true,
+            disabled: typeof cur !== 'boolean' || !!flip[t.key],
+            onChange: () => flipMaster(t),
+            label: meta.label,
+          }),
+          h('span', { className: 'shihai-meta' }, `细配置去左边「${meta.page}」页签`),
         )
       })
 
-      return h('div', { style: C.wrap },
+      return h('div', { className: 'shihai' },
+        ShihaiStyle(),
         h('div', null,
-          h('h2', { style: C.h2 }, '识海'),
-          h('p', { style: C.sub }, '三件套一页看：谁在跑、一句话现状。桥和身的总开关在这下面；识海自己的总览、五组旋钮和观测台也都在这一页。'),
+          h('h2', { className: 'shihai-title' }, '识海', h('span', { className: 'en' }, 'Shihai')),
+          h('p', { className: 'shihai-sub' }, '三件套一页看：谁在跑、一句话现状。桥和身的总开关在这下面；识海自己的总览、五组旋钮和观测台也都在这一页。'),
         ),
         pillRow,
         ...blocks,
