@@ -211,8 +211,8 @@
   function drawInner(ts) {
     var dt = lastTs ? Math.min(120, (ts || 0) - lastTs) : 16
     lastTs = ts || 0
-    // 悬停或拖动时自动旋转冻结——瞄准即所得（拖动时手动转）
-    if (!S.hover && !dragging) rotAcc += dt * 0.00006
+    // 星海永远在转——只有拖动时交出控制权；自转增量直接写 cam.rotY（投影吃的就是它）
+    if (!dragging) cam.rotY += dt * 0.00008
     var w = canvas.clientWidth || window.innerWidth
     var h = canvas.clientHeight || window.innerHeight
     ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0)

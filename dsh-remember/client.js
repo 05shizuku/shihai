@@ -363,6 +363,7 @@ window.__ModuleLoader__.load({
       const hoverRef = useRef(null)
       const rotRef = useRef(0)
       const lastTsRef = useRef(0)
+      const draggingRef = useRef(false)
 
       useEffect(() => {
         const canvas = canvasRef.current
@@ -394,8 +395,8 @@ window.__ModuleLoader__.load({
           const R = Math.min(w, height) * 0.47
           const dt = lastTsRef.current ? Math.min(120, (ts || 0) - lastTsRef.current) : 16
       lastTsRef.current = ts || 0
-      // 悬停即冻结：瞄准中的星海停下——移动靶变定点靶（与 ui.html 同款）
-      if (!hoverRef.current) rotRef.current += dt * 0.00002
+      // 自转增量直接写 cam.rotY——投影吃的就是它（rotRef 是 2D 遗留，不再中转）
+      if (!draggingRef.current) rotRef.current += dt * 0.00008
       const rot = rotRef.current
           // 远景尘星（种子固定——不随数据变，只随旋涡慢转）
           for (let i = 0; i < 90; i++) {
