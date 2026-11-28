@@ -502,6 +502,22 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       })(),
       summary: s,
       nodes: top,
+      // 星图（2026-11-29 可视化升级）：全部节点的最小集——设置页识海星图 canvas 的数据源。
+      // activation 与 top 榜同一条 scoreOf（含待众缘跃升），面板与星图语义一致。
+      // 最小字段集：id/kind/weight/score/activation/at/状态旗——不帯正文（正文走别的时间线面）。
+      stars: book.nodes.map((n) => ({
+        id: n.id,
+        kind: normKind(n.kind),
+        weight: Number(n.weight.toFixed(2)),
+        score: Number(score(n, t).toFixed(3)),
+        activation: Number(scoreOf(n, t).toFixed(3)),
+        at: new Date(n.at).toISOString(),
+        sealed: Boolean(n.sealed) || isSealed(n, t, dirNow),
+        faded: Boolean(n.faded),
+        superseded: Boolean(n.superseded),
+        private: Boolean(n.private),
+        thought: hasThought(n),
+      })),
       activation: {
         /** 四路的权重，和为 1。写死在代码里，不开面板口子。 */
         axes: { ...ACTIVATION_AXES },

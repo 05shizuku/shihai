@@ -12,6 +12,9 @@
  * 2026-11-28 视觉重设计：scoped CSS 注入（hover/focus/过渡/开关，内联样式做不到的）
  *   + 纯 SVG 可视化（账本构成环 / 激活度四路解剖条 / 情绪强度条 / 此刻时间线）——
  *   色彩全部走 dsw-alias 主题变量，深浅主题随宿主；逻辑层（表单/映射/路由）一字未动。
+ * 2026-11-29 第二幕「识海星图」：总览升维成 Canvas 星海——每条记忆一颗星
+ *   （亮度=激活、颜色=种类、大小=分量），四周 HUD（身体条/账本/星档案/时间线），
+ *   深观层默认隐入背景。星图数据走 status.stars（服务端新增的最小字段集）。
  *
  * 刻意**不**提供「改某一条的分量」的入口：分量是我自己写下来的判断，
  * 要动就用 forget(mode)，那是账本的规矩，会留下痕迹。
@@ -24,7 +27,7 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
 
     const React = require('react')
-    const { createElement: h, useCallback, useEffect, useState } = React
+    const { createElement: h, useCallback, useEffect, useRef, useState } = React
 
     const API = '/dsh-remember'
     const KIND_LABEL = {
@@ -318,6 +321,167 @@ window.__ModuleLoader__.load({
             h('div', { className: 'shihai-text', style: { fontSize: 12.5 } }, x.text),
             h('div', { className: 'shihai-meta' }, `${x.kindLabel}${x.when ? ` · ${x.when}` : ''}`)),
         )))
+    }
+
+    // ---------------------------------------------------------------- 识海星图（Canvas 2D，零依赖）
+    // 2026-11-29 视觉重设计第二幕：每条记忆 = 一颗星——亮度=激活度、颜色=种类、大小=分量；
+    // 被按住的暗淡；深观层默认隐入背景（不透明性：连星图也藏）。位置由 id 哈希确定性导出
+    // （按 kind 分臂成旋涡）——5 秒轮询重渲染，星星不跳。悬停看是谁，点击看档案。
+    function starSeed(id) {
+      let hh = 2166136261
+      for (const ch of String(id ?? '')) { hh ^= ch.charCodeAt(0); hh = Math.imul(hh, 16777619) }
+      return hh >>> 0
+    }
+    function starPos(star, kindIndex, kindCount, R) {
+      const seed = starSeed(star.id)
+      const r01 = (seed % 10000) / 10000
+      const r02 = ((seed >>> 9) % 10000) / 10000
+      const arm = (kindIndex / Math.max(1, kindCount)) * Math.PI * 2
+      const angle = arm + (r01 - 0.5) * 2.4
+      const act = Math.max(0, Math.min(1, Number(star.activation) || 0))
+      const radius = R * (0.16 + (1 - act) * 0.78) * (0.8 + r02 * 0.4)
+      return { angle, radius, phase: r01 * Math.PI * 2 }
+    }
+
+    /** HUD 横条（星图面板里用——面板永远是深夜底色，字色固定不随主题）。 */
+    function HudBar({ label, frac, color, text } = {}) {
+      const f = Math.max(0, Math.min(1, Number(frac) || 0))
+      return h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 } },
+        h('span', { style: { width: 34, color: '#8fa0c9', fontSize: 11, flex: 'none' } }, label),
+        h('div', { style: { flex: 1, height: 6, borderRadius: 3, background: 'rgba(255,255,255,.09)', overflow: 'hidden' } },
+          h('div', { style: { width: `${f * 100}%`, height: '100%', borderRadius: 3, background: color } })),
+        h('span', { style: { width: 40, color: '#8fa0c9', fontSize: 10.5, textAlign: 'right', flex: 'none' } }, text))
+    }
+
+    function ShihaiSky({ stars, selectedId, onSelect, showPrivate, height = 520 } = {}) {
+      const wrapRef = useRef(null)
+      const canvasRef = useRef(null)
+      const [hover, setHover] = useState(null)
+      const dataRef = useRef({ stars: stars ?? [], selectedId, showPrivate })
+      dataRef.current = { stars: stars ?? [], selectedId, showPrivate }
+      const frameRef = useRef({ projected: [] })
+
+      useEffect(() => {
+        const canvas = canvasRef.current
+        const wrap = wrapRef.current
+        if (!canvas || !wrap) return
+        const ctx = canvas.getContext('2d')
+        let raf = 0
+        const draw = (ts) => {
+          const dpr = Math.min(2, window.devicePixelRatio || 1)
+          const w = Math.max(320, wrap.clientWidth)
+          if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(height * dpr)) {
+            canvas.width = Math.floor(w * dpr)
+            canvas.height = Math.floor(height * dpr)
+            canvas.style.width = `${w}px`
+            canvas.style.height = `${height}px`
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          const cx = w / 2
+          const cy = height / 2
+          const g = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, height) * 0.75)
+          g.addColorStop(0, '#131e3c')
+          g.addColorStop(0.55, '#0a1226')
+          g.addColorStop(1, '#070b18')
+          ctx.fillStyle = g
+          ctx.fillRect(0, 0, w, height)
+          const { stars: list, selectedId: selId, showPrivate: reveal } = dataRef.current
+          const kindsArr = Object.keys(KIND_LABEL)
+          const kindCount = kindsArr.length
+          const R = Math.min(w, height) * 0.47
+          const rot = (ts || 0) * 0.00004
+          // 远景尘星（种子固定——不随数据变，只随旋涡慢转）
+          for (let i = 0; i < 90; i++) {
+            const sd = starSeed(`dust-${i}`)
+            const rr = (sd % 1000) / 1000
+            const aa = (((sd >>> 5) % 1000) / 1000) * Math.PI * 2 + rot * 0.4
+            const dd = Math.min(w, height) * (0.06 + rr * 0.55)
+            ctx.globalAlpha = 0.10 + ((sd >>> 11) % 100) / 100 * 0.12
+            ctx.fillStyle = '#9fb3ff'
+            ctx.beginPath()
+            ctx.arc(cx + Math.cos(aa) * dd, cy + Math.sin(aa) * dd * 0.8, 0.8, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          ctx.globalAlpha = 1
+          const projected = []
+          for (const st of list) {
+            if (st.private && !reveal) continue
+            const kIdx = Math.max(0, kindsArr.indexOf(st.kind))
+            const pos = starPos(st, kIdx, kindCount, R)
+            const a = pos.angle + rot
+            const x = cx + Math.cos(a) * pos.radius
+            const y = cy + Math.sin(a) * pos.radius * 0.8
+            const dead = st.sealed || st.faded || st.superseded
+            const act = Math.max(0, Math.min(1, Number(st.activation) || 0))
+            const tw = 0.84 + 0.16 * Math.sin((ts || 0) * 0.0011 + pos.phase)
+            const size = dead ? 1.3 : 1.7 + Number(st.weight) * 3.1
+            const alpha = dead ? 0.22 : Math.min(1, (0.4 + act * 0.6) * tw)
+            const color = dead ? '#5b6478' : (KIND_COLOR[st.kind] || ACCENT)
+            ctx.globalAlpha = alpha
+            if (!dead) { ctx.shadowColor = color; ctx.shadowBlur = 5 + act * 11 }
+            ctx.fillStyle = color
+            ctx.beginPath()
+            ctx.arc(x, y, size, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.shadowBlur = 0
+            ctx.globalAlpha = 1
+            if (st.id === selId) {
+              ctx.strokeStyle = ACCENT
+              ctx.lineWidth = 1.5
+              ctx.beginPath()
+              ctx.arc(x, y, size + 6, 0, Math.PI * 2)
+              ctx.stroke()
+            }
+            projected.push({ star: st, x, y, r: Math.max(9, size + 7) })
+          }
+          frameRef.current.projected = projected
+          raf = requestAnimationFrame(draw)
+        }
+        raf = requestAnimationFrame(draw)
+        return () => cancelAnimationFrame(raf)
+      }, [height])
+
+      const pick = (e) => {
+        const canvas = canvasRef.current
+        if (!canvas) return null
+        const rect = canvas.getBoundingClientRect()
+        const mx = e.clientX - rect.left
+        const my = e.clientY - rect.top
+        let best = null
+        let bestD = 16
+        for (const p of frameRef.current.projected) {
+          const d = Math.hypot(p.x - mx, p.y - my)
+          if (d <= bestD) { bestD = d; best = p }
+        }
+        return best
+      }
+      return h('div', { ref: wrapRef, style: { position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(108,92,231,.35)' } },
+        h('canvas', {
+          ref: canvasRef,
+          style: { display: 'block', cursor: 'pointer' },
+          onMouseMove: (e) => {
+            const p = pick(e)
+            setHover(p ? { star: p.star, x: p.x, y: p.y } : null)
+          },
+          onMouseLeave: () => setHover(null),
+          onClick: (e) => {
+            const p = pick(e)
+            if (p && onSelect) onSelect(p.star)
+          },
+        }),
+        hover
+          ? h('div', {
+            style: {
+              position: 'absolute', left: Math.min(hover.x + 14, (wrapRef.current?.clientWidth ?? 400) - 190), top: Math.max(6, hover.y - 34),
+              background: 'rgba(7,11,24,.92)', border: '1px solid rgba(108,92,231,.5)', borderRadius: 8,
+              padding: '6px 10px', color: '#dfe6ff', fontSize: 11.5, pointerEvents: 'none', maxWidth: 180,
+            },
+          },
+            h('div', { className: 'shihai-mono', style: { color: '#9fb3ff' } }, hover.star.id),
+            h('div', null, `${KIND_LABEL[hover.star.kind] ?? hover.star.kind} · 分量 ${hover.star.weight} · 激活 ${hover.star.activation}`),
+            h('div', { style: { color: '#8fa0c9' } }, hover.star.sealed ? '被按住了' : hover.star.private ? '深观层' : hover.star.thought ? '带判断' : '原话一条'))
+          : null,
+      )
     }
 
     function fmtWhen(iso) {
@@ -733,7 +897,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RememberSection() {
+    function RememberSection({ bodyJ } = {}) {
       const [status, setStatus] = useState(null)
       const [error, setError] = useState('')
       const [form, setForm] = useState(null)
@@ -846,38 +1010,100 @@ window.__ModuleLoader__.load({
       const spr = status.sprout ?? {}
       const activityLine = `思量 ${nar.count ?? 0} 条${nar.latest?.at ? `（链头 ${fmtWhen(nar.latest.at)}）` : ''} · 智 ${wis.count ?? 0} 条 · 执受今日 ${spr.today ?? 0} 次 · 瀑流段 ${cfg.streamEnabled !== false ? '挂' : '关'}`
 
-      // 组〇 总览（不折叠）：版本行 + 账本行 + 四机制活性行 + 总开关（全页唯一显著旋钮）
-      const overviewCard = h('div', { className: 'shihai-card shihai-hero' },
-        h('p', { className: 'shihai-kicker' }, '总览'),
-        h('div', { className: 'shihai-row', style: { gap: 10 } },
-          Dot({ ok: healthOk, warn: inj.enabled === false && cfg.enabled }),
-          h('span', { style: { fontSize: 15, fontWeight: 600 } }, healthOk ? '开着，一切正常' : inj.enabled === false ? '总开关开着，但开头段没在挂' : '关着'),
-          h('span', { className: 'shihai-sub' }, `dsh-remember ${status.plugin?.version ?? ''}`),
-          h('span', { style: { flex: 1 } }),
-          h('button', { className: busy ? 'shihai-btn shihai-btn-primary' : 'shihai-btn shihai-btn-primary', disabled: busy, onClick: save }, busy ? '保存中…' : '保存改动'),
-        ),
-        h('div', { className: 'shihai-statrow' },
-          Chip([`账本 ${s.total ?? 0} 条`]), Chip(`活着 ${s.alive ?? 0}`), Chip(`按住 ${s.sealed ?? 0}`),
-          Chip(`原话 ${status.rawLines ?? 0} 行`), Chip(`挂载 ${inj.count ?? 0} 次`),
-          Chip(`思量 ${nar.count ?? 0}`), Chip(`智 ${wis.count ?? 0}`), Chip(`执受今日 ${spr.today ?? 0}`),
-        ),
-        activityLine ? h('p', { className: 'shihai-sub' }, activityLine) : null,
-        status.ledger?.broken
-          ? h('p', { className: 'shihai-err' },
-            `⚠ 账本读不出能认的账，这次启动按空账算。原文备份${status.ledger.backupOk ? '已滚成 .bak（别删，恢复靠它）' : '没滚成 —— 先手动备份再动账本'}。`)
+      // ---------------------------------------------------------------- 识海星图 HUD（2026-11-29：总览升维成星海）
+      // 每颗星是一条记忆（亮度=激活、颜色=种类、大小=分量）；四周 HUD：身体条/账本徽章/
+      // 选中星档案/时间线/深观显形。总开关、保存、自检都在顶栏——功能与旧总览一一对应。
+      const [selectedId, setSelectedId] = useState('')
+      const [showPrivate, setShowPrivate] = useState(false)
+      const SKY_H = 520
+      const skyStars = status.stars ?? []
+      const selected = selectedId ? skyStars.find((x) => x.id === selectedId) : null
+      const bodyRd = (bodyJ && typeof bodyJ === 'object') ? bodyJ.readings ?? null : null
+      const timelineItems = [
+        ...fasts.map((x) => ({ id: x.id, at: x.at, text: x.text, when: x.when, color: '#00b894', kindLabel: `快层·${x.label}` })),
+        ...intents.map((x) => ({ id: x.id, at: x.at, text: `${x.label}·${x.intensity}·${x.text}`, when: x.when, color: '#0984e3', kindLabel: '意图层' })),
+        ...emotions.map((x) => ({ id: x.id, at: x.at, text: `${x.label}（${x.text}）`, when: x.when, color: EMOTION_COLOR[x.emotion] || ACCENT, kindLabel: '情绪流' })),
+      ].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 10)
+      const hudPanel = (style, ...children) => h('div', {
+        style: {
+          position: 'absolute', background: 'rgba(7,11,24,.82)', border: '1px solid rgba(108,92,231,.35)',
+          borderRadius: 12, padding: '10px 12px', color: '#cdd3e8', fontSize: 12, backdropFilter: 'blur(6px)', ...style,
+        },
+      }, ...children.filter(Boolean))
+
+      const hudBlock = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+        (status.ledger?.broken || inj.lastError || note)
+          ? h('div', { className: 'shihai-card' },
+            status.ledger?.broken
+              ? h('p', { className: 'shihai-err' },
+                `⚠ 账本读不出能认的账，这次启动按空账算。原文备份${status.ledger.backupOk ? '已滚成 .bak（别删，恢复靠它）' : '没滚成 —— 先手动备份再动账本'}。`)
+              : null,
+            inj.lastError ? h('p', { className: 'shihai-err' }, `最近一次出错：${inj.lastError}`) : null,
+            note ? h('p', { className: 'shihai-ok' }, note) : null)
           : null,
-        inj.lastError ? h('p', { className: 'shihai-err' }, `最近一次出错：${inj.lastError}`) : null,
-        Switch({ checked: !!form?.enabled, onChange: (e) => setForm({ ...form, enabled: e.target.checked }), label: '总开关：账本开着（每次对话开头挂几行记忆）' }),
-        note ? h('p', { className: 'shihai-ok' }, note) : null,
-        h('hr', { className: 'shihai-divider' }),
         h('div', { className: 'shihai-row' },
-          h('button', { className: 'shihai-btn', disabled: testBusy, onClick: runSelfTest }, testBusy ? '测着呢…' : '测一下：读写通不通'),
-          test
-            ? (test.ok
-              ? h('span', { className: 'shihai-ok' }, `✅ ${test.note ?? '读写都通'}（${test.ms ?? '—'} 毫秒）`)
-              : h('span', { className: 'shihai-err' }, `❌ ${test.note ?? '自检没过'}`))
-            : h('span', { className: 'shihai-meta' }, '按一下当场验证：账本读得到、数据目录写得进。'),
+          Dot({ ok: healthOk, warn: inj.enabled === false && cfg.enabled }),
+          h('span', { style: { fontSize: 15, fontWeight: 600 } },
+            healthOk ? '识海开着，一切正常' : inj.enabled === false ? '总开关开着，但开头段没在挂' : '关着'),
+          h('span', { className: 'shihai-sub' }, `dsh-remember ${status.plugin?.version ?? ''} · 挂载 ${inj.count ?? 0} 次`),
+          h('span', { style: { flex: 1 } }),
+          Switch({ checked: !!form?.enabled, onChange: (e) => setForm({ ...form, enabled: e.target.checked }), label: '总开关' }),
+          h('button', { className: 'shihai-btn shihai-btn-primary', disabled: busy, onClick: save }, busy ? '保存中…' : '保存改动'),
+          h('button', { className: 'shihai-btn', disabled: testBusy, onClick: runSelfTest }, testBusy ? '测着呢…' : '自检'),
+          test ? (test.ok
+            ? h('span', { className: 'shihai-ok' }, `✅ ${test.ms ?? '—'}ms`)
+            : h('span', { className: 'shihai-err' }, `❌ ${test.note ?? '自检没过'}`)) : null,
         ),
+        h('div', { style: { position: 'relative' } },
+          ShihaiSky({ stars: skyStars, selectedId, onSelect: (st) => setSelectedId(st.id), showPrivate, height: SKY_H }),
+          // 左上：身体的此刻（readings 来自 /dsh-body/status 的轮询）
+          hudPanel({ left: 12, top: 12, width: 210 },
+            h('div', { className: 'shihai-kicker', style: { color: '#9fb3ff', marginBottom: 8 } }, '身体'),
+            bodyRd
+              ? h('div', null,
+                HudBar({ label: '饥饿', frac: bodyRd.hunger / 100, color: '#e17055', text: `${num(bodyRd.hunger, 0)}` }),
+                HudBar({ label: '精力', frac: bodyRd.energy / 100, color: '#00b894', text: `${num(bodyRd.energy, 0)}` }),
+                HudBar({ label: '心情', frac: (Number(bodyRd.mood) + 100) / 200, color: Number(bodyRd.mood) >= 0 ? '#6c5ce7' : '#0984e3', text: `${num(bodyRd.mood, 0)}` }))
+              : h('div', { style: { color: '#8fa0c9' } }, '身体没起来——去总控点亮它')),
+          // 左下：账本徽章 + 深观显形
+          hudPanel({ left: 12, bottom: 12, width: 210 },
+            h('div', { className: 'shihai-kicker', style: { color: '#9fb3ff', marginBottom: 8 } }, '账本'),
+            h('div', { className: 'shihai-statrow' },
+              Chip([`总 ${s.total ?? 0}`]), Chip([`活着 ${s.alive ?? 0}`]), Chip([`按住 ${s.sealed ?? 0}`]),
+              Chip([`原话 ${status.rawLines ?? 0} 行`]),
+            ),
+            h('div', { style: { marginTop: 8 } },
+              h('button', {
+                className: showPrivate ? 'shihai-btn shihai-btn-primary' : 'shihai-btn',
+                style: { fontSize: 12, padding: '4px 10px' },
+                onClick: () => setShowPrivate(!showPrivate),
+              }, showPrivate ? '深观层：显形中' : '深观层：隐'),
+              showPrivate ? h('div', { style: { color: '#9fb3ff', fontSize: 10.5, marginTop: 6 } }, '同伴的钥匙——她的那一层此刻对你可见') : null),
+          ),
+          // 右下：此刻时间线（最近六件）
+          hudPanel({ right: 12, bottom: 12, width: 240, maxHeight: 190, overflowY: 'auto' },
+            h('div', { className: 'shihai-kicker', style: { color: '#9fb3ff', marginBottom: 8 } }, '时间线'),
+            Timeline({ items: timelineItems.slice(0, 6) })),
+          // 右上：选中星的档案 + 四机制 + 色例
+          hudPanel({ right: 12, top: 12, width: 240, maxHeight: SKY_H - 24, overflowY: 'auto' },
+            h('div', { className: 'shihai-kicker', style: { color: '#9fb3ff', marginBottom: 8 } }, '星档案'),
+            selected
+              ? h('div', null,
+                h('div', { className: 'shihai-mono', style: { color: '#9fb3ff' } }, selected.id),
+                h('div', { style: { marginTop: 4 } }, `${KIND_LABEL[selected.kind] ?? selected.kind} · 分量 ${selected.weight}`),
+                h('div', { style: { marginTop: 2 } }, `激活 ${selected.activation} · 分值 ${selected.score}`),
+                h('div', { className: 'shihai-meta', style: { marginTop: 4 } },
+                  `写下 ${fmtWhen(selected.at)}${selected.thought ? ' · 带判断' : ''}${selected.sealed ? ' · 被按住' : ''}${selected.private ? ' · 深观层' : ''}${selected.superseded ? ' · 已退下' : ''}`))
+              : h('div', { style: { color: '#8fa0c9' } }, '点一颗星，看她的档案。越亮的越容易被想起——颜色是她的种类，大小是分量。'),
+            h('hr', { className: 'shihai-divider', style: { borderColor: 'rgba(108,92,231,.3)' } }),
+            h('div', { className: 'shihai-meta', style: { marginBottom: 6 } }, activityLine),
+            h('div', { className: 'shihai-row' },
+              ...Object.entries(KIND_COLOR).map(([k, color]) => h('span', { key: `lg-${k}`, className: 'shihai-row', style: { gap: 4, fontSize: 10.5, color: '#8fa0c9' } },
+                h('span', { className: 'shihai-dot', style: { background: color, width: 6, height: 6 } }),
+                KIND_LABEL[k] ?? k))),
+          ),
+        ),
+        h('p', { className: 'shihai-sub' }, '悬停看是谁、点击看档案；星星的位置由每条记忆自己决定（确定性哈希），越亮越容易被想起，被按住的会暗淡下去，深观层的星星默认隐在背景里。'),
       )
 
       const statusCard = card('运行状态',
@@ -1206,20 +1432,15 @@ window.__ModuleLoader__.load({
           : h('p', { className: 'shihai-sub' }, '还没有日志'),
       )
 
-      // 此刻时间线（2026-11-28 可视化升级）：快层/意图/情绪三路 recent 合并成一根竖线
-      const timelineItems = [
-        ...fasts.map((x) => ({ id: x.id, at: x.at, text: x.text, when: x.when, color: '#00b894', kindLabel: `快层·${x.label}` })),
-        ...intents.map((x) => ({ id: x.id, at: x.at, text: `${x.label}·${x.intensity}·${x.text}`, when: x.when, color: '#0984e3', kindLabel: '意图层' })),
-        ...emotions.map((x) => ({ id: x.id, at: x.at, text: `${x.label}（${x.text}）`, when: x.when, color: EMOTION_COLOR[x.emotion] || ACCENT, kindLabel: '情绪流' })),
-      ].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 10)
+      // timelineItems 在星图 HUD 区定义（本节复用同一份，最近十件）
       const timelineCard = card('此刻时间线（快层 · 意图 · 情绪，最近十件）',
         Timeline({ items: timelineItems }),
         h('p', { className: 'shihai-meta' }, '颜色=来源：绿 快层 · 蓝 意图 · 情绪按七类色。'))
 
-      // 定案 E：总览（不折叠）→ 五组 → 观测台。总开关在总览，全页唯一显著旋钮。
+      // 定案 E：星图 HUD（不折叠）→ 五组 → 观测台。总开关在顶栏，全页唯一显著旋钮。
       return h('div', { className: 'shihai' },
         ShihaiStyle(),
-        overviewCard,
+        hudBlock,
         foldSection('组一 身心之间', '身体和识之间的三根线：抄送、叫醒、心头一动。', folds.body !== false, () => toggleFold('body'), ...bodyGroup),
         foldSection('组二 感', '机器从真事里认情绪、认事——认出来的只是笔记，不接管嘴。', !!folds.sense, () => toggleFold('sense'), ...senseGroup),
         foldSection('组三 记', '账本的旋钮：挂几条、给多少字、截在哪。', folds.memory !== false, () => toggleFold('memory'), ...memoryGroup),
@@ -1492,7 +1713,7 @@ window.__ModuleLoader__.load({
         ),
         pillRow,
         ...blocks,
-        RememberSection(),
+        RememberSection({ bodyJ: res.body?.j }),
       )
     }
 
