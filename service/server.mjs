@@ -22,12 +22,12 @@
  *   · 不许与 inline 插件同 dataDir 同跑；服务化 = 宿主插件改 mode:'service'（批 C）或宿主不装插件。
  *   · 唤醒编排放宿主/amikar 侧（施工稿批 C 归属），服务不叫醒：/status 的 wake 块打真话 enabled:false。
  *
- * 复用与双拷纪律（本文件所有「同源双拷」段均注明源锚，批 C 收口时归位为共享导出后删除）：
- *   · 初始化组装（loadFastIndex/loadIntentIndex/镜像读面）逐字同源 dsh-remember/index.js
- *     的同名闭包（index.js 只读，无法导出；per-event 语义本体仍单实现住 core/fast.js、core/intent.js）。
- *   · 配置清洗（sanitizeCfg/ENUM_CFG/loadOverridesLogged）逐字同源 index.js 同名函数。
+ * 复用与收口纪律：初始化组装（配置清洗 loadOverridesLogged/getCfg、loadFastIndex/loadIntentIndex、
+ * fastRaw/intentRaw 镜像读面）R4 批 C 起统一住 dsh-remember/lib/runtime-init.mjs（单实现，
+ * inline 的 index.js 与本壳同调——批 B 的「同源双拷 twin」随收口删除）。行形状语义
+ * （fastRaw=源裸行、intentRaw=归一化事件，R3A-001）在共享模块头注里钉死。
  *
- * R3 批 B（G-2 施工稿 §批 B）。
+ * R3 批 B（G-2 施工稿 §批 B）；R4 批 C twin 收口（G-2 施工稿 §批 C）。
  */
 
 import http from 'node:http'
@@ -44,10 +44,7 @@ import {
   claimInstance,
   instanceStillOwner,
   makeFileLogger,
-  readJsonLines,
   readJsonSafe,
-  readJsonSafeSticky,
-  readTextSafe,
 } from '../dsh-remember/lib/store.js'
 import { createEmotionCommands } from '../dsh-remember/commands/emotion.mjs'
 import { createLedgerCommands } from '../dsh-remember/commands/ledger.mjs'
@@ -65,10 +62,10 @@ import {
   loadVikarmaIndex,
 } from '../core/protocol/book.js'
 import { readJsonLinesFrom } from '../core/protocol/io.js'
-import { normFastEvent, pushFastIndex } from '../core/fast.js'
-import { normIntentEvent, pushIntentIndex } from '../core/intent.js'
-// 配置默认值复用插件入口的导出（只 import，不复制）——sanitize 的清洗逻辑见下方同源双拷段。
+// R4 批 C：配置清洗 + 快/意图层启动读 + 镜像读面统一调 dsh-remember/lib/runtime-init.mjs
+// （单实现；DEFAULTS 仍住插件入口 index.js，经参数喂进共享模块——本壳对 index.js 只 import 不复制）。
 import { DEFAULTS } from '../dsh-remember/index.js'
+import { createRuntimeInit } from '../dsh-remember/lib/runtime-init.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, '..', 'dsh-remember', 'package.json'), {})
@@ -76,8 +73,6 @@ const VERSION = String(PKG?.version ?? '0.0.0')
 
 /** 服务默认端口（env SHIHAI_SERVICE_PORT 可换）；只绑 loopback——本机服务也不裸奔（§0.3）。 */
 export const SERVICE_DEFAULT_PORT = 12741
-/** 配置热读窗口（逐字同源 index.js REFRESH_MS）。 */
-const REFRESH_MS = 2000
 /** /health 游标新鲜窗（规格补全）：源比游标新超过 10 分钟 = 抄写停了。心跳 1 分钟一拍，10 倍余量。 */
 const CURSOR_FRESH_WINDOW_MS = 10 * 60 * 1000
 
@@ -100,37 +95,6 @@ export function resolveShihaiHome(env = process.env) {
   const fromDsh = String(env.DSH_HOME ?? '').trim()
   if (fromDsh) return fromDsh
   return join(homedir(), '.dsh')
-}
-
-/* ---------------------------------------------------------------- 配置（同源双拷段） */
-//
-// 逐字同源双拷：sanitizeCfg / ENUM_CFG / loadOverridesLogged（源 dsh-remember/index.js:343-364、
-// 374-385）。index.js 只读（批 B 允许改的文件清单不含它），无法导出这几个小函数；命令层吃同一
-// 形状的 cfg，这里保持逐字同源防漂移，批 C 随 mode:'service' 收口时归位为共享导出并删此 twin。
-
-/** 枚举键：手改 config.json 写了白名单外的值要回落默认（设置页那条路在 lib/config.js 拦） */
-const ENUM_CFG = {
-  recallAudience: ['off', 'soft', 'hard'],
-}
-
-/** 手改坏 config.json 时别让整段悄悄关掉（源 index.js sanitizeCfg 逐字）。 */
-function sanitizeCfg(merged) {
-  const out = { ...merged }
-  for (const [key, def] of Object.entries(DEFAULTS)) {
-    const v = out[key]
-    if (typeof def === 'number') {
-      const n = typeof v === 'string' && v.trim() ? Number(v) : v
-      out[key] = typeof n === 'number' && Number.isFinite(n) ? n : def
-    } else if (typeof def === 'boolean') {
-      out[key] = typeof v === 'boolean' ? v : def
-    } else if (Array.isArray(def)) {
-      out[key] = Array.isArray(v) ? v : def
-    } else if (typeof def === 'string') {
-      const allowed = ENUM_CFG[key]
-      out[key] = typeof v === 'string' && (!allowed || allowed.includes(v)) ? v : def
-    }
-  }
-  return out
 }
 
 /* ---------------------------------------------------------------- token（§0.3） */
@@ -200,100 +164,14 @@ export async function startServer(opts = {}) {
     bodySourceTag: 'dsh-body',
   })
 
-  // 配置：DEFAULTS + <dataDir>/config.json 覆盖（清洗 twin 见上），2 秒热读窗口
-  let cfgCache = { at: 0, value: null }
-  function loadOverridesLogged() {
-    const raw = readTextSafe(book.files.config, '')
-    if (!raw.trim()) return {}
-    try {
-      const value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw)
-      return isObj(value) ? value : {}
-    } catch (err) {
-      log(`配置 config.json 解析失败（${String(err?.message ?? err).slice(0, 120)}）——沿用上次读到的好的；盘上原文别删，修好后自动接回。`)
-      const sticky = readJsonSafeSticky(book.files.config, {})
-      return isObj(sticky) ? sticky : {}
-    }
-  }
-  function getCfg(force = false) {
-    const now = Date.now()
-    if (!force && cfgCache.value && now - cfgCache.at < REFRESH_MS) return cfgCache.value
-    const overrides = loadOverridesLogged()
-    const merged = sanitizeCfg({ ...DEFAULTS, ...(isObj(overrides) ? overrides : {}) })
-    merged.dataDir = dataDir
-    cfgCache = { at: now, value: merged }
-    return merged
-  }
-
-  /* ---------------- 快层 / 意图层初始化（组装同源双拷段） ---------------- */
-  //
-  // 逐字同源 dsh-remember/index.js 的 loadFastIndex（:567-579）/ loadIntentIndex（:686-709）/
-  // fastAllEvents（:557-564 镜像版）/ intentAllEvents（:646-655 镜像版）。index.js 只读无法导出；
-  // per-event 语义本体（norm*/push*）单实现住 core/fast.js、core/intent.js——这里复刻的只是组装循环。
-
-  /** 启动时把快层副本读进来：填索引 + 内存镜像（源 index.js loadFastIndex）。 */
-  function loadFastIndex(now = Date.now()) {
-    book.fastIndex = []
-    book.fastAllIds.clear()
-    book.fastRaw = [] // R2（R1A-05）：镜像随启动整读重建
-    const cap = clamp(getCfg().fastMaxEvents, 0, 5000)
-    for (const raw of readJsonLines(book.files.fast)) {
-      const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11）
-      if (!ev) continue
-      book.fastAllIds.add(ev.id)
-      book.fastRaw.push(raw)
-      book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
-    }
-  }
-
-  /** 启动时把意图层副本读进来：先收墓碑再建索引（源 index.js loadIntentIndex）。 */
-  function loadIntentIndex(now = Date.now()) {
-    book.intentIndex = []
-    book.intentAllIds.clear()
-    book.intentTombstoned.clear()
-    book.intentRaw = [] // R2（R1A-05）：镜像随启动整读重建（存全部归一得过的裸行，墓碑在读取面过滤）
-    const cap = clamp(getCfg().intentMaxEvents, 0, 5000)
-    const all = readJsonLines(book.files.intent)
-    // 第一遍先收墓碑：撤回行在原行后面落盘，先收齐再建索引才盖得住
-    for (const raw of all) {
-      const ev = normIntentEvent(raw, { now })
-      if (!ev) continue
-      book.intentRaw.push(raw)
-      const tk = book.intentTombKey(ev.mid)
-      if (tk) book.intentTombstoned.add(tk)
-    }
-    for (const raw of all) {
-      const ev = normIntentEvent(raw, { now })
-      if (!ev) continue
-      book.intentAllIds.add(ev.id)
-      // 被撤回的原话不进索引 —— 只留「撤回过」那行事实
-      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
-      book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
-    }
-  }
-
-  /** 副本里全部的快层事件——吃内存镜像 fastRaw（源 index.js fastAllEvents 镜像版；R1A-05 纪律：
-   *  服务读面不每拍整读副本文件。commands/emotion.mjs 的整读版是 R1D-05 在账旧债，inline 同欠，
-   *  服务面用镜像版把 /status 全内存口径（ADR-0006）坐实）。 */
-  function fastAllEvents(t = Date.now()) {
-    const out = []
-    for (const raw of book.fastRaw) {
-      const ev = normFastEvent(raw, { now: t, defaultSource: 'dsh-body' })
-      if (ev) out.push(ev)
-    }
-    return out
-  }
-
-  /** 副本里全部的意图事件——吃内存镜像 intentRaw，被撤回的原话在这里盖住（源 index.js intentAllEvents 镜像版）。 */
-  function intentAllEvents(t = Date.now()) {
-    const out = []
-    for (const raw of book.intentRaw) {
-      const ev = normIntentEvent(raw, { now: t })
-      if (!ev) continue
-      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
-      out.push(ev)
-    }
-    return out
-  }
+  // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗（loadOverridesLogged/getCfg/sanitizeCfg）+
+  // 快/意图层启动读（loadFastIndex/loadIntentIndex）+ 镜像读面（fastAllEvents/intentAllEvents）
+  // 统一调 dsh-remember/lib/runtime-init.mjs（单实现，inline 的 index.js 同调这一份）。
+  // 行形状语义（fastRaw=源裸行、intentRaw=归一化事件，R3A-001）由共享模块原样保真——
+  // 本壳不再复刻组装循环。/status 全内存口径（ADR-0006）照旧：读面吃 fastRaw/intentRaw 内存镜像，
+  // commands/emotion.mjs 的整读版仍是 R1D-05 在账旧债（inline 同欠，服务面没背进新家）。
+  const runtime = createRuntimeInit({ defaults: DEFAULTS, book, log })
+  const { getCfg, loadFastIndex, loadIntentIndex, fastAllEvents, intentAllEvents } = runtime
 
   // ---------------- 账本启动读（照 inline 顺序：loadBook → 快层 → 意图 → 回声/违熏/执受/情绪） ----------------
 
@@ -546,8 +424,8 @@ export async function startServer(opts = {}) {
     })
   }
 
-  const GET_PATHS = new Set(['/health', '/status', '/recall', '/sections', '/events'])
-  const POST_PATHS = new Set(['/remember', '/narrate', '/transform', '/vikarma', '/forget'])
+  const GET_PATHS = new Set(['/health', '/status', '/recall', '/sections', '/events', '/memory_list', '/emotion_state'])
+  const POST_PATHS = new Set(['/remember', '/narrate', '/transform', '/vikarma', '/forget', '/emotion_tune'])
 
   let yieldLogged = false
 
@@ -648,6 +526,22 @@ export async function startServer(opts = {}) {
         send(res, 200, { v: 1, ok: true, audience: usedAud, at: new Date(t).toISOString(), sections })
         return
       }
+      // 批 C（R4 批 C）：九工具完整双模式的服务面补全——memory_list / emotion_state / emotion_tune
+      // 三路由（施工稿批 B 路由表没有、README「九工具的完整双模式在批 C」的兑现）。回执 = 命令层
+      // 原样 + v:1 信封（§0.1）；受众按账本现算（§0.2），深观层过滤经命令层自动继承（§0.10）。
+      if (path === '/memory_list') {
+        const q = url.searchParams
+        const receipt = ledgerAud.memoryList({}, { cwd: String(q.get('cwd') ?? ''), sessionId: String(q.get('sessionId') ?? '') })
+        send(res, 200, { v: 1, ...receipt })
+        return
+      }
+      if (path === '/emotion_state') {
+        const q = url.searchParams
+        const args = {}
+        if (q.has('limit')) args.limit = Number(q.get('limit'))
+        send(res, 200, { v: 1, ...emotion.emotionState(args) })
+        return
+      }
 
       // POST 五件：回执 = 命令层原样 + v:1 信封（§0.1 任务对象）；enabled/scope 检查照 inline 壳
       const raw = await readBody(req)
@@ -677,6 +571,9 @@ export async function startServer(opts = {}) {
       } else if (path === '/vikarma') {
         if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的。' }
         else receipt = emotion.vikarma(args, ctx)
+      } else if (path === '/emotion_tune') {
+        // 与 inline 同：emotion_tune 壳不做 enabled 前置——命令层自持同款回执（设置 → 记得 那句）
+        receipt = emotion.emotionTune(args)
       }
       send(res, 200, { v: 1, ...receipt })
     } catch (err) {

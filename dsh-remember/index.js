@@ -80,6 +80,9 @@ import {
   unsettledNodes,
 } from '../core/memory.js'
 import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
+// R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
+// service/server.mjs 的批 B 同源双拷 twin 随本批归位删除（详见 lib/runtime-init.mjs 头注）。
+import { createRuntimeInit } from './lib/runtime-init.mjs'
 import {
   ACTIVATION_AXES,
   RECENCY_TAU_BASE_MIN,
@@ -91,16 +94,12 @@ import {
 import {
   fastRelTime,
   fastSummary,
-  normFastEvent,
-  pushFastIndex,
   renderFastLine,
   searchFastEvents,
 } from '../core/fast.js'
 import {
   INTENT_LABEL,
   intentRelTime,
-  normIntentEvent,
-  pushIntentIndex,
   renderIntentLine,
   searchIntentEvents,
   summarizeIntents,
@@ -177,7 +176,8 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
 const VERSION = String(PKG?.version ?? '0.0.0')
 
-const REFRESH_MS = 2000
+// R4 批 C 注：配置热读窗口 REFRESH_MS 与 getCfg/loadOverridesLogged/loadFastIndex/loadIntentIndex/
+// fastAllEvents/intentAllEvents 一起收进 lib/runtime-init.mjs（单实现，service/server.mjs 同调）。
 
 /**
  * 这本账的七个工具。范围外的会话不该碰得到：先 try restrict 把它们从工具表里遮掉
@@ -333,66 +333,921 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
 
+const VIKARMA_REASONS = ['未触发', '语气偏离', '条件不成立']
+
 /**
- * 手改坏 config.json 时别让整段悄悄关掉。
- * 数字键拿到非数字（"abc"、null、对象）就回落到默认，数字字符串收成数字；
- * 布尔键拿到非布尔就回落到默认；数组键拿到非数组就回落到默认。
- * 设置页写入那条路本来就会拒坏值，这里管的是手改文件那条路。
+ * 九工具的静态规格（R4 批 C）：name/description/parameters/output 逐字住在这一份——
+ * inline 与 service 双模式共用，execute 由调用面注入。schema 一字不动（施工稿批 A 红线），
+ * 回执形状由适配层渲染：inline 直调命令层，service 走 HTTP 后剥 v:1 信封。
  */
-/** 枚举键：手改 config.json 写了白名单外的值要回落默认（设置页那条路在 lib/config.js 拦） */
-const ENUM_CFG = {
-  recallAudience: ['off', 'soft', 'hard'],
+function toolSpecs(executes) {
+  return [
+    defineTool({
+    name: 'remember',
+    description:
+      '把一件要留下的事写进你自己的账本。' +
+      '三问能答就答（changes 改变了我什么／conflicts 跟旧的对上还是撞上／will_do 我会不会因此做得不一样）：' +
+      '答上的条才会被挂到明天开头，一条都没答的只进原话层，不会被翻出来。' +
+      'weight 是你现在觉得它有多重（0–1）：重的淡得慢（一个月才淡一半），轻的几天就淡下去。' +
+      'kind=self 写的是「我是谁／我在意／我不做」这类自我陈述，用 slot 指定槽位' +
+      '（identity 我是谁／cares 我在意／refuses 我不做，也可自己起新槽位名）：' +
+      '同槽位写新值，旧的那条会退下（不删，还翻得到，但不再在开头跟自己顶嘴）。' +
+      '挂了锚的槽例外（anchor 门）：anchor=true 挂锚必须先答三年问（anchor_why：这条三年后我还认不认、凭什么），' +
+      '答不上来不给挂；锚在位时不被没挂锚的新值顶掉，一个槽最多一条锚；' +
+      '换锚是大事——先让她点头，再带 replace_anchor=true + 三年问；退下的锚用 restore 传 id 随时捡回来。' +
+      '顶位门（whale-card P0-2）：同槽位写新值比在位的轻时，默认不顶、先挂「还没定的」旁边；掂过之后还是想顶就带 confirmed=true。' +
+      'kind=habit 写的是「在某个情境里我会照着做的事」，用 context 指定情境：' +
+      '同一个情境再写一次 = 这个习惯又发生了一次（第 2 次习惯成立，第 3 次起走快通路，' +
+      '不再跟别的条抢开头的位置）。' +
+      'kind=curiosity 写的是「我想知道什么」，用 context 指定主题：' +
+      '同一个主题再写一次 = 我又惦记了一遍（次数 +1）；answered=true 表示这个问题已经解答了，' +
+      '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
+      '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
+    parameters: toJsonSchema({
+      text: {
+        type: 'string',
+        required: true,
+        description: '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。',
+      },
+      kind: {
+        type: 'string',
+        required: false,
+        enum: KINDS,
+        description:
+          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）。默认 fact。',
+      },
+      slot: {
+        type: 'string',
+        required: false,
+        description:
+          'kind=self 时占哪个槽位：identity 我是谁／cares 我在意／refuses 我不做；也可以自己起新的槽位名（英文或中文都行，同一个名字归同一个槽位）。',
+      },
+      anchor: {
+        type: 'boolean',
+        required: false,
+        description:
+          'kind=self 专用：把这条挂成槽位的锚。挂锚必须答三年问（anchor_why）——「这条三年后我还认不认」，答不上来不给挂。一个槽最多一条锚。',
+      },
+      anchor_why: {
+        type: 'string',
+        required: false,
+        description: '三年问的回答：这条自我陈述三年后还认不认、凭什么。挂锚（anchor=true）时必填。',
+      },
+      replace_anchor: {
+        type: 'boolean',
+        required: false,
+        description:
+          'kind=self 专用：槽位已有锚时换锚用（配 anchor=true + anchor_why）。换锚是大事——先让她点头，再动手。旧锚退下但能 restore 捡回来。',
+      },
+      restore: {
+        type: 'string',
+        required: false,
+        description:
+          'kind=self 专用：把退下的某条自我陈述捡回来（传它的 id），它重新替这个槽说话。挂锚的条随时能捡；没挂锚的条在槽位有锚时捡不动。',
+      },
+      context: {
+        type: 'string',
+        required: false,
+        description:
+          'kind=habit 时写情境：在什么场合下我会照着做（一句短语，如「他问起记忆架构时」「每晚收工前」）。同一个情境再写一次 = 这个习惯又发生了一次；第 2 次习惯成立，第 3 次起走快通路（单独一段送到开头，不参与竞争）。' +
+          'kind=curiosity 时写主题：这件事我想知道什么（一句短语）。同一个主题再写一次 = 我又惦记了一遍（次数 +1）。' +
+          'kind=skill 时写名字：这门手艺叫什么（一句短语）。同一个名字再写一次 = 又成了一次；这次所在的工作目录会记进它的情境，两种**不同**的情境各成过一次，这条技能才成立（不是碰巧）。',
+      },
+      answered: {
+        type: 'boolean',
+        required: false,
+        description:
+          'kind=curiosity 时用：这个好奇已经解答了。解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。',
+      },
+      weight: { type: 'number', required: false, description: '现在觉得多重，0–1。不写按 0.5。' },
+      changes: {
+        type: 'string',
+        required: false,
+        description:
+          '第一问：这件事改变了我什么。kind=curiosity 时换个问法：知道了会改变我什么。',
+      },
+      conflicts: {
+        type: 'string',
+        required: false,
+        description:
+          '第二问：跟旧的对上了，还是撞上了。kind=curiosity 时换个问法：跟我已经知道的什么撞上了。',
+      },
+      will_do: {
+        type: 'string',
+        required: false,
+        description:
+          '第三问：我会不会因此做得不一样。kind=curiosity 时换个问法：下一步打算怎么试。',
+      },
+      known: {
+        type: 'string',
+        required: false,
+        description: '第四问：我知道了什么——这件事本身就够了，不用硬编改变；答上这条也算「想过了」。',
+      },
+      confirmed: {
+        type: 'boolean',
+        required: false,
+        description:
+          'kind=self 专用：想顶掉分量更重的旧我时才带（true = 我知道我在顶）。不带时，比在位的轻的新条自动挂「还没定的」，不硬顶。',
+      },
+      tags: { type: 'string', required: false, description: '几个词，方便以后捞。逗号或空格分开。' },
+      refs: {
+        type: 'string',
+        required: false,
+        description:
+          '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。',
+      },
+      private: {
+        type: 'boolean',
+        required: false,
+        description:
+          '写进深观层（识海路线图七）：这条不进任何开头注入、普通 recall 翻不到、瀑布流不提它的内容——只有 recall 带 deep=true（被直接问及、或你自己主动深观）才见。写下那一刻定死，不可解除。适合自我叙述与情绪记录里「只想留给自己」的那部分。',
+      },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
+        required: ['ok', 'id', 'note'],
+      },
+      render: (_args, out) => [
+        {
+          type: 'text',
+          text: out.ok ? `[记下了 ${out.id}${out.note ? ` · ${out.note}` : ''}]` : `[没记下：${out.note}]`,
+        },
+      ],
+    },
+    execute: executes.remember,
+  }),
+    defineTool({
+    name: 'recall',
+    description:
+      '翻自己的账本。给 query 就按词找，不给就按现在的分量翻最重的几条。' +
+      '淡下去的条也在这里 —— 淡不等于删，问得具体就能捞回来。' +
+      '三条规矩先看：①给的是原文不是摘要（可信，但占地方）；' +
+      '②limit 是每一路的上限 —— 不指定 kind 时账本、快层、意图层各翻 limit 条，最多是 3 倍；' +
+      '③有字数闸：每条原文默认截到 recallItemMax 字、一次总共 recallMaxChars 字，超了会省，note 里会写省了什么。' +
+      '要原文全文就加 full=true。',
+    parameters: toJsonSchema({
+      query: { type: 'string', required: false, description: '想找什么，几个词就够。' },
+      limit: { type: 'number', required: false, description: '每一路最多给几条，默认 5；不指定 kind 时三路各这么多，别乱填大数。' },
+      kind: { type: 'string', required: false, enum: KINDS, description: '只看某一类。' },
+      group: { type: 'string', required: false, description: "只翻意图层里某个场：群号，或 'private' 只翻私聊。" },
+      include_sealed: { type: 'boolean', required: false, description: '连被按住的也翻出来，默认不。' },
+      full: { type: 'boolean', required: false, description: '要原文全文（默认每条截到 recallItemMax 字）。' },
+      deep: {
+        type: 'boolean',
+        required: false,
+        description: '深观（识海路线图七）：连 private 层的条也翻出来。不主动用——这是被直接问及、或你自己想看那一层时才带。深观不受受众机限制：private 层是你自己的层，不是「别的场」（2026-11-28 拍板，钉在 privacy.test）。',
+      },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          items: { type: 'array', items: { type: 'string' } },
+          echoed: { type: 'boolean', description: '这次翻到的记了一笔「被想起」没有。' },
+          origins: {
+            type: 'object',
+            description: '缘起链投影（定案 B）：id → 最近一次现行的 {lastSproutAt, lastQuery, with}。机器可读。',
+          },
+          resurrect: { type: 'string', description: '翻身位被翻出的那条 id（批 B1：零现行的老账给一次被想起的机会）。' },
+          note: { type: 'string' },
+        },
+        required: ['ok', 'items', 'note'],
+      },
+      render: (_args, out) => [
+        {
+          type: 'text',
+          text: out.ok
+            ? out.items.length
+              ? `[翻到 ${out.items.length} 条]\n${out.items.join('\n')}${
+                  out.echoed ? '\n（翻到的都记了一笔「被想起」—— 它们这几天会更热一点）' : ''
+                }`
+              : '[账本里没有对得上的]'
+            : `[翻不了：${out.note}]`,
+        },
+      ],
+    },
+    execute: executes.recall,
+  }),
+    defineTool({
+    name: 'forget',
+    description:
+      '把一条调轻或者按住。**没有删除** —— 淡、按、松开，原文永远还在原话层。' +
+      'fade 把分量减半（它自己会继续淡下去）；seal 按住（不参与排名，也不被翻出来）——' +
+      '给 until（如 30m/2h/3d）就是按到点自己松开，给 cond（另一条的 id）就是等那条翻篇才松开；' +
+      '都不给就按住不设条件。restore 松开（时间到/条件解除的按住不用 restore，它们自己会松）。',
+    parameters: toJsonSchema({
+      id: { type: 'string', required: true, description: '哪一条，id 从 recall 或 memory_list 拿。' },
+      mode: {
+        type: 'string',
+        required: true,
+        enum: ['fade', 'seal', 'restore'],
+        description: 'fade 调轻／seal 按住／restore 松开。',
+      },
+      until: {
+        type: 'string',
+        required: false,
+        description: '只在 mode=seal 时用：按多久，如 30m、2h、3d（到点自己松开，不用 restore）。',
+      },
+      cond: {
+        type: 'string',
+        required: false,
+        description:
+          '只在 mode=seal 时用：另一条记忆的 id（r_ 开头）。那条还活着这条就按住，等它翻篇（被新值顶下）这条就自己松开。',
+      },
+      why: { type: 'string', required: false, description: '为什么，写给自己看。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
+        required: ['ok', 'id', 'note'],
+      },
+      render: (_args, out) => [{ type: 'text', text: out.ok ? `[${out.note} ${out.id}]` : `[没成：${out.note}]` }],
+    },
+    execute: executes.forget,
+  }),
+    defineTool({
+    name: 'memory_list',
+    description: '看看账本现在什么样：一共几条、哪几条最重、最近写了什么。不想要参数。',
+    parameters: toJsonSchema({}),
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          summary: { type: 'string' },
+          items: { type: 'array', items: { type: 'string' } },
+          note: { type: 'string' },
+        },
+        required: ['ok', 'summary', 'items', 'note'],
+      },
+      render: (_args, out) => [
+        {
+          type: 'text',
+          text: out.ok
+            ? [`[账本] ${out.summary}`, ...out.items].join('\n')
+            : `[看不了：${out.note}]`,
+        },
+      ],
+    },
+    execute: executes.memory_list,
+  }),
+    defineTool({
+    name: 'emotion_state',
+    description:
+      '看我心里此刻攒出来的那些东西：机器从真实发生的事里认出来的情绪，按各自的半衰期淡下去。' +
+      '**这只是上次的我的笔记，不是我现在必须摆出的样子** —— 说出口的心情仍然是我当轮的判断。',
+    parameters: toJsonSchema({
+      limit: { type: 'number', required: false, description: '最近的几笔记几条，默认 8。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          dominant: { type: 'string' },
+          label: { type: 'string' },
+          level: { type: 'number' },
+          levels: { type: 'object' },
+          coefficients: { type: 'object' },
+          items: { type: 'array', items: { type: 'string' } },
+          note: { type: 'string' },
+        },
+        required: ['ok', 'dominant', 'label', 'level', 'levels', 'coefficients', 'items', 'note'],
+      },
+      render: (_args, out) => [
+        {
+          type: 'text',
+          text: out.ok
+            ? [
+                `[情绪] ${out.label} ${Number(out.level ?? 0).toFixed(2)}`,
+                ...(out.items ?? []),
+                '（这是上次的笔记。想让我真的说出口什么，还是当轮的判断。）',
+              ].join('\n')
+            : `[看不了：${out.note}]`,
+        },
+      ],
+    },
+    execute: executes.emotion_state,
+  }),
+    defineTool({
+    name: 'emotion_tune',
+    description:
+      '改一种情绪在我这儿的系数 —— 从多少改到多少、为什么。' +
+      '**改权重的权力在我账上**：每一次改都往情绪流的账（emotion.jsonl）追加一行，只增不改。' +
+      '已经发生的那几笔不受影响（当时给的数写死在行里），改动只对往后的事生效。',
+    parameters: toJsonSchema({
+      emotion: {
+        type: 'string',
+        required: true,
+        enum: [...EMOTION_KINDS],
+        description: '改哪一种情绪。',
+      },
+      to: { type: 'number', required: true, description: '改成多少（0.1 到 3 之间）。' },
+      halfLife: { type: 'number', required: false, description: '顺便改半衰期（分钟，5 到 1440）。不填就不改。' },
+      reason: { type: 'string', required: true, description: '为什么改 —— 写给以后的我看。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          id: { type: 'string' },
+          emotion: { type: 'string' },
+          from: { type: 'number' },
+          to: { type: 'number' },
+          note: { type: 'string' },
+        },
+        required: ['ok', 'id', 'emotion', 'from', 'to', 'note'],
+      },
+      render: (_args, out) => [
+        {
+          type: 'text',
+          text: out.ok ? `[情绪] ${out.note}` : `[改不了：${out.note}]`,
+        },
+      ],
+    },
+    execute: executes.emotion_tune,
+  }),
+    defineTool({
+    name: 'vikarma',
+    description:
+      '记一笔违熏：种子说「我会因此做得不一样」（will_do），但实际没做到。' +
+      '这不是删除，也不是调轻——只往违熏的账上追加一行，下次 recall 翻到这条时行尾会提醒。' +
+      'expected 自动取种子的 will_do，不用你填；reason 只能从三个枚举里挑。',
+    parameters: toJsonSchema({
+      seedId: { type: 'string', required: true, description: '哪条种子没兑现（r_ 开头）。' },
+      echoId: { type: 'string', required: false, description: '哪一次现行没兑现；不填就挂到最近一次。' },
+      reason: {
+        type: 'string',
+        required: true,
+        enum: VIKARMA_REASONS,
+        description: '未触发（该做没做）／语气偏离（做了但态度不对）／条件不成立（当时以为会做，情境没出现）。',
+      },
+      actual: { type: 'string', required: false, description: '实际做了什么，一句话，给自己看。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
+        required: ['ok', 'id', 'note'],
+      },
+      render: (_args, out) => [
+        { type: 'text', text: out.ok ? `[违熏记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
+      ],
+    },
+    execute: executes.vikarma,
+  }),
+    defineTool({
+    name: 'narrate',
+    description:
+      '思量：以第一人称写一段「我怎么看最近的自己」，落成思量条。' +
+      '思量逐条相续（自动接上一条的链），不覆盖任何东西；槽位被新值退下时也会盖演化链的章。' +
+      'refs 只收种子（r_ 开头）——事件（f_/i_）不是种子，要引用先 remember 成种子。' +
+      '答了四问的思量会挂进【思量】段；没答的翻得到、不挂段。',
+    parameters: toJsonSchema({
+      narrative: { type: 'string', required: true, description: '第一人称正文：我怎么看最近的自己。' },
+      refs: {
+        type: 'array',
+        items: { type: 'string' },
+        required: false,
+        description:
+          '引用的种子 id（r_ 开头）——这段思量从哪几条账上长出来的。' +
+          '可不填（无根之思：思量不必都从种子长出来），但长出来的要留 refs；给了就只认账上真存在的 r_。',
+      },
+      changes: { type: 'string', required: false, description: '第一问：这件事改变了我什么。' },
+      conflicts: { type: 'string', required: false, description: '第二问：跟旧的对上了，还是撞上了。' },
+      will_do: { type: 'string', required: false, description: '第三问：我会不会因此做得不一样。' },
+      known: { type: 'string', required: false, description: '第四问：我知道了什么。' },
+      weight: { type: 'number', required: false, description: '分量 0–1，默认 0.5。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
+        required: ['ok', 'id', 'note'],
+      },
+      render: (_args, out) => [
+        { type: 'text', text: out.ok ? `[思量记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
+      ],
+    },
+    execute: executes.narrate,
+  }),
+    defineTool({
+    name: 'transform',
+    description:
+      '转识成智：从一颗种子里提炼出「我从中明白了什么」。' +
+      '智落成 kind:wisdom 的节点（refs 指回原种子），原种子盖 transformed 旗——' +
+      '不删、recall 翻得到、行尾指路「已转化 → w_xxx」。' +
+      '一种子一转化；智本身可以再转（链式升华）。' +
+      '四类不收：self（用 supersedeSelf）、habit/curiosity/skill（各有自己的生命周期）。（R2 R1D-09 勘正：实列四类）',
+    parameters: toJsonSchema({
+      seedId: { type: 'string', required: true, description: '要转化的种子 id（r_ 或 n_ 或 w_）。' },
+      insight: { type: 'string', required: true, description: '「我从中明白了什么」——落成智的正文。' },
+      conflicts: { type: 'string', required: false, description: '第二问：跟旧的对上了，还是撞上了。' },
+      will_do: { type: 'string', required: false, description: '第三问：我会不会因此做得不一样。' },
+      known: { type: 'string', required: false, description: '第四问：我知道了什么。' },
+      weight: { type: 'number', required: false, description: '分量 0–1，默认 0.8。' },
+    }),
+    output: {
+      schema: {
+        type: 'object',
+        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
+        required: ['ok', 'id', 'note'],
+      },
+      render: (_args, out) => [
+        { type: 'text', text: out.ok ? `[智记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
+      ],
+    },
+    execute: executes.transform,
+  }),
+  ]
 }
 
-function sanitizeCfg(merged) {
-  const out = { ...merged }
-  for (const [key, def] of Object.entries(DEFAULTS)) {
-    const v = out[key]
-    if (typeof def === 'number') {
-      const n = typeof v === 'string' && v.trim() ? Number(v) : v
-      out[key] = typeof n === 'number' && Number.isFinite(n) ? n : def
-    } else if (typeof def === 'boolean') {
-      out[key] = typeof v === 'boolean' ? v : def
-    } else if (Array.isArray(def)) {
-      out[key] = Array.isArray(v) ? v : def
-    } else if (typeof def === 'string') {
-      const allowed = ENUM_CFG[key]
-      out[key] = typeof v === 'string' && (!allowed || allowed.includes(v)) ? v : def
+/**
+ * 九工具注册壳（R4 批 C 收口为共享）：instanceYielded/scopeOk 由调用面注入——inline 传本地
+ * 单例闸与范围闸，service 传恒 false 与同判据范围闸；REJECTS 回执形状与拒绝日志逐字不变，
+ * 工具 schema 与注册日志不动（施工稿批 A 红线）。
+ */
+function registerNineTools(ctx, tools, { instanceYielded, scopeOk, log }) {
+  return ctx.effect(() => {
+    const disposers = []
+    // 第二层隔离的拒绝回执按各工具的 output schema 给 —— 范围外调用也得是合规回执，
+    // 缺必填字段（memory_list 的 summary、emotion_state 的 dominant/…、emotion_tune 的
+    // emotion/from/to）会被宿主校验层当坏结果（2026-11-16 重新接回）。
+    const OUT_OF_SCOPE_NOTE = '这条会话不在允许读写账本的目录里（设置里的 targetRoot／allowRoots）。'
+    const REJECTS = {
+      memory_list: () => ({ ok: false, summary: '', items: [], note: OUT_OF_SCOPE_NOTE }),
+      emotion_state: () => ({
+        ok: false,
+        dominant: '',
+        label: '',
+        level: 0,
+        levels: {},
+        coefficients: {},
+        items: [],
+        note: OUT_OF_SCOPE_NOTE,
+      }),
+      emotion_tune: () => ({ ok: false, id: '', emotion: '', from: 0, to: 0, note: OUT_OF_SCOPE_NOTE }),
+      vikarma: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
+      narrate: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
+      transform: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
+    }
+    for (const raw of tools) {
+      try {
+        // 第二层隔离：就算工具 somehow 出现在范围外的会话里，调用也过不去。
+        // remember 自己还会再查一次（那是第三层，管写）。
+        const reject = REJECTS[raw.name] ?? (() => ({ ok: false, id: '', items: [], note: OUT_OF_SCOPE_NOTE }))
+        const def = {
+          ...raw,
+          execute: async (args, exec) => {
+            if (instanceYielded()) {
+              return { ...reject(), note: '单例闸：这本账已由新实例接管，本实例只读（HMR/双开窗口）。' }
+            }
+            if (!scopeOk(exec?.agent)) {
+              log(
+                `拒绝了一次范围外的调用：${raw.name} · session=${agentSessionId(exec?.agent) || '?'} cwd=${agentCwd(exec?.agent) || '?'}`,
+              )
+              return reject()
+            }
+            return raw.execute(args, exec)
+          },
+        }
+        const d = ctx.tools.register(def)
+        if (typeof d === 'function') disposers.push(d)
+        else if (d && typeof d.dispose === 'function') disposers.push(() => d.dispose())
+      } catch (err) {
+        // 用 raw.name —— def 声明在 try 里，register 一抛错这里引用它会自己再炸一个
+        // ReferenceError，把整个注册循环打断、后面的工具全挂不上（2026-11-16 复核修的）
+        log(`工具注册失败 ${raw.name}：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
+    log(
+      disposers.length
+        ? `工具挂上了：remember / recall / forget / memory_list / emotion_state / emotion_tune / vikarma / narrate / transform（${disposers.length} 过）`
+        : '工具一个都没挂上',
+    )
+    return () => {
+      for (const d of disposers) {
+        try {
+          d()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }, 'dsh-remember: tools')
+}
+
+/* ---------------------------------------------------------------- service 模式（R4 批 C） */
+//
+// mode:'service'（apply 期定值）：这本账本体住识海服务（service/server.mjs——独立进程，或
+// 未给 serviceUrl 时由本壳在本进程自起随机口），插件退化成一只转译外壳：
+//   · 九工具 execute 走 HTTP（X-Shihai-Token，§0.3），回执 = 命令层原样（HTTP 信封 v:1 在这里
+//     剥掉，§0.1）——回执逐字不变；enabled/scope 检查与本壳同判据（同一份 config.json）；
+//   · 七段注入按轮 pull /sections（审旗③：外壳按轮注入；受众不传 = 服务按账本现算，§0.2——
+//     受众判定与召回过滤同一个函数，判定本体住在服务那头的命令层）；
+//   · 唤醒编排放宿主/amikar 侧不动（审旗③）：服务模式不跑本地叫醒/情绪心跳（账本在服务，
+//     情绪心跳在服务的 server.mjs 里）；本壳返回形状同形的 stub，inline 的 wakeBeat 原样不动；
+//   · 本地不碰账本（§0.7）：不 createBook、不 claim 单例锁、不跑拉取心跳——账本的每一行都由
+//     服务写；服务自己非接管式 claim（锁有人占着就拒启，绝不偷锁）。
+// 同步返回：宿主不 await apply()——异步的部分（起服务/HTTP）全部懒起在工具调用与拉取里。
+function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
+  // 配置面照常读本地 config.json（allowRoots/denyRoots/段开关/debug 是壳的关切；
+  // 账本行为配置由服务按同一份文件生效——两边读的是同一个文件，口径天然一致）。
+  const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), log, baseConfig })
+  const { getCfg } = runtime
+
+  function safeGet(key) {
+    try {
+      return ctx.get?.(key) ?? null
+    } catch {
+      return null
     }
   }
-  return out
+
+  /** 谁能往这本账里写（与 inline scopeOk 同判据；账本在服务，范围闸留在壳——批 A 的分工）。 */
+  function scopeRoots() {
+    const cfg = getCfg()
+    if (cfg.allowRoots?.length) return cfg.allowRoots
+    if (cfg.targetRoot) return [cfg.targetRoot]
+    return []
+  }
+
+  function denied(agent) {
+    const roots = getCfg().denyRoots
+    if (!Array.isArray(roots) || !roots.length) return false
+    const cwd = agentCwd(agent)
+    if (!cwd) return true
+    return roots.some((r) => isUnder(cwd, r))
+  }
+
+  function scopeOk(agent) {
+    if (denied(agent)) return false
+    const roots = scopeRoots()
+    if (!roots.length) return true
+    const cwd = agentCwd(agent)
+    if (!cwd) return false
+    return roots.some((r) => isUnder(cwd, r))
+  }
+
+  // 单例闸在服务侧（server.mjs 非接管式 claim）；插件这头没有本地账本可让位
+  const instanceYielded = () => false
+
+  /* ---------------- 服务端点：serviceUrl 优先；否则本进程自起随机口（懒起，§0.3） ---------------- */
+
+  let svcBase = null
+  let svcStarting = null
+  function tokenFromFile() {
+    // 外部服务：token 文件在 <dataDir>/service-token.json（§0.3，0600）——读回复用，删掉即轮换
+    const raw = readJsonSafe(join(dataDir, 'service-token.json'), null)
+    return raw && typeof raw.token === 'string' ? raw.token : ''
+  }
+  async function ensureService() {
+    if (svcBase) return svcBase
+    if (!svcStarting) {
+      if (serviceUrl) {
+        const token = tokenFromFile()
+        if (!token) {
+          log(
+            `service 模式：service-token.json 在 ${join(dataDir, 'service-token.json')} 读不出 token——` +
+              '工具调用会被 401 拒（fail-closed）；先把服务起好、token 落盘，再重载插件。',
+          )
+        }
+        svcStarting = Promise.resolve({ url: serviceUrl.replace(/\/+$/, ''), token })
+      } else {
+        // 自起：startServer 与本壳共用同一 <home>/.dsh-remember 布局；服务自己 claim 单例锁（非接管式，§0.7）
+        const home = dirname(dataDir)
+        if (join(home, '.dsh-remember') !== dataDir) {
+          log(
+            `service 模式自起要求 dataDir 是 <home>/.dsh-remember 布局（现在是 ${dataDir}）——` +
+              `自起服务会落在 ${join(home, '.dsh-remember')}；自定义 dataDir 请用 serviceUrl 指向按同目录起好的服务。`,
+          )
+        }
+        svcStarting = import('../service/server.mjs')
+          .then((m) => m.startServer({ home, port: 0 }))
+          .then((svc) => ({ url: `http://127.0.0.1:${svc.port}`, token: svc.token, svc }))
+      }
+    }
+    svcBase = await svcStarting
+    return svcBase
+  }
+
+  /** HTTP 面（X-Shihai-Token；§0.3）。返回 { status, json } 或 { transportError }（真话，不假装成功）。 */
+  async function svcJson(path, { method = 'GET', query, body } = {}) {
+    let svc
+    try {
+      svc = await ensureService()
+    } catch (err) {
+      return { transportError: `服务起不来：${String(err?.message ?? err).slice(0, 140)}` }
+    }
+    const url = new URL(svc.url + path)
+    for (const [k, v] of Object.entries(query ?? {})) {
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
+    }
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'x-shihai-token': svc.token,
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      })
+      let json = null
+      try {
+        json = await res.json()
+      } catch {
+        json = null
+      }
+      return { status: res.status, json }
+    } catch (err) {
+      return { transportError: String(err?.message ?? err).slice(0, 160) }
+    }
+  }
+
+  /* ---------------- 回执渲染（适配层只剥信封不决策；§0.1） ---------------- */
+  //
+  // 服务回执 = { v:1, ...命令层原样 }。工具回执剥掉 v:1 信封 → 与 inline 逐字同形。
+  // 传不到服务时给各工具 output schema 形状的 ok:false 回执（真话 note；形状与 inline 的
+  // 第二层隔离 REJECTS 同族，宿主校验层不会当坏结果拒）。
+  const SVC_FALLBACKS = {
+    memory_list: () => ({ ok: false, summary: '', items: [], note: '' }),
+    emotion_state: () => ({
+      ok: false,
+      dominant: '',
+      label: '',
+      level: 0,
+      levels: {},
+      coefficients: {},
+      items: [],
+      note: '',
+    }),
+    emotion_tune: () => ({ ok: false, id: '', emotion: '', from: 0, to: 0, note: '' }),
+    recall: () => ({ ok: false, items: [], note: '' }),
+  }
+  function receiptOf(key, got) {
+    const fallback = SVC_FALLBACKS[key] ?? (() => ({ ok: false, id: '', note: '' }))
+    if (got && got.transportError) return { ...fallback(), note: `识海服务连不上：${got.transportError}` }
+    if (got && got.json && isObj(got.json)) {
+      const receipt = { ...got.json }
+      delete receipt.v // HTTP 信封留给服务面；工具回执与 inline 逐字同形（§0.1）
+      return receipt
+    }
+    return { ...fallback(), note: `识海服务应答认不出（HTTP ${got?.status ?? '?'}）` }
+  }
+
+  /* ---------------- 七段注入（审旗②③）：外壳按轮 pull /sections，render 同步取缓存 ---------------- */
+  //
+  // sp.section 的 text 是同步口、HTTP 是异步——缓存放中间：attach 后一拍 + 每次写工具之后 +
+  // 慢轮询刷新；render 返回最近一次拉到的段文本（宁可旧一拍，不空一轮）。
+  const sectionCache = { at: 0, sections: null }
+  let refreshing = false
+  async function refreshSections() {
+    if (refreshing) return
+    refreshing = true
+    try {
+      const got = await svcJson('/sections', {})
+      if (got?.json?.ok && isObj(got.json.sections)) {
+        sectionCache.sections = got.json.sections
+        sectionCache.at = Date.now()
+      }
+    } catch {
+      /* 拉不动就用上一次的 */
+    } finally {
+      refreshing = false
+    }
+  }
+  const cachedSection = (key) => String(sectionCache.sections?.[key] ?? '')
+
+  const attached = new WeakMap()
+  function attachServiceSections(agent) {
+    if (!agent || attached.has(agent)) return false
+    const sp = agent?.ctx?.systemPrompt
+    if (!sp || typeof sp.section !== 'function') {
+      log('这台宿主的 agent.ctx 上没有 systemPrompt.section，账本段挂不上去（service 模式）')
+      return false
+    }
+    const cfg = getCfg()
+    const offs = []
+    const add = (name, order, key) => {
+      try {
+        const off = sp.section({ name, order, text: () => cachedSection(key), interpolate: false })
+        if (typeof off === 'function') offs.push(off)
+        else if (off && typeof off.dispose === 'function') offs.push(() => off.dispose())
+        return true
+      } catch (err) {
+        const why = String(err?.message ?? err).slice(0, 200)
+        if (why.includes('already registered')) {
+          // 上一次重载留下的注册还没收回（inline 同款处理，不当作失败）
+          log(`段名占着（${name}）：${why}`)
+          return true
+        }
+        log(`挂不上去（${name}）：${why}`)
+        return false
+      }
+    }
+    // 段名/顺序/开关与 inline attachSection 同一列（渲染源换成 /sections 缓存——审旗②③；
+    // 段内容的决策本体在服务的 status 命令层，深观层过滤经命令层自动继承，§0.10）
+    if (cfg.selfEnabled !== false) add('dsh-remember:self', clamp(cfg.selfSectionOrder, 1000, 9999), 'self')
+    if (cfg.narrationEnabled !== false) add('dsh-remember:narration', clamp(cfg.narrationSectionOrder, 1000, 9999), 'narration')
+    add('dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), 'unsettled')
+    if (cfg.curiosityEnabled !== false) add('dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), 'curiosity')
+    if (cfg.habitEnabled !== false) add('dsh-remember:habit', clamp(cfg.habitSectionOrder, 1000, 9999), 'habit')
+    if (cfg.streamEnabled !== false) add('dsh-remember:stream', clamp(cfg.streamSectionOrder, 1000, 9999), 'stream')
+    if (cfg.emotionSectionEnabled !== false) {
+      add(String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion')
+    }
+    add('dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), 'main')
+    if (!offs.length) return false
+    attached.set(agent, offs)
+    void refreshSections() // 挂上就拉一拍
+    return true
+  }
+
+  /* ---------------- 九工具的 service execute（回执逐字 = inline；scope/enabled 壳检查同判据同文案） ---------------- */
+
+  const svcExecutes = {
+    async remember(args, exec) {
+      const agent = exec?.agent
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的（设置 → 记得）。' }
+      if (!scopeOk(agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里（设置里的 allowRoots）。' }
+      const got = await svcJson('/remember', {
+        method: 'POST',
+        body: { cwd: agentCwd(agent), sessionId: agentSessionId(agent), ...args },
+      })
+      return receiptOf('remember', got)
+    },
+    async recall(args, exec) {
+      // 与 inline 同：recall 壳不做 enabled/scope 前置（外层注册闸管 scope）——参数原样上查询串
+      const query = {
+        q: args?.query,
+        limit: args?.limit,
+        kind: args?.kind,
+        group: args?.group,
+        full: args?.full === undefined ? undefined : args?.full ? 'true' : 'false',
+        deep: args?.deep === undefined ? undefined : args?.deep ? 'true' : 'false',
+        include_sealed: args?.include_sealed === undefined ? undefined : args?.include_sealed ? 'true' : 'false',
+        cwd: agentCwd(exec?.agent),
+        sessionId: agentSessionId(exec?.agent),
+      }
+      const got = await svcJson('/recall', { query })
+      return receiptOf('recall', got)
+    },
+    async forget(args, exec) {
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
+      const got = await svcJson('/forget', {
+        method: 'POST',
+        body: { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent), ...args },
+      })
+      return receiptOf('forget', got)
+    },
+    async memory_list(args, exec) {
+      const got = await svcJson('/memory_list', {
+        query: { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) },
+      })
+      return receiptOf('memory_list', got)
+    },
+    async emotion_state(args) {
+      const got = await svcJson('/emotion_state', { query: { limit: args?.limit } })
+      return receiptOf('emotion_state', got)
+    },
+    async emotion_tune(args) {
+      const got = await svcJson('/emotion_tune', { method: 'POST', body: { ...args } })
+      return receiptOf('emotion_tune', got)
+    },
+    async vikarma(args, exec) {
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
+      if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
+      const got = await svcJson('/vikarma', {
+        method: 'POST',
+        body: { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent), ...args },
+      })
+      return receiptOf('vikarma', got)
+    },
+    async narrate(args, exec) {
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
+      if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
+      const got = await svcJson('/narrate', {
+        method: 'POST',
+        body: { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent), ...args },
+      })
+      return receiptOf('narrate', got)
+    },
+    async transform(args, exec) {
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
+      if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
+      const got = await svcJson('/transform', {
+        method: 'POST',
+        body: { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent), ...args },
+      })
+      return receiptOf('transform', got)
+    },
+  }
+  // 写路径之后顺手刷一拍段缓存（「外壳按轮 pull」的最小兑现：每一轮工具调用都是一轮）
+  for (const key of ['remember', 'forget', 'narrate', 'transform', 'vikarma']) {
+    const raw = svcExecutes[key]
+    svcExecutes[key] = async (args, exec) => {
+      const receipt = await raw(args, exec)
+      void refreshSections()
+      return receipt
+    }
+  }
+
+  const [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool] =
+    toolSpecs(svcExecutes)
+
+  // 事件与段挂载（service 版）：范围外不挂段（工具闸在注册壳）；段缓存拉一拍 + 慢轮询兜底
+  ctx.effect(() => {
+    const off = ctx.on?.('agent/created', (payload) => {
+      // 事件给的是 { agent } 包装（inline 同一个坑，2026-11-01 实证）——先拆包
+      const agent = payload?.agent ?? payload
+      if (!getCfg().enabled) return
+      if (!scopeOk(agent)) return // 范围外：工具闸在注册壳（REJECTS），段不挂
+      attachServiceSections(agent)
+    })
+    // 插件中途重载时，已经活着的 agent 不会再有 agent/created —— 顺手给它们挂上（inline 同款扫一遍）
+    try {
+      for (const agent of safeGet('agents')?.list?.() ?? []) {
+        try {
+          if (getCfg().enabled && scopeOk(agent)) attachServiceSections(agent)
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      /* 没有 agents 服务就算了 */
+    }
+    // 段缓存慢轮询（10s，unref）：没有本地心跳，给「按轮 pull」补一个兜底拍
+    const timer = setInterval(() => {
+      void refreshSections()
+    }, 10_000)
+    if (typeof timer?.unref === 'function') timer.unref()
+    return () => {
+      try {
+        off?.()
+      } catch {
+        /* ignore */
+      }
+      try {
+        clearInterval(timer)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, 'dsh-remember: agent/created')
+
+  // 自起的服务随插件卸载收掉（external serviceUrl 不归本壳管）
+  ctx.effect(() => {
+    return () => {
+      const svc = svcBase?.svc
+      if (svc && typeof svc.close === 'function') {
+        svc.close().catch(() => {})
+      }
+    }
+  }, 'dsh-remember: service teardown')
+
+  // 设置页数据接口（/status /config /selftest /ui）不在 service 模式挂——那四条要本地账本，
+  // 本地没有（§0.7）；面板数据走识海服务自己的 HTTP 面（service/server.mjs）。
+  registerNineTools(ctx, [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool], {
+    instanceYielded,
+    scopeOk,
+    log,
+  })
+
+  log(
+    `service 模式 v${VERSION}：账本在识海服务侧（${serviceUrl || '本进程自起随机口'}，token=${join(dataDir, 'service-token.json')}）——` +
+      '工具/段走 HTTP，本地不碰账本（§0.7）；设置页 /dsh-remember/* 路由不挂（面板数据走服务面）。',
+  )
+
+  // 唤醒编排放宿主/amikar 侧不动（审旗③）：服务模式没有本地账本可读，不跑叫醒/情绪心跳；
+  // 返回形状与 inline 同形（宿主不看返回值，冒烟的驱动面在 inline 模式）。
+  return {
+    wakeBeat: async () => {},
+    wakeState: { lastWakeAt: 0, lastText: '', target: '', beats: 0, busy: false },
+  }
 }
 
 export function apply(ctx, baseConfig = {}) {
   const dataDir = String(baseConfig?.dataDir ?? '').trim() || join(resolveDshHome(), '.dsh-remember')
   const log = makeFileLogger(join(dataDir, 'dsh-remember.log'), { prefix: 'dsh-remember' }) // = book.files.log（book 在下两行才建）
 
-  let cfgCache = { at: 0, value: null }
-  /** 配置读带防御（批 D2）：BOM 剥离、解析失败亮日志并沿用上次读到的好的——
-   *  记事本存一次 BOM 就把 denyRoots 静默放空的病根堵上（ADR-0007 事故家族；
-   *  readJsonSafeSticky 是 11-12 自我段断供事故的现成药，这次喂到配置头上）。 */
-  function loadOverridesLogged() {
-    const raw = readTextSafe(book.files.config, '')
-    if (!raw.trim()) return {}
-    try {
-      const value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw)
-      return isObj(value) ? value : {}
-    } catch (err) {
-      log(`配置 config.json 解析失败（${String(err?.message ?? err).slice(0, 120)}）——沿用上次读到的好的；盘上原文别删，修好后自动接回。`)
-      const sticky = readJsonSafeSticky(book.files.config, {})
-      return isObj(sticky) ? sticky : {}
-    }
+  // R4 批 C：mode / serviceUrl 是 apply 期定值（baseConfig 读，dsh-body 的 tickMs/dataDir 同款先例）——
+  // 不进 DEFAULTS 清洗、不进 EDITABLE、不进设置页表单（R1D-08 族病预防：EDITABLE 与表单 1:1 对表钉）；
+  // config.json 热读改不动它们，改 mode = 重载生效（service/README.md 的部署口径）。
+  const mode = String(baseConfig?.mode ?? '').trim() === 'service' ? 'service' : 'inline'
+  const serviceUrl = String(baseConfig?.serviceUrl ?? '').trim()
+
+  // R4 批 C：service 模式外壳——九工具走 HTTP、七段按轮 pull /sections（审旗②③），本地不碰账本
+  //（§0.7：inline 与 service 不许同 dataDir 同跑；单例锁归服务，插件这头不 claim）。
+  if (mode === 'service') {
+    return applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl })
   }
 
-  function getCfg(force = false) {
-    const now = Date.now()
-    if (!force && cfgCache.value && now - cfgCache.at < REFRESH_MS) return cfgCache.value
-    const overrides = loadOverridesLogged()
-    const merged = sanitizeCfg({ ...DEFAULTS, ...(isObj(baseConfig) ? baseConfig : {}), ...(isObj(overrides) ? overrides : {}) })
-    merged.dataDir = dataDir
-    cfgCache = { at: now, value: merged }
-    return merged
-  }
+  // 配置读 / 启动组装收口到 lib/runtime-init.mjs（R4 批 C twin 收口；getCfg 等在 book 建好后解构）
 
   // Book：账本协议的显式状态（批③起，闭包状态都装在这里；字段表见 docs/g1-batch3-book-skeleton.md §1）
   const book = createBook({
@@ -414,6 +1269,19 @@ export function apply(ctx, baseConfig = {}) {
       log(`身体家目录不在（${moodDir}）——执受反射弧暂时写不出去；若 dsh-body 配了自定义 dataDir，这里会跟丢（R1A-06 记账，待宿主注入）`)
     }
   }
+
+  // R4 批 C：配置清洗 + 快/意图层启动读 + 镜像读面的单实现（service/server.mjs 同调这一份）。
+  // 行形状语义在共享模块里原样保真（R3A-001）：fastRaw=源裸行、intentRaw=归一化事件。
+  const runtimeInit = createRuntimeInit({ defaults: DEFAULTS, book, log, baseConfig })
+  const {
+    getCfg,
+    loadOverridesLogged,
+    resetCfgCache,
+    loadFastIndex,
+    loadIntentIndex,
+    fastAllEvents,
+    intentAllEvents,
+  } = runtimeInit
 
   // ---------------------------------------------------------------- 账本
 
@@ -552,31 +1420,8 @@ export function apply(ctx, baseConfig = {}) {
     return join(resolveDshHome(), '.dsh-body', 'body-events.jsonl')
   }
 
-  /** 副本里全部的快层事件（翻的时候用，不受索引上限管）。
-   *  R2（R1A-05）：改吃内存镜像 fastRaw（随 pull* 增量维护），不再每拍整读副本文件。 */
-  function fastAllEvents(now = Date.now()) {
-    const out = []
-    for (const raw of book.fastRaw) {
-      const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11，wire 常量住适配层）
-      if (ev) out.push(ev)
-    }
-    return out
-  }
-
-  /** 启动时把副本读进来：填索引，也记下哪些 id 已经抄过 */
-  function loadFastIndex(now = Date.now()) {
-    book.fastIndex = []
-    book.fastAllIds.clear()
-    book.fastRaw = [] // R2（R1A-05）：镜像随启动整读重建
-    const cap = clamp(getCfg().fastMaxEvents, 0, 5000)
-    for (const raw of readJsonLines(book.files.fast)) {
-      const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11，wire 常量住适配层）
-      if (!ev) continue
-      book.fastAllIds.add(ev.id)
-      book.fastRaw.push(raw)
-      book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
-    }
-  }
+  /** 快层读面（fastAllEvents/loadFastIndex）R4 批 C 起住 lib/runtime-init.mjs（共享单实现，
+   *  service/server.mjs 同调；fastRaw=源裸行的形状纪律见该模块头注）。 */
 
   /**
    * 从源文件增量抄新事件。返回抄了几条。
@@ -641,18 +1486,8 @@ export function apply(ctx, baseConfig = {}) {
     return 'chat'
   }
 
-  /** 副本里全部的意图事件（翻的时候用，不受索引上限管）。被撤回的原话在这里盖住。
-   *  R2（R1A-05）：改吃内存镜像 intentRaw（随 pull 系增删与启动整读维护），不再每拍整读副本文件。 */
-  function intentAllEvents(now = Date.now()) {
-    const out = []
-    for (const raw of book.intentRaw) {
-      const ev = normIntentEvent(raw, { now })
-      if (!ev) continue
-      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
-      out.push(ev)
-    }
-    return out
-  }
+  /** 意图层读面（intentAllEvents/loadIntentIndex）R4 批 C 起住 lib/runtime-init.mjs（共享单实现，
+   *  service/server.mjs 同调；intentRaw=归一化事件的形状纪律见该模块头注——R3A-001）。 */
 
   // ------------------------------------------------------- 受众（借自晴猫，2026-11-17）
   //
@@ -681,32 +1516,6 @@ export function apply(ctx, baseConfig = {}) {
 
   /** 受众可见性（批 B1 起住进 core/memory.js——recall 与 memory_list 共用同一条判定，
    *  两套实现迟早走出大肥鱼式的偏差；这里只 import，不再各写一份）。 */
-
-  /** 启动时把副本读进来：填索引，也记下哪些 id 已经抄过 */
-  function loadIntentIndex(now = Date.now()) {
-    book.intentIndex = []
-    book.intentAllIds.clear()
-    book.intentTombstoned.clear()
-    book.intentRaw = [] // R2（R1A-05）：镜像随启动整读重建（存全部归一得过的裸行，墓碑在读取面过滤）
-    const cap = clamp(getCfg().intentMaxEvents, 0, 5000)
-    const all = readJsonLines(book.files.intent)
-    // 第一遍先收墓碑：撤回行在原行后面落盘，先收齐再建索引才盖得住
-    for (const raw of all) {
-      const ev = normIntentEvent(raw, { now })
-      if (!ev) continue
-      book.intentRaw.push(raw)
-      const tk = book.intentTombKey(ev.mid)
-      if (tk) book.intentTombstoned.add(tk)
-    }
-    for (const raw of all) {
-      const ev = normIntentEvent(raw, { now })
-      if (!ev) continue
-      book.intentAllIds.add(ev.id)
-      // 被撤回的原话不进索引 —— 只留「撤回过」那行事实
-      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
-      book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
-    }
-  }
 
   /**
    * 从源文件们增量抄新消息，认成意图事件。返回抄了几条。
@@ -1332,444 +2141,68 @@ export function apply(ctx, baseConfig = {}) {
   const writeCommands = createWriteCommands({ book, log, cfg: getCfg, ledger: ledgerCommands })
   // 批 A 第五步：remember 决策本体（写路径最大块——curiosity/habit/skill 快通路 + self 锚门/顶位门 + 染色层 + refs 触碰）
   const rememberCommands = createRememberCommands({ book, log, cfg: getCfg, ledger: ledgerCommands, emo: emotionCommands })
-
-  const rememberTool = defineTool({
-    name: 'remember',
-    description:
-      '把一件要留下的事写进你自己的账本。' +
-      '三问能答就答（changes 改变了我什么／conflicts 跟旧的对上还是撞上／will_do 我会不会因此做得不一样）：' +
-      '答上的条才会被挂到明天开头，一条都没答的只进原话层，不会被翻出来。' +
-      'weight 是你现在觉得它有多重（0–1）：重的淡得慢（一个月才淡一半），轻的几天就淡下去。' +
-      'kind=self 写的是「我是谁／我在意／我不做」这类自我陈述，用 slot 指定槽位' +
-      '（identity 我是谁／cares 我在意／refuses 我不做，也可自己起新槽位名）：' +
-      '同槽位写新值，旧的那条会退下（不删，还翻得到，但不再在开头跟自己顶嘴）。' +
-      '挂了锚的槽例外（anchor 门）：anchor=true 挂锚必须先答三年问（anchor_why：这条三年后我还认不认、凭什么），' +
-      '答不上来不给挂；锚在位时不被没挂锚的新值顶掉，一个槽最多一条锚；' +
-      '换锚是大事——先让她点头，再带 replace_anchor=true + 三年问；退下的锚用 restore 传 id 随时捡回来。' +
-      '顶位门（whale-card P0-2）：同槽位写新值比在位的轻时，默认不顶、先挂「还没定的」旁边；掂过之后还是想顶就带 confirmed=true。' +
-      'kind=habit 写的是「在某个情境里我会照着做的事」，用 context 指定情境：' +
-      '同一个情境再写一次 = 这个习惯又发生了一次（第 2 次习惯成立，第 3 次起走快通路，' +
-      '不再跟别的条抢开头的位置）。' +
-      'kind=curiosity 写的是「我想知道什么」，用 context 指定主题：' +
-      '同一个主题再写一次 = 我又惦记了一遍（次数 +1）；answered=true 表示这个问题已经解答了，' +
-      '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
-      '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
-    parameters: toJsonSchema({
-      text: {
-        type: 'string',
-        required: true,
-        description: '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。',
-      },
-      kind: {
-        type: 'string',
-        required: false,
-        enum: KINDS,
-        description:
-          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）。默认 fact。',
-      },
-      slot: {
-        type: 'string',
-        required: false,
-        description:
-          'kind=self 时占哪个槽位：identity 我是谁／cares 我在意／refuses 我不做；也可以自己起新的槽位名（英文或中文都行，同一个名字归同一个槽位）。',
-      },
-      anchor: {
-        type: 'boolean',
-        required: false,
-        description:
-          'kind=self 专用：把这条挂成槽位的锚。挂锚必须答三年问（anchor_why）——「这条三年后我还认不认」，答不上来不给挂。一个槽最多一条锚。',
-      },
-      anchor_why: {
-        type: 'string',
-        required: false,
-        description: '三年问的回答：这条自我陈述三年后还认不认、凭什么。挂锚（anchor=true）时必填。',
-      },
-      replace_anchor: {
-        type: 'boolean',
-        required: false,
-        description:
-          'kind=self 专用：槽位已有锚时换锚用（配 anchor=true + anchor_why）。换锚是大事——先让她点头，再动手。旧锚退下但能 restore 捡回来。',
-      },
-      restore: {
-        type: 'string',
-        required: false,
-        description:
-          'kind=self 专用：把退下的某条自我陈述捡回来（传它的 id），它重新替这个槽说话。挂锚的条随时能捡；没挂锚的条在槽位有锚时捡不动。',
-      },
-      context: {
-        type: 'string',
-        required: false,
-        description:
-          'kind=habit 时写情境：在什么场合下我会照着做（一句短语，如「他问起记忆架构时」「每晚收工前」）。同一个情境再写一次 = 这个习惯又发生了一次；第 2 次习惯成立，第 3 次起走快通路（单独一段送到开头，不参与竞争）。' +
-          'kind=curiosity 时写主题：这件事我想知道什么（一句短语）。同一个主题再写一次 = 我又惦记了一遍（次数 +1）。' +
-          'kind=skill 时写名字：这门手艺叫什么（一句短语）。同一个名字再写一次 = 又成了一次；这次所在的工作目录会记进它的情境，两种**不同**的情境各成过一次，这条技能才成立（不是碰巧）。',
-      },
-      answered: {
-        type: 'boolean',
-        required: false,
-        description:
-          'kind=curiosity 时用：这个好奇已经解答了。解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。',
-      },
-      weight: { type: 'number', required: false, description: '现在觉得多重，0–1。不写按 0.5。' },
-      changes: {
-        type: 'string',
-        required: false,
-        description:
-          '第一问：这件事改变了我什么。kind=curiosity 时换个问法：知道了会改变我什么。',
-      },
-      conflicts: {
-        type: 'string',
-        required: false,
-        description:
-          '第二问：跟旧的对上了，还是撞上了。kind=curiosity 时换个问法：跟我已经知道的什么撞上了。',
-      },
-      will_do: {
-        type: 'string',
-        required: false,
-        description:
-          '第三问：我会不会因此做得不一样。kind=curiosity 时换个问法：下一步打算怎么试。',
-      },
-      known: {
-        type: 'string',
-        required: false,
-        description: '第四问：我知道了什么——这件事本身就够了，不用硬编改变；答上这条也算「想过了」。',
-      },
-      confirmed: {
-        type: 'boolean',
-        required: false,
-        description:
-          'kind=self 专用：想顶掉分量更重的旧我时才带（true = 我知道我在顶）。不带时，比在位的轻的新条自动挂「还没定的」，不硬顶。',
-      },
-      tags: { type: 'string', required: false, description: '几个词，方便以后捞。逗号或空格分开。' },
-      refs: {
-        type: 'string',
-        required: false,
-        description:
-          '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。',
-      },
-      private: {
-        type: 'boolean',
-        required: false,
-        description:
-          '写进深观层（识海路线图七）：这条不进任何开头注入、普通 recall 翻不到、瀑布流不提它的内容——只有 recall 带 deep=true（被直接问及、或你自己主动深观）才见。写下那一刻定死，不可解除。适合自我叙述与情绪记录里「只想留给自己」的那部分。',
-      },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
-        required: ['ok', 'id', 'note'],
-      },
-      render: (_args, out) => [
-        {
-          type: 'text',
-          text: out.ok ? `[记下了 ${out.id}${out.note ? ` · ${out.note}` : ''}]` : `[没记下：${out.note}]`,
-        },
-      ],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/remember.mjs（写路径最大块收编完成——九工具全部命令层化）
+  // R4 批 C：九工具的 execute 面注入（规格住模块级 toolSpecs——schema/description/output 逐字不变，
+  //  inline 与 service 双模式共用一份规格；scopeOk/agent 概念留在壳，回执逐字不变）。
+  const [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool] = toolSpecs({
+    remember: async (args, exec) => {      // 批 A：决策本体在 commands/remember.mjs（写路径最大块收编完成——九工具全部命令层化）
       const agent = exec?.agent
       if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的（设置 → 记得）。' }
       if (!scopeOk(agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里（设置里的 allowRoots）。' }
       return rememberCommands.remember(args, { cwd: agentCwd(agent), sessionId: agentSessionId(agent) })
     },
-  })
-
-  const recallTool = defineTool({
-    name: 'recall',
-    description:
-      '翻自己的账本。给 query 就按词找，不给就按现在的分量翻最重的几条。' +
-      '淡下去的条也在这里 —— 淡不等于删，问得具体就能捞回来。' +
-      '三条规矩先看：①给的是原文不是摘要（可信，但占地方）；' +
-      '②limit 是每一路的上限 —— 不指定 kind 时账本、快层、意图层各翻 limit 条，最多是 3 倍；' +
-      '③有字数闸：每条原文默认截到 recallItemMax 字、一次总共 recallMaxChars 字，超了会省，note 里会写省了什么。' +
-      '要原文全文就加 full=true。',
-    parameters: toJsonSchema({
-      query: { type: 'string', required: false, description: '想找什么，几个词就够。' },
-      limit: { type: 'number', required: false, description: '每一路最多给几条，默认 5；不指定 kind 时三路各这么多，别乱填大数。' },
-      kind: { type: 'string', required: false, enum: KINDS, description: '只看某一类。' },
-      group: { type: 'string', required: false, description: "只翻意图层里某个场：群号，或 'private' 只翻私聊。" },
-      include_sealed: { type: 'boolean', required: false, description: '连被按住的也翻出来，默认不。' },
-      full: { type: 'boolean', required: false, description: '要原文全文（默认每条截到 recallItemMax 字）。' },
-      deep: {
-        type: 'boolean',
-        required: false,
-        description: '深观（识海路线图七）：连 private 层的条也翻出来。不主动用——这是被直接问及、或你自己想看那一层时才带。深观不受受众机限制：private 层是你自己的层，不是「别的场」（2026-11-28 拍板，钉在 privacy.test）。',
-      },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: {
-          ok: { type: 'boolean' },
-          items: { type: 'array', items: { type: 'string' } },
-          echoed: { type: 'boolean', description: '这次翻到的记了一笔「被想起」没有。' },
-          origins: {
-            type: 'object',
-            description: '缘起链投影（定案 B）：id → 最近一次现行的 {lastSproutAt, lastQuery, with}。机器可读。',
-          },
-          resurrect: { type: 'string', description: '翻身位被翻出的那条 id（批 B1：零现行的老账给一次被想起的机会）。' },
-          note: { type: 'string' },
-        },
-        required: ['ok', 'items', 'note'],
-      },
-      render: (_args, out) => [
-        {
-          type: 'text',
-          text: out.ok
-            ? out.items.length
-              ? `[翻到 ${out.items.length} 条]\n${out.items.join('\n')}${
-                  out.echoed ? '\n（翻到的都记了一笔「被想起」—— 它们这几天会更热一点）' : ''
-                }`
-              : '[账本里没有对得上的]'
-            : `[翻不了：${out.note}]`,
-        },
-      ],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/recall.mjs（检索/排名/受众/染色/翻身位/执受/总量闸全身）。
+    recall: async (args, exec) => {      // 批 A：决策本体在 commands/recall.mjs（检索/排名/受众/染色/翻身位/执受/总量闸全身）。
       // 回执含条件字段 resurrect（翻身位触发时出现）——批 C 的 /recall HTTP 面原样透传（§0 契约 v:1）。
       return recallCommands.recall(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
     },
-  })
-
-  const forgetTool = defineTool({
-    name: 'forget',
-    description:
-      '把一条调轻或者按住。**没有删除** —— 淡、按、松开，原文永远还在原话层。' +
-      'fade 把分量减半（它自己会继续淡下去）；seal 按住（不参与排名，也不被翻出来）——' +
-      '给 until（如 30m/2h/3d）就是按到点自己松开，给 cond（另一条的 id）就是等那条翻篇才松开；' +
-      '都不给就按住不设条件。restore 松开（时间到/条件解除的按住不用 restore，它们自己会松）。',
-    parameters: toJsonSchema({
-      id: { type: 'string', required: true, description: '哪一条，id 从 recall 或 memory_list 拿。' },
-      mode: {
-        type: 'string',
-        required: true,
-        enum: ['fade', 'seal', 'restore'],
-        description: 'fade 调轻／seal 按住／restore 松开。',
-      },
-      until: {
-        type: 'string',
-        required: false,
-        description: '只在 mode=seal 时用：按多久，如 30m、2h、3d（到点自己松开，不用 restore）。',
-      },
-      cond: {
-        type: 'string',
-        required: false,
-        description:
-          '只在 mode=seal 时用：另一条记忆的 id（r_ 开头）。那条还活着这条就按住，等它翻篇（被新值顶下）这条就自己松开。',
-      },
-      why: { type: 'string', required: false, description: '为什么，写给自己看。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
-        required: ['ok', 'id', 'note'],
-      },
-      render: (_args, out) => [{ type: 'text', text: out.ok ? `[${out.note} ${out.id}]` : `[没成：${out.note}]` }],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/write.mjs（enabled 检查双份幂等：壳首保序，命令层自持）
+    forget: async (args, exec) => {      // 批 A：决策本体在 commands/write.mjs（enabled 检查双份幂等：壳首保序，命令层自持）
       if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
       return writeCommands.forget(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
     },
-  })
-
-  const listTool = defineTool({
-    name: 'memory_list',
-    description: '看看账本现在什么样：一共几条、哪几条最重、最近写了什么。不想要参数。',
-    parameters: toJsonSchema({}),
-    output: {
-      schema: {
-        type: 'object',
-        properties: {
-          ok: { type: 'boolean' },
-          summary: { type: 'string' },
-          items: { type: 'array', items: { type: 'string' } },
-          note: { type: 'string' },
-        },
-        required: ['ok', 'summary', 'items', 'note'],
-      },
-      render: (_args, out) => [
-        {
-          type: 'text',
-          text: out.ok
-            ? [`[账本] ${out.summary}`, ...out.items].join('\n')
-            : `[看不了：${out.note}]`,
-        },
-      ],
-    },
-    async execute(_args, exec) {
-      // 批 A：决策本体在 commands/ledger.mjs（activationCtx 全家 + 热路径缓存同车），这里只做适配
+    memory_list: async (_args, exec) => {      // 批 A：决策本体在 commands/ledger.mjs（activationCtx 全家 + 热路径缓存同车），这里只做适配
       return ledgerCommands.memoryList(_args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
     },
-  })
-
-  const emotionStateTool = defineTool({
-    name: 'emotion_state',
-    description:
-      '看我心里此刻攒出来的那些东西：机器从真实发生的事里认出来的情绪，按各自的半衰期淡下去。' +
-      '**这只是上次的我的笔记，不是我现在必须摆出的样子** —— 说出口的心情仍然是我当轮的判断。',
-    parameters: toJsonSchema({
-      limit: { type: 'number', required: false, description: '最近的几笔记几条，默认 8。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: {
-          ok: { type: 'boolean' },
-          dominant: { type: 'string' },
-          label: { type: 'string' },
-          level: { type: 'number' },
-          levels: { type: 'object' },
-          coefficients: { type: 'object' },
-          items: { type: 'array', items: { type: 'string' } },
-          note: { type: 'string' },
-        },
-        required: ['ok', 'dominant', 'label', 'level', 'levels', 'coefficients', 'items', 'note'],
-      },
-      render: (_args, out) => [
-        {
-          type: 'text',
-          text: out.ok
-            ? [
-                `[情绪] ${out.label} ${Number(out.level ?? 0).toFixed(2)}`,
-                ...(out.items ?? []),
-                '（这是上次的笔记。想让我真的说出口什么，还是当轮的判断。）',
-              ].join('\n')
-            : `[看不了：${out.note}]`,
-        },
-      ],
-    },
-    async execute(args) {
-      // 批 A：决策本体在 commands/emotion.mjs（情绪域命令层），这里只做适配
+    emotion_state: async (args) => {      // 批 A：决策本体在 commands/emotion.mjs（情绪域命令层），这里只做适配
       return emotionCommands.emotionState(args)
     },
-  })
-
-  const emotionTuneTool = defineTool({
-    name: 'emotion_tune',
-    description:
-      '改一种情绪在我这儿的系数 —— 从多少改到多少、为什么。' +
-      '**改权重的权力在我账上**：每一次改都往情绪流的账（emotion.jsonl）追加一行，只增不改。' +
-      '已经发生的那几笔不受影响（当时给的数写死在行里），改动只对往后的事生效。',
-    parameters: toJsonSchema({
-      emotion: {
-        type: 'string',
-        required: true,
-        enum: [...EMOTION_KINDS],
-        description: '改哪一种情绪。',
-      },
-      to: { type: 'number', required: true, description: '改成多少（0.1 到 3 之间）。' },
-      halfLife: { type: 'number', required: false, description: '顺便改半衰期（分钟，5 到 1440）。不填就不改。' },
-      reason: { type: 'string', required: true, description: '为什么改 —— 写给以后的我看。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: {
-          ok: { type: 'boolean' },
-          id: { type: 'string' },
-          emotion: { type: 'string' },
-          from: { type: 'number' },
-          to: { type: 'number' },
-          note: { type: 'string' },
-        },
-        required: ['ok', 'id', 'emotion', 'from', 'to', 'note'],
-      },
-      render: (_args, out) => [
-        {
-          type: 'text',
-          text: out.ok ? `[情绪] ${out.note}` : `[改不了：${out.note}]`,
-        },
-      ],
-    },
-    async execute(args) {
-      // 批 A：决策本体在 commands/emotion.mjs，这里只做适配
+    emotion_tune: async (args) => {      // 批 A：决策本体在 commands/emotion.mjs，这里只做适配
       return emotionCommands.emotionTune(args)
     },
-  })
-
-  const VIKARMA_REASONS = ['未触发', '语气偏离', '条件不成立']
-
-  const vikarmaTool = defineTool({
-    name: 'vikarma',
-    description:
-      '记一笔违熏：种子说「我会因此做得不一样」（will_do），但实际没做到。' +
-      '这不是删除，也不是调轻——只往违熏的账上追加一行，下次 recall 翻到这条时行尾会提醒。' +
-      'expected 自动取种子的 will_do，不用你填；reason 只能从三个枚举里挑。',
-    parameters: toJsonSchema({
-      seedId: { type: 'string', required: true, description: '哪条种子没兑现（r_ 开头）。' },
-      echoId: { type: 'string', required: false, description: '哪一次现行没兑现；不填就挂到最近一次。' },
-      reason: {
-        type: 'string',
-        required: true,
-        enum: VIKARMA_REASONS,
-        description: '未触发（该做没做）／语气偏离（做了但态度不对）／条件不成立（当时以为会做，情境没出现）。',
-      },
-      actual: { type: 'string', required: false, description: '实际做了什么，一句话，给自己看。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
-        required: ['ok', 'id', 'note'],
-      },
-      render: (_args, out) => [
-        { type: 'text', text: out.ok ? `[违熏记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
-      ],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/emotion.mjs。enabled 检查留壳首（保原始判定顺序：
+    vikarma: async (args, exec) => {      // 批 A：决策本体在 commands/emotion.mjs。enabled 检查留壳首（保原始判定顺序：
       // 关账 + 范围外同发时回「关着」）；scopeOk 在壳（agent 概念不进命令层）。
       if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
       if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
       return emotionCommands.vikarma(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
     },
-  })
-
-  const narrateTool = defineTool({
-    name: 'narrate',
-    description:
-      '思量：以第一人称写一段「我怎么看最近的自己」，落成思量条。' +
-      '思量逐条相续（自动接上一条的链），不覆盖任何东西；槽位被新值退下时也会盖演化链的章。' +
-      'refs 只收种子（r_ 开头）——事件（f_/i_）不是种子，要引用先 remember 成种子。' +
-      '答了四问的思量会挂进【思量】段；没答的翻得到、不挂段。',
-    parameters: toJsonSchema({
-      narrative: { type: 'string', required: true, description: '第一人称正文：我怎么看最近的自己。' },
-      refs: {
-        type: 'array',
-        items: { type: 'string' },
-        required: false,
-        description:
-          '引用的种子 id（r_ 开头）——这段思量从哪几条账上长出来的。' +
-          '可不填（无根之思：思量不必都从种子长出来），但长出来的要留 refs；给了就只认账上真存在的 r_。',
-      },
-      changes: { type: 'string', required: false, description: '第一问：这件事改变了我什么。' },
-      conflicts: { type: 'string', required: false, description: '第二问：跟旧的对上了，还是撞上了。' },
-      will_do: { type: 'string', required: false, description: '第三问：我会不会因此做得不一样。' },
-      known: { type: 'string', required: false, description: '第四问：我知道了什么。' },
-      weight: { type: 'number', required: false, description: '分量 0–1，默认 0.5。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
-        required: ['ok', 'id', 'note'],
-      },
-      render: (_args, out) => [
-        { type: 'text', text: out.ok ? `[思量记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
-      ],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/write.mjs（enabled/scope 检查留壳首保原始判定顺序）
+    narrate: async (args, exec) => {      // 批 A：决策本体在 commands/write.mjs（enabled/scope 检查留壳首保原始判定顺序）
       if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
       if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
       return writeCommands.narrate(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
     },
+    transform: async (args, exec) => {      // 批 A：决策本体在 commands/write.mjs（四类不收/已转化拒/旗回滚全在命令层）
+      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
+      if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
+      return writeCommands.transform(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
+    },
   })
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   /** 思量段（定案 A，2026-11-18）：链头最新一条的摘要 + 引种子数；due 时提示一句。
    *  思量由 AI 显式 narrate，系统只给时机——段里出现的一切都来自她自己的落笔。 */
@@ -1796,107 +2229,10 @@ export function apply(ctx, baseConfig = {}) {
     return statusCommands.currentStreamSection(now)
   }
 
-  const transformTool = defineTool({
-    name: 'transform',
-    description:
-      '转识成智：从一颗种子里提炼出「我从中明白了什么」。' +
-      '智落成 kind:wisdom 的节点（refs 指回原种子），原种子盖 transformed 旗——' +
-      '不删、recall 翻得到、行尾指路「已转化 → w_xxx」。' +
-      '一种子一转化；智本身可以再转（链式升华）。' +
-      '四类不收：self（用 supersedeSelf）、habit/curiosity/skill（各有自己的生命周期）。（R2 R1D-09 勘正：实列四类）',
-    parameters: toJsonSchema({
-      seedId: { type: 'string', required: true, description: '要转化的种子 id（r_ 或 n_ 或 w_）。' },
-      insight: { type: 'string', required: true, description: '「我从中明白了什么」——落成智的正文。' },
-      conflicts: { type: 'string', required: false, description: '第二问：跟旧的对上了，还是撞上了。' },
-      will_do: { type: 'string', required: false, description: '第三问：我会不会因此做得不一样。' },
-      known: { type: 'string', required: false, description: '第四问：我知道了什么。' },
-      weight: { type: 'number', required: false, description: '分量 0–1，默认 0.8。' },
-    }),
-    output: {
-      schema: {
-        type: 'object',
-        properties: { ok: { type: 'boolean' }, id: { type: 'string' }, note: { type: 'string' } },
-        required: ['ok', 'id', 'note'],
-      },
-      render: (_args, out) => [
-        { type: 'text', text: out.ok ? `[智记下了 ${out.id} · ${out.note}]` : `[没记下：${out.note}]` },
-      ],
-    },
-    async execute(args, exec) {
-      // 批 A：决策本体在 commands/write.mjs（四类不收/已转化拒/旗回滚全在命令层）
-      if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
-      if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
-      return writeCommands.transform(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })
-    },
-  })
 
-  ctx.effect(() => {
-    const disposers = []
-    // 第二层隔离的拒绝回执按各工具的 output schema 给 —— 范围外调用也得是合规回执，
-    // 缺必填字段（memory_list 的 summary、emotion_state 的 dominant/…、emotion_tune 的
-    // emotion/from/to）会被宿主校验层当坏结果（2026-11-16 重新接回）。
-    const OUT_OF_SCOPE_NOTE = '这条会话不在允许读写账本的目录里（设置里的 targetRoot／allowRoots）。'
-    const REJECTS = {
-      memory_list: () => ({ ok: false, summary: '', items: [], note: OUT_OF_SCOPE_NOTE }),
-      emotion_state: () => ({
-        ok: false,
-        dominant: '',
-        label: '',
-        level: 0,
-        levels: {},
-        coefficients: {},
-        items: [],
-        note: OUT_OF_SCOPE_NOTE,
-      }),
-      emotion_tune: () => ({ ok: false, id: '', emotion: '', from: 0, to: 0, note: OUT_OF_SCOPE_NOTE }),
-      vikarma: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
-      narrate: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
-      transform: () => ({ ok: false, id: '', note: OUT_OF_SCOPE_NOTE }),
-    }
-    for (const raw of [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool]) {
-      try {
-        // 第二层隔离：就算工具 somehow 出现在范围外的会话里，调用也过不去。
-        // remember 自己还会再查一次（那是第三层，管写）。
-        const reject = REJECTS[raw.name] ?? (() => ({ ok: false, id: '', items: [], note: OUT_OF_SCOPE_NOTE }))
-        const def = {
-          ...raw,
-          execute: async (args, exec) => {
-            if (instanceYielded()) {
-              return { ...reject(), note: '单例闸：这本账已由新实例接管，本实例只读（HMR/双开窗口）。' }
-            }
-            if (!scopeOk(exec?.agent)) {
-              log(
-                `拒绝了一次范围外的调用：${raw.name} · session=${agentSessionId(exec?.agent) || '?'} cwd=${agentCwd(exec?.agent) || '?'}`,
-              )
-              return reject()
-            }
-            return raw.execute(args, exec)
-          },
-        }
-        const d = ctx.tools.register(def)
-        if (typeof d === 'function') disposers.push(d)
-        else if (d && typeof d.dispose === 'function') disposers.push(() => d.dispose())
-      } catch (err) {
-        // 用 raw.name —— def 声明在 try 里，register 一抛错这里引用它会自己再炸一个
-        // ReferenceError，把整个注册循环打断、后面的工具全挂不上（2026-11-16 复核修的）
-        log(`工具注册失败 ${raw.name}：${String(err?.message ?? err).slice(0, 200)}`)
-      }
-    }
-    log(
-      disposers.length
-        ? `工具挂上了：remember / recall / forget / memory_list / emotion_state / emotion_tune / vikarma / narrate / transform（${disposers.length} 过）`
-        : '工具一个都没挂上',
-    )
-    return () => {
-      for (const d of disposers) {
-        try {
-          d()
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-  }, 'dsh-remember: tools')
+
+  // R4 批 C：注册壳收口为共享（service 模式同调；instanceYielded/scopeOk 由调用面注入）。
+  registerNineTools(ctx, [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool], { instanceYielded, scopeOk, log })
 
   // ---------------------------------------------------------------- 设置页数据
 
@@ -2121,7 +2457,7 @@ export function apply(ctx, baseConfig = {}) {
             return
           }
           atomicWriteJson(book.files.config, result.overrides)
-          cfgCache = { at: 0, value: null }
+          resetCfgCache() // R4 批 C：cfgCache 收进 runtime-init，置空走共享 reset（同义）
           const next = getCfg(true)
           // 范围可能刚被改小/改大：对着活着的会话重跑一遍隔离。
           sweepAgents()

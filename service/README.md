@@ -1,8 +1,9 @@
 # 识海服务壳（G-2 批 B · 12741 独立运作）
 
-> R3 批 B（G-2 施工稿 §批 B + §0 契约十条）。本目录是「脱离 DSH」的字面起点：
-> 同一个 Book（core/protocol/book.js）、同一组命令层（dsh-remember/commands/），
-> 由一个独立 Node 进程持有，HTTP 面绑 `127.0.0.1:12741`。零依赖（node:http + node 内置）。
+> R3 批 B（G-2 施工稿 §批 B + §0 契约十条）；R4 批 C（adapter 双模式 + 端到端字节级钉 + twin 收口）。
+> 本目录是「脱离 DSH」的字面起点：同一个 Book（core/protocol/book.js）、同一组命令层
+> （dsh-remember/commands/），由一个独立 Node 进程持有，HTTP 面绑 `127.0.0.1:12741`。
+> 零依赖（node:http + node 内置）。
 
 ## 部署铁律（§0.7，先读这段）
 
@@ -12,8 +13,40 @@
 
 服务化部署二选一：
 
-1. 宿主插件改 `mode:'service'`（批 C 的适配层，本批未做）；
+1. 宿主插件改 `mode:'service'`（批 C 已落地，见下节「mode 部署口径」）；
 2. 宿主**不装** dsh-remember 插件，由本服务单独持有账本。
+
+## mode 部署口径（R4 批 C）
+
+`mode: 'inline' | 'service'`（默认 `inline`，一切照旧）与 `serviceUrl` 是 **apply 期定值**：
+从宿主插件配置（baseConfig）读，与 dsh-body 的 `tickMs`/`dataDir` 同款先例——
+
+- **不进 EDITABLE、不进设置页表单**（R1D-08 族病预防：EDITABLE 与表单 1:1 对表钉不许破）；
+  手改 `<dataDir>/config.json` 里的 `mode`/`serviceUrl` 一律无效（热读不认它们）。
+- **改 mode = 重载生效**：改完宿主插件配置要重载/重启插件，不是 2 秒热更。
+- `mode:'service'` 时插件退化成一只转译外壳：九工具 execute 走 HTTP 打本服务
+  （`X-Shihai-Token`，§0.3），七段注入按轮 pull `GET /sections`（审旗③：外壳按轮注入；
+  受众不传 = 服务按账本现算，§0.2）；回执 = 命令层原样（HTTP 信封 `v:1` 由外壳剥掉）——
+  **回执逐字不变**（`test/dual-mode.e2e.test.mjs` 字节级钉 + 回执深比是判官）。
+- **本地不碰账本**（§0.7）：service 模式不 createBook、不 claim 单例锁、不跑拉取/叫醒心跳——
+  账本的每一行都由服务写；唤醒编排放宿主/amikar 侧不动（审旗③）。
+- `serviceUrl` 给了就用外部服务（token 读 `<dataDir>/service-token.json`——dataDir 必须
+  就是服务的账本目录）；没给则插件在本进程**自起随机口**（`startServer({ home, port: 0 })`，
+  服务自己非接管式 claim 锁；自起要求 dataDir 是 `<home>/.dsh-remember` 布局，自定义
+  dataDir 请用 serviceUrl 指向按同目录起好的服务）。自起的服务随插件卸载收掉。
+- token：服务首启动写在 `<dataDir>/service-token.json`（0600）；外壳每次启动读回复用，
+  删掉即轮换（服务侧重启后 token 不变）。
+- 设置页的 `/dsh-remember/*` 数据路由在 service 模式**不挂**（那四条要本地账本）；
+  面板数据走本服务的 HTTP 面。
+
+## 双模式端到端钉（§0.5/十三③，批 C 出生日在场）
+
+`dsh-remember/test/dual-mode.e2e.test.mjs`：同一命令序列（remember 带 refs → recall →
+narrate → transform → vikarma → forget → memory_list）临时 home 两跑——inline 直跑 vs
+service 模式走 HTTP——断言 memory.json / lines.jsonl / echo.jsonl / vikarma.jsonl **字节级
+一致**、intent.jsonl / fast.jsonl 按行 hash 一致（副本行带 copiedAt，G-1 批①②快照口径）；
+外加段挂载钉（审旗②：`/sections?audience=solo` 非空且七段齐全、外壳注入与回执逐字一致）与
+privacy 钉（§0.10：private 条在 service 模式的 her 面不出现，deep 才见）。
 
 ## 家目录与端口
 
@@ -43,6 +76,21 @@ SHIHAI_SERVICE_PORT=12741 node service/server.mjs
 
 编程面：`startServer({ home?, port?, host?, echo? })` → `{ port, host, close, token, tokenFile, home, dataDir }`
 （`port: 0` 取随机口，测试用；启动失败抛真话：锁被占 / 端口被占 / token 建不出）。
+
+## 路由（批 B 十条 + 批 C 补三条 = 十三条，全部过鉴权）
+
+| 路由 | 方法 | 说什么 |
+|---|---|---|
+| `/health` | GET | 三项自检（§0.4） |
+| `/status` | GET | 全内存口径 buildStatus（逐字段同 inline） |
+| `/remember` `/narrate` `/transform` `/vikarma` `/forget` | POST | 写路径五件（body 带 `cwd`/`sessionId` + 工具参数） |
+| `/recall` | GET | `q/limit/kind/group/full/deep/include_sealed` + `cwd/sessionId` |
+| `/sections` | GET | `audience=solo/private/group:<id>`（§0.2，缺省按账本现算） |
+| `/events` | GET | lines/echo/vikarma 字节游标增量 `{events, next}`（事件对象带 v:1） |
+| `/memory_list` `/emotion_state` | GET | 批 C 补（`cwd/sessionId` / `limit`）——九工具完整双模式 |
+| `/emotion_tune` | POST | 批 C 补（body 同 emotion_tune 工具参数）——九工具完整双模式 |
+
+回执 = 命令层原样 + `v:1` 信封（§0.1）；批 C 的三条新路由同款，冻结期不私扩字段。
 
 ## curl 全流程
 
@@ -76,6 +124,11 @@ curl -s -H "$H" -H "content-type: application/json" -d '{"narrative":"我看最�
 curl -s -H "$H" -H "content-type: application/json" -d '{"seedId":"r_xxx","insight":"我从中明白了……"}' $B/transform
 curl -s -H "$H" -H "content-type: application/json" -d '{"seedId":"r_xxx","reason":"未触发","actual":"这轮没做"}' $B/vikarma
 curl -s -H "$H" -H "content-type: application/json" -d '{"id":"r_xxx","mode":"fade"}' $B/forget
+
+# 批 C 补的三条（九工具完整双模式）
+curl -s -H "$H" "$B/memory_list?cwd=&sessionId="
+curl -s -H "$H" "$B/emotion_state?limit=8"
+curl -s -H "$H" -H "content-type: application/json" -d '{"emotion":"warm","to":1.2,"reason":"……"}' $B/emotion_tune
 ```
 
 回执 = 命令层原样（`ok/id/note/items/origins/resurrect?…`），HTTP 信封额外带 `v:1`
@@ -117,12 +170,18 @@ private 留痕行正文与 deep echo 的 query 出门前打码「（深观）」
 
 ## 已知边界（真话账）
 
-- 唤醒编排在宿主/amikar 侧（批 C 归属）：服务不叫醒，`/status` 的 wake 块 `enabled:false`。
-- `memory_list` / `emotion_state` / `emotion_tune` 本批无 HTTP 面（施工稿批 B 路由表如此）；
-  九工具的完整双模式在批 C。
+- 唤醒编排在宿主/amikar 侧（审旗③，批 C 不碰叫醒）：服务不叫醒，`/status` 的 wake 块
+  `enabled:false`；`mode:'service'` 的插件壳也不跑本地叫醒/情绪心跳（账本在服务，
+  情绪心跳在服务的 server.mjs 里）。
+- `mode:'service'` 下设置页的 `/dsh-remember/*` 路由不挂（要本地账本）；面板数据走服务面。
+  服务模式的隔离第三层（注册壳 scopeOk 闸）在场，第一二层（restrict/guard）未挂——范围外
+  会话的工具调用一律被 REJECTS 回执拒（同判据同文案），段不挂。
+- service 模式的外壳自起要求 `<home>/.dsh-remember` 布局；自定义 dataDir 用 `serviceUrl`。
 - `listWorkspaces` 恒空（服务没有宿主工作区注册表）。
 - 服务读面吃 fastRaw/intentRaw 内存镜像（R1A-05 纪律）；commands 层的整读版 fastAllEvents
   是 R1D-05 在账旧债（inline 同欠），服务面没背进新家。
 - 深观过滤的覆盖面与 inline 逐字对齐（hardAudNodes/searchable/visibleNodes）；`/status`
   里 `stars` 之外的 `self.slots`、`habits.candidates`、`sealed` 三处是 inline 既有的直读面，
   本批不扩大也不收窄（原样兑现同一组过滤 = §0.10 的字面要求）。
+- 初始化组装（配置清洗/快/意图层启动读/镜像读面）R4 批 C 起统一住
+  `dsh-remember/lib/runtime-init.mjs`（inline 与本壳同调，批 B 的同源双拷 twin 已删）。
