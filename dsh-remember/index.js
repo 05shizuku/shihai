@@ -188,6 +188,8 @@ const TOOL_NAMES = ['remember', 'recall', 'forget', 'memory_list', 'emotion_stat
 export const DEFAULTS = {
   /** 账本目录；留空 = <DSH_HOME>/.dsh-remember */
   dataDir: '',
+  /** 同伴的名字（星图中心那颗是谁）：随部署而异，不写死；留空显示「我」 */
+  companionName: '',
   /** 总开关。关了就只留工具，不再往任何会话开头挂东西 */
   enabled: true,
   /** 允许在哪条会话里读写账本；空数组 = 哪条都可以 */

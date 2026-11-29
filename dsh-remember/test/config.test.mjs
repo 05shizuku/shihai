@@ -21,7 +21,22 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(patch({ sproutBodyDailyTotalCap: 50 }).overrides.sproutBodyDailyTotalCap, 50)
   assert.ok(patch({ sproutBodyDailyTotalCap: 2 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '低于 3 拒')
   assert.ok(patch({ sproutBodyDailyTotalCap: 51 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '高于 50 拒')
-  assert.equal(Object.keys(EDITABLE).length, 56, 'EDITABLE 全集 56 键')
+  assert.equal(Object.keys(EDITABLE).length, 57, 'EDITABLE 全集 57 键')
+})
+
+// companionName（2026-11-29）：同伴的名字是配置数据不是常量——星图中心那颗是谁随部署而异。
+test('companionName 收字符串、截到 260、空值回默认', () => {
+  const patch = (p) => applyConfigPatch({ overrides: {}, effective: {}, patch: p })
+  assert.equal(EDITABLE.companionName, 'text', '白名单里是 text 型')
+  const r = patch({ companionName: '  阿雾  ' })
+  assert.equal(r.ok, true)
+  assert.equal(r.overrides.companionName, '阿雾', 'trim 后收')
+  const long = patch({ companionName: 'x'.repeat(300) })
+  assert.equal(long.ok, true)
+  assert.equal(long.overrides.companionName.length, 260, '超长截到 260')
+  const clear = applyConfigPatch({ overrides: { companionName: '阿雾' }, effective: { companionName: '阿雾' }, patch: { companionName: '' } })
+  assert.equal(clear.ok, true)
+  assert.ok(!('companionName' in clear.overrides), '空值 = 回默认（覆盖删掉）')
 })
 
 // 回归钉（2026-11-28 审核）：inRange 曾对所有数值键一律 Math.round——

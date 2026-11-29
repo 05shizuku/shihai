@@ -181,12 +181,18 @@
   // refs 指到事件层的（不是星）——档案里说清它是什么
   var REF_THING = { f_: '快层的一件事', i_: '意图层的一句话', e_: '情绪流的一笔', t_: '一笔调音' }
   var MODE_NAME = { graph: '星球 · 越靠球心越重要', starfield: '星盘 · 按种类分臂' }
-  var HINT = '<div class="hint">中心是 Amikar 自己——这片识海是她。点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
-    '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 颜色是种类（写下时的心情会染色）。</div>'
-  // 中心那颗是 Amikar 本人（不是账上的条）：始终在球心，点开看她的自我陈述与账本总览
-  var SELF_ID = '__amikar__'
+  // 中心那颗是同伴本人（不是账上的条）：始终在球心，点开看她的自我陈述与账本总览。
+  // 名字随数据（status.self.name = companionName 配置）——别人的不叫同一个名字；没配就显示「我」。
+  var SELF_ID = '__self__'
+  var selfName = '我'
+  function refreshName() { selfName = (S.st && S.st.self && S.st.self.name) || '我' }
+  function hintHtml() {
+    return '<div class="hint">中心是 ' + esc(selfName) + ' 自己——这片识海是' + (selfName === '我' ? '我' : '她') +
+      '。点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
+      '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 颜色是种类（写下时的心情会染色）。</div>'
+  }
   function selfStar() {
-    return { id: SELF_ID, kind: 'self', weight: 1, activation: 1, text: 'Amikar',
+    return { id: SELF_ID, kind: 'self', weight: 1, activation: 1, text: selfName,
       private: false, sealed: false, faded: false, superseded: false, transformed: false,
       thought: false, refs: [], prev: '', moodAt: null, touches: [], echoes: 0 }
   }
@@ -696,7 +702,7 @@
     tip.style.left = Math.min(sx + 16, window.innerWidth - 240) + 'px'
     tip.style.top = Math.max(58, sy - 46) + 'px'
     tip.innerHTML = st.id === SELF_ID
-      ? '<div class="mono">Amikar</div><div>这片识海自己</div><div style="color:#8fa0c9">点一下拉近</div>'
+      ? '<div class="mono">' + esc(selfName) + '</div><div>这片识海自己</div><div style="color:#8fa0c9">点一下拉近</div>'
       : '<div class="mono">' + esc(st.id) + '</div>' +
         '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + num(st.weight) + ' · 激活 ' + num(st.activation) + '</div>' +
         '<div style="color:#dfe6ff;word-break:break-word">' + esc(short(st, 40)) + '</div>' +
@@ -930,7 +936,7 @@
     var inj = st.injection || {}
     var e = st.emotion || {}
     var h = '<div class="sd-head"><span class="kindchip"><span class="dot" style="background:' + KIND_COLOR.self + '"></span>我</span>' +
-      '<span class="mono sd-id">Amikar · 这片识海自己</span></div>'
+      '<span class="mono sd-id">' + esc(selfName) + ' · 这片识海自己</span></div>'
     h += '<div class="sd-sec"><div class="t">此刻</div>'
     if (e.label) h += kv('情绪', '<span class="dot" style="background:' + (EMOTION_COLOR[e.dominant] || ACCENT) + '"></span> ' + esc(e.label) + (Number.isFinite(Number(e.level)) ? ' · ' + num(e.level, 2) : ''))
     else h += '<div class="hint">情绪还没醒。</div>'
@@ -952,7 +958,7 @@
     h += kv('原话', '<span class="mono">' + esc(st.rawLines || 0) + '</span> 行 · 挂载 <span class="mono">' + esc(inj.count || 0) + '</span> 次')
     h += kv('向上', '思量 <span class="mono">' + esc((st.narration || {}).count || 0) + '</span> · 智 <span class="mono">' + esc((st.wisdom || {}).count || 0) + '</span> · 执受今日 <span class="mono">' + esc((st.sprout || {}).today || 0) + '</span>')
     h += '</div>'
-    h += '<div class="hint" style="margin-top:8px">四周的星是她记下的——越靠我越重要。Esc 或点空白处退回。</div>'
+    h += '<div class="hint" style="margin-top:8px">四周的星是' + (selfName === '我' ? '我' : '她') + '记下的——越靠' + (selfName === '我' ? '我' : '她') + '越重要。Esc 或点空白处退回。</div>'
     return h
   }
   function renderStar() {
@@ -983,7 +989,7 @@
     lastDetailSig = sig
     var panel = $('p-star')
     var keep = panel.scrollTop
-    $('star-detail').innerHTML = isSelf ? selfDetailHtml() : (sel ? detailHtml(sel) : HINT)
+    $('star-detail').innerHTML = isSelf ? selfDetailHtml() : (sel ? detailHtml(sel) : hintHtml())
     panel.scrollTop = keep
   }
   function renderTimeline() {
@@ -1034,6 +1040,7 @@
     }
     Promise.all([get('/dsh-remember/status'), get('/dsh-body/status'), get('/dsh-qq-bridge/status')]).then(function (rs) {
       S.st = rs[0]; S.body = rs[1]; S.bridge = rs[2]
+      refreshName()
       renderAll()
     })
   }
@@ -1079,7 +1086,7 @@
   api.frame = function (ts) {
     try { step(ts == null ? Date.now() : ts) } catch (err) { lastErr = String((err && err.stack) || err) }
   }
-  api.setStatus = function (st) { S.st = st; renderAll() }
+  api.setStatus = function (st) { S.st = st; refreshName(); renderAll() }
   api.select = selectStar
   api.reset = resetView
   api.setMode = function (m) { viewMode = m === 'starfield' ? 'starfield' : 'graph'; renderMode() }

@@ -556,6 +556,7 @@ window.__ModuleLoader__.load({
       maxTextLength: '2000',
       recallMaxChars: '8000',
       recallItemMax: '400',
+      companionName: '',
       selfEnabled: true,
       selfSectionOrder: '8660',
       selfMaxChars: '400',
@@ -640,6 +641,7 @@ window.__ModuleLoader__.load({
         maxTextLength: String(cfg.maxTextLength ?? ''),
         recallMaxChars: String(cfg.recallMaxChars ?? '8000'),
         recallItemMax: String(cfg.recallItemMax ?? '400'),
+        companionName: String(cfg.companionName ?? ''),
         selfEnabled: cfg.selfEnabled !== false,
         selfSectionOrder: String(cfg.selfSectionOrder ?? ''),
         selfMaxChars: String(cfg.selfMaxChars ?? ''),
@@ -705,6 +707,7 @@ window.__ModuleLoader__.load({
         maxTextLength: numOrClear(form?.maxTextLength),
         recallMaxChars: numOrClear(form?.recallMaxChars),
         recallItemMax: numOrClear(form?.recallItemMax),
+        companionName: String(form?.companionName ?? '').trim(),
         selfEnabled: Boolean(form?.selfEnabled),
         selfSectionOrder: numOrClear(form?.selfSectionOrder),
         selfMaxChars: numOrClear(form?.selfMaxChars),
@@ -1387,6 +1390,7 @@ window.__ModuleLoader__.load({
 
       // 组四 我与思（18 键，默认收）：我是谁、我在想什么、我明白了什么
       const selfGroup = [
+        field('companionName', '她的名字', '（星图中心那颗是谁；随部署而异，留空显示「我」）', 140),
         toggle('selfEnabled', form?.selfEnabled !== false, '挂「我」这一段（排在「我记得的」前面）'),
         field('selfSectionOrder', '「我」段顺序', '', 78),
         field('selfMaxChars', '「我」段最长', '字', 72),

@@ -370,6 +370,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         habitSection: currentHabitSection(t),
       },
       self: {
+        // 同伴的名字（星图中心那颗是谁）：配置来的数据，不写死；留空页面显示「我」
+        name: String(c.companionName ?? '').slice(0, 40),
         slots: activeSelfNodes(book.nodes, t).map((n) => ({
           id: n.id,
           slot: n.slot,

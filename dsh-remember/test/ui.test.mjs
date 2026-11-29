@@ -99,6 +99,21 @@ test('status.stars 带档案明细：四路 axes / 四问 / 时间 / 按住三�
     assert.equal(self.anchorWhy, '三年后我也认', '三年问给到')
     assert.deepEqual(self.replaces, ['r_old'], '回滚栈给到（这条顶过谁）')
     assert.equal(self.prev, 'r_old', 'prevSelf 链给到')
+
+    // companionName 往返（2026-11-29）：同伴的名字是配置数据不是常量——POST 过去，status 带出来，
+    // 星图中心那颗是谁随部署而异（别人的不叫同一个名字）。
+    const postRes = fakeRes()
+    const body = Buffer.from(JSON.stringify({ companionName: '试海' }))
+    await routes.get('/dsh-remember/config').handler(
+      { method: 'POST', on(ev, fn) { if (ev === 'data') setImmediate(() => fn(body)); if (ev === 'end') setImmediate(fn) } },
+      postRes,
+    )
+    const posted = JSON.parse(postRes.body)
+    assert.equal(posted.ok, true, `companionName 配置收下了（拒的：${JSON.stringify(posted.rejected ?? [])}）`)
+    const st2res = fakeRes()
+    await routes.get('/dsh-remember/status').handler({ method: 'GET' }, st2res)
+    const st2 = JSON.parse(st2res.body)
+    assert.equal(st2.self.name, '试海', 'status.self.name 把名字带出来')
   } finally {
     if (realHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = realHome
@@ -181,7 +196,7 @@ function fakeStatus() {
     ok: true, now: new Date(now).toISOString(),
     summary: { total: 6 }, rawLines: 6, rawEchoes: 0,
     injection: { count: 3 },
-    self: { slots: [{ id: 'r_s1', slot: 'identity', label: '我是谁', text: '我是那种会留一手的人', weight: 0.9, anchor: true }] },
+    self: { name: '试海', slots: [{ id: 'r_s1', slot: 'identity', label: '我是谁', text: '我是那种会留一手的人', weight: 0.9, anchor: true }] },
     activation: { axes: { weight: 0.45, recency: 0.15, fit: 0.25, repeat: 0.15 } },
     echoes: { windowDays: 7 },
     narration: { count: 1 }, wisdom: { count: 1 }, sprout: { today: 0 },
@@ -213,7 +228,7 @@ test('ui.html 开机即渲染：连线（去重、双向邻接）、球心=重�
   const d = api()
   assert.equal(d.err, null, `渲染零报错（${d.err}）`)
   assert.equal(d.stars, 6, '喂进 6 条')
-  assert.equal(d.projected, 6, '5 条可见 + Amikar 本人在中心')
+  assert.equal(d.projected, 6, '5 条可见 + 同伴本人在中心')
   // 连线：r_a→r_b（引用）、r_c→r_b（链）＝ 2 根，去重后不翻倍
   assert.equal(d.edges, 2, `关系边数（${d.edges}）`)
   // 球心=重要：最重的 r_a 离球心最近
@@ -296,33 +311,45 @@ test('ui.html 点击拾取与关联行跳转（真事件路径：mousedown/mouse
   assert.equal(api().err, null, '全程零报错')
 })
 
-test('ui.html Amikar 本人在球心：拾取、点开不转镜头只推近、档案是她的自我陈述与账本', () => {
+test('ui.html 同伴本人在球心（名字随数据）：拾取、点开不转镜头只推近、档案是她的自我陈述与账本', () => {
   const { api, els } = loadPage()
   api.setStatus(fakeStatus())
   drive(api, 2)
   const vc = api.viewCenter()
-  // 拾取：画面正中点中的是她
-  assert.equal(api.pick(vc.x, vc.y), '__amikar__', '中心点中的是 Amikar')
-  const pos = api.starScreenPos('__amikar__')
+  // 拾取：画面正中点中的是她（内部 id 是中性的 __self__——名字不进 id）
+  assert.equal(api.pick(vc.x, vc.y), '__self__', '中心点中的是同伴本人')
+  const pos = api.starScreenPos('__self__')
   assert.ok(pos && Math.abs(pos.x - vc.x) < 2 && Math.abs(pos.y - vc.y) < 2, '她的屏坐标就在中心')
+  // 名字随数据（status.self.name = companionName 配置）：中心标签与提示都用它
+  api.reset(); drive(api, 4)
+  assert.ok(String(els['star-detail'].innerHTML).includes('中心是 试海'), '空档提示用配置里的名字')
   // 点她：镜头不转（她永远在正中），只推近锁定
   const rotYBefore = api().cam.rotY
-  api.select('__amikar__')
+  api.select('__self__')
   drive(api, 8)
   const d = api()
-  assert.equal(d.selected, '__amikar__', '选中了 Amikar')
+  assert.equal(d.selected, '__self__', '选中了同伴本人')
   assert.equal(d.locked, true, '锁定')
   assert.ok(Math.abs(d.cam.dist - 620) < 1, `推近（dist=${d.cam.dist}）`)
   assert.ok(Math.abs(d.cam.rotY - rotYBefore) < 0.001, '镜头没转（rotY 不动）')
-  // 档案：自我陈述 + 此刻情绪 + 账本总览
+  // 档案：名字 + 自我陈述 + 此刻情绪 + 账本总览
   const detail = els['star-detail'].innerHTML
-  assert.ok(detail.includes('Amikar'), '她的名字在')
+  assert.ok(detail.includes('试海 · 这片识海自己'), '她的名字在档案头')
   assert.ok(detail.includes('我是谁'), '槽位标签在')
   assert.ok(detail.includes('我是那种会留一手的人'), '自我陈述原文在')
   assert.ok(detail.includes('锚'), '锚旗在')
   assert.ok(detail.includes('平静'), '此刻情绪在')
   assert.ok(detail.includes('账本'), '账本总览在')
   assert.equal(d.err, null, '零报错')
+  // 没配名字（companionName 空）→ 回退显示「我」，不写死任何一个名字
+  const anon = fakeStatus()
+  anon.self = { slots: [] }
+  api.reset(); drive(api, 4)
+  api.setStatus(anon)
+  api.select('__self__'); drive(api, 8)
+  const anonDetail = els['star-detail'].innerHTML
+  assert.ok(anonDetail.includes('我 · 这片识海自己'), `没配名字回退「我」（${anonDetail.slice(0, 120)}）`)
+  assert.ok(anonDetail.includes('还没写过自我陈述'), '没有自我陈述时说明白去哪写')
 })
 
 test('ui.html 深观层显隐与模式切换：reveal 后入列、星盘模式照常投影', () => {

@@ -62,6 +62,8 @@ export const EDITABLE = {
   recallAudience: 'enum:off,soft,hard',
   /** 众缘和合的非线性跃升——识别海路线图五 */
   conditionsEnabled: 'boolean',
+  /** 同伴的名字：星图中心那颗是谁（随部署而异，不写死；留空显示「我」） */
+  companionName: 'text',
   /** 思量（定案 A，2026-11-18）：恒审思量是「我」自己的动作——系统只给时机 */
   narrationEnabled: 'boolean',
   /** 思量的到期间隔（天）：超过就提示「有一阵没这么看过自己了」 */
