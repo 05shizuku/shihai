@@ -16,6 +16,10 @@
 1. 宿主插件改 `mode:'service'`（批 C 已落地，见下节「mode 部署口径」）；
 2. 宿主**不装** dsh-remember 插件，由本服务单独持有账本。
 
+**部署/验收三件套（R5 验收准备件）**：[deploy/acceptance.mjs](deploy/acceptance.mjs)（「关 DSH 验收」curl
+全流程验收器，`--help` 看用法，`--selftest` 自检）· [deploy/OVERNIGHT.md](deploy/OVERNIGHT.md)（「跑一晚」
+执行清单）· [deploy/rollback.md](deploy/rollback.md)（回滚预案）。
+
 ## mode 部署口径（R4 批 C）
 
 `mode: 'inline' | 'service'`（默认 `inline`，一切照旧）与 `serviceUrl` 是 **apply 期定值**：
