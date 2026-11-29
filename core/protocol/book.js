@@ -323,6 +323,7 @@ export function pullFast(book, now, cfg, source) {
   if (!got || !got.exists) return 0
   const cap = clamp(cfg.fastMaxEvents, 0, 5000)
   let added = 0
+  let failed = false // R1（R1A-01）：本源本拍是否遭遇 append 失败 —— 败点即止步，游标不越位
   for (const raw of got.rows) {
     const ev = normFastEvent(raw, { now, defaultSource: book.bodySourceTag })
     if (!ev) continue
@@ -338,14 +339,23 @@ export function pullFast(book, now, cfg, source) {
         copiedAt: now,
       })
     } catch (err) {
-      book.log(`快层副本写不进去：${String(err?.message ?? err).slice(0, 160)}`)
-      continue
+      // R1（R1A-01）：败点即止步 —— 失败行与它后面的行不跳过；游标本拍不推进，
+      // 下一拍从断点重抄（本拍已成功的行靠 id 去重防重）。旧行为 continue +
+      // 游标照跳 got.next = 失败行永久丢失（与批 D12「下一拍重抄」注释矛盾）。
+      failed = true
+      book.log(`快层副本写不进去（本拍止步，下一拍重抄）：${String(err?.message ?? err).slice(0, 160)}`)
+      break
     }
     book.fastAllIds.add(ev.id) // 写成功后再记（批 D12）：append 失败不留僵尸 id，下一拍重抄
     book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
     added += 1
   }
-  if (added) {
+  // R1（R1A-01/R1A-03）游标推进语义：
+  //   正常拍：added>0 → 推进 got.next；reset（源被裁旧重写）即使零新增也要落游标，
+  //   钉到新文件尾 —— 否则 offset 恒越界，每拍整本重读（夜静时段空转）。
+  //   失败拍：游标不前进（内存与盘都不动），失败行下一拍重抄，已成功行靠 id 去重防重；
+  //   唯一例外 reset+失败：旧 offset 已失效，落 offset=0 重头重抄。
+  if (!failed && (added > 0 || got.reset)) {
     const nextCursor = {
       source,
       offset: got.next,
@@ -358,6 +368,16 @@ export function pullFast(book, now, cfg, source) {
       book.log(`快层游标写不进去：${String(err?.message ?? err).slice(0, 160)}`)
     }
     book.cursor.fast = nextCursor
+  } else if (failed && got.reset) {
+    const nextCursor = { source, offset: 0, at: now, copied: Number(state.copied) || 0 }
+    try {
+      atomicWriteJson(book.files.fastCursor, nextCursor)
+    } catch (err) {
+      book.log(`快层游标写不进去：${String(err?.message ?? err).slice(0, 160)}`)
+    }
+    book.cursor.fast = nextCursor
+  }
+  if (added > 0) {
     keepTail(book, book.files.fast, cap, '快层副本') // 裁旧（见 keepTail）
     book.log(`快层抄了 ${added} 条（源 ${source}）`)
   }
@@ -396,6 +416,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
     if (!got || !got.exists) continue
     const label = labelOf(source)
     let added = 0
+    let failed = false // R1（R1A-01）：本源本拍是否遭遇 append 失败 —— 败点即止步，游标不越位
     for (const rawRow of got.rows) {
       // 先认身份再分类：同一条消息只算一次（源被裁旧重写时，靠它认出「这条抄过了」）
       const id = intentIdFromMessage(rawRow, { source: label })
@@ -408,7 +429,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
         book.intentTombstoned.add(tk)
         book.intentIndex = book.intentIndex.filter((x) => !(x && x.mid && book.intentTombstoned.has(x.mid)))
       }
-      // 被撤回的原话只入档不进索引 —— 「撤回过」的事实行照常走
+      // 被撤回的原话不抄也不入索引（下方 continue 在 append 之前）—— 只抄「撤回登记行」本身，「撤回过」的事实靠它照常走（R1A-14 注释勘正）
       if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
       try {
         appendJsonLine(book.files.intent, {
@@ -432,18 +453,24 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
           copiedAt: now,
         })
       } catch (err) {
-        book.log(`意图层副本写不进去：${String(err?.message ?? err).slice(0, 160)}`)
-        continue
+        // R1（R1A-01）：败点即止步（同 pullFast）—— 失败行不跳过，游标本源本拍不推进，下一拍重抄。
+        failed = true
+        book.log(`意图层副本写不进去（本拍止步，下一拍重抄）：${String(err?.message ?? err).slice(0, 160)}`)
+        break
       }
       book.intentAllIds.add(ev.id) // 写成功后再记（批 D12）：append 失败不留僵尸 id，下一拍重抄
       book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
       added += 1
     }
-    newFiles[k] = { offset: got.next, copied: (state[k]?.copied || 0) + added, at: now }
+    // R1（R1A-01/R1A-03）：失败源游标不前进（reset+失败落 0 重头重抄）；正常源照 got.next，
+    // reset 即使零新增也要落游标（钉到新文件尾，防每拍越界重读整本）。
+    if (!failed || got.reset) {
+      newFiles[k] = { offset: failed ? 0 : got.next, copied: (state[k]?.copied || 0) + added, at: now }
+    }
     if (added) perSource.push(`${k.split('messages-').pop() ?? k} ${added}`)
     total += added
   }
-  if (total) {
+  if (total > 0 || Object.keys(newFiles).length > 0) {
     const nextCursor = { version: 2, at: now, files: { ...state, ...newFiles } }
     try {
       atomicWriteJson(book.files.intentCursor, nextCursor)
@@ -451,11 +478,13 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
       book.log(`意图层游标写不进去：${String(err?.message ?? err).slice(0, 160)}`)
     }
     book.cursor.intent = nextCursor
-    // 副本的裁旧：源那边自己也在裁（旧消息会从桥的文件里消失），所以副本留得比索引宽一点，
-    // 至少两千行 —— 源裁了之后，靠这份还能按词翻到旧事。0 = 不裁。
-    const copyCap = cap > 0 ? Math.max(cap, 2000) : 0
-    keepTail(book, book.files.intent, copyCap, '意图层副本')
-    book.log(`意图层抄了 ${total} 条（${perSource.join('，') || sources.length + ' 个源'}）`)
+    if (total > 0) {
+      // 副本的裁旧：源那边自己也在裁（旧消息会从桥的文件里消失），所以副本留得比索引宽一点，
+      // 至少两千行 —— 源裁了之后，靠这份还能按词翻到旧事。0 = 不裁。
+      const copyCap = cap > 0 ? Math.max(cap, 2000) : 0
+      keepTail(book, book.files.intent, copyCap, '意图层副本')
+      book.log(`意图层抄了 ${total} 条（${perSource.join('，') || sources.length + ' 个源'}）`)
+    }
   }
   return total
 }
@@ -779,12 +808,20 @@ export function sproutToBody(book, list, emoState, now, cfg) {
 export function loadEmotionIndex(book) {
   const got = readJsonLinesFrom(book.files.emotion, 0)
   const rows = []
+  const seen = new Set()
   for (const raw of got.rows) {
     const n = normEmotionLine(raw)
-    if (n) rows.push(n)
+    if (!n) continue
+    // R1（R1A-02）：按 id 去重 —— 双实例窗口（旧实例让位闸曾没盖住情绪心跳）可能让
+    // 同一事件在盘上落两行；整读不去重会让 foldEmotion 永久双计、重启后仍在。
+    // 与 refreshEmotion 的内存去重同口径：重复行只算一份。
+    const id = String(n.id ?? '')
+    if (id && seen.has(id)) continue
+    if (id) seen.add(id)
+    rows.push(n)
   }
   book.emotionRows = rows
-  book.emotionRowIds = new Set(rows.map((n) => String(n.id ?? '')).filter(Boolean))
+  book.emotionRowIds = seen
   book.emotionCursor = got.next
   return rows.length
 }
@@ -813,7 +850,8 @@ export function refreshEmotion(book) {
 /** feelTracker 落盘回读：silentUntil/streak 纯内存会被重启绕过（强通破闸）。
  *  小文件整存整取（atomicWriteJson）；写点只有 sproutToBody 的两处变更。 */
 export function loadFeelTracker(book) {
-  const saved = readJsonSafe(book.files.feel, null)
+  // R1（R1A-13）：粘读 —— 启动瞬撞镜像拷贝/瞬时读冲突时沿用上一份好的，执受静默期与连击冷却不许被清零
+  const saved = readJsonSafeSticky(book.files.feel, null)
   if (!isObj(saved)) return
   if (Number.isFinite(Number(saved.at))) book.feelTracker.at = Number(saved.at) || 0
   if (typeof saved.dominant === 'string') book.feelTracker.dominant = saved.dominant

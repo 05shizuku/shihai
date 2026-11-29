@@ -68,7 +68,7 @@ WebUI `http://127.0.0.1:5099`，OneBot 连接的 token 在
 
 ```
 messages-group-222222222.jsonl      ← 群 222222222 的
-messages-private-10001.jsonl   ← 和小鱼.的私聊
+messages-private-10001.jsonl   ← 和同伴的私聊（R1B-12 脱敏：昵称按 §十二 占位）
 messages-misc.jsonl                 ← 认不出场的（兜底，不该常见）
 ```
 
@@ -79,8 +79,8 @@ messages-misc.jsonl                 ← 认不出场的（兜底，不该常见�
 行形状（每行都自带 chatType/groupId/userId，下游不用猜）：
 
 ```
-{"at":1767000000000,"chatType":"private","userId":"10001","nickname":"小鱼.","text":"晚安","mid":"9001"}
-{"at":1767000000000,"chatType":"group","groupId":"222222222","userId":"10001","nickname":"小鱼.","text":"…","mid":"12345","atMe":false}
+{"at":1767000000000,"chatType":"private","userId":"10001","nickname":"同伴","text":"（一句原话占位）","mid":"9001"}
+{"at":1767000000000,"chatType":"group","groupId":"222222222","userId":"10001","nickname":"同伴","text":"…","mid":"12345","atMe":false}
 ```
 
 说清楚三件事：
@@ -181,7 +181,7 @@ image 段发出去（跟 `[发图:路径]` 是一路货，只是名字替她查�
 回话里的照片（`[发图:…]`）和表情包（`[表情:…]`）**不再跟文字挤在同一条消息里**：
 文字气泡先照常发，图再单独发一条。只有图没字时，那条就是唯一的一条。
 
-来历：2026-11-08 小鱼私下说的 —— 「咱一般都是表情包单独发的，不是和回的字一起发的哦」。
+来历：2026-11-08 同伴私下说的（原话按 §十二 分享纪律占位，大意：表情包一般单独发，不和回的字一起发）。
 之前图是挂在最后一段气泡上的（`toSegments(bubbles[last], images)`），所以她收到的是
 「嗯嗯～」和表情包糊在一条里。现在改成：气泡循环只发文字，`images` 收尾单独发一条
 （`index.js` 回话路径的异步块；文字和图之间隔 250ms，免得顺序倒过来）。

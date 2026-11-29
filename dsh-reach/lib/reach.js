@@ -289,11 +289,18 @@ export function parseUrge(obj, now = Date.now(), cfg = {}) {
   // 时钟偏快的灯会一直「新鲜」。未来 1 分钟以上的灯不叫（留 1 分钟容钟面小误差）。
   if (!Number.isFinite(lampAt) || lampAt > now + 60_000 || now - lampAt > freshMs) return { ok: false, why: '灯是旧的' }
   if (!String(obj.token ?? '').trim()) return { ok: false, why: '这盏灯没有票号' }
-  // 时段双保险：家里（urge.mjs）已经拦过一次安静时段，这里再拦一次——配置改错方向也出不了格
-  const startMin = parseHHMM(cfg.checkInWindowStart)
-  const endMin = parseHHMM(cfg.checkInWindowEnd)
-  if (startMin != null && endMin != null && !inWindow(startMin, endMin, new Date(Number(now)))) {
-    return { ok: false, why: '不在主动时段里' }
+  // 时段双保险：家里（urge.mjs）已经拦过一次安静时段，这里再拦一次——配置改错方向也出不了格。
+  // R1（R1C-04）：改用灯窗（lampWindow*，默认 07:30–23:30 对齐安静段约定，支持跨夜）——
+  // 旧口径借空手回合的主动窗（09:00–23:00），窗差时段（07:30–09:00 / 23:00–23:30）亮的灯
+  // 因保鲜 30 分钟 < 窗差而结构性丢失（早间问候/心事按日丢）。
+  const lampStart = parseHHMM(cfg.lampWindowStart ?? cfg.checkInWindowStart)
+  const lampEnd = parseHHMM(cfg.lampWindowEnd ?? cfg.checkInWindowEnd)
+  if (lampStart != null && lampEnd != null) {
+    const m = minutesOfDay(new Date(Number(now)))
+    const inLamp = lampStart <= lampEnd
+      ? m >= lampStart && m < lampEnd
+      : m >= lampStart || m < lampEnd // 跨夜窗（安静段 23:30–07:30）
+    if (!inLamp) return { ok: false, why: '不在灯时段里' }
   }
   return {
     ok: true,
@@ -327,10 +334,15 @@ export function parseGreet(obj, now = Date.now(), cfg = {}) {
   // 同 parseUrge：保鲜上界——未来的灯不叫（2026-11-28 审核补）
   if (!Number.isFinite(lampAt) || lampAt > now + 60_000 || now - lampAt > freshMs) return { ok: false, why: '灯是旧的（问候延后一轮，30 分钟内有效）' }
   if (!String(obj.token ?? '').trim()) return { ok: false, why: '这盏灯没有票号' }
-  const startMin = parseHHMM(cfg.checkInWindowStart)
-  const endMin = parseHHMM(cfg.checkInWindowEnd)
-  if (startMin != null && endMin != null && !inWindow(startMin, endMin, new Date(Number(now)))) {
-    return { ok: false, why: '不在主动时段里' }
+  // R1（R1C-04）：灯窗（同 parseUrge）—— 对齐安静段约定，支持跨夜
+  const lampStart = parseHHMM(cfg.lampWindowStart ?? cfg.checkInWindowStart)
+  const lampEnd = parseHHMM(cfg.lampWindowEnd ?? cfg.checkInWindowEnd)
+  if (lampStart != null && lampEnd != null) {
+    const m = minutesOfDay(new Date(Number(now)))
+    const inLamp = lampStart <= lampEnd
+      ? m >= lampStart && m < lampEnd
+      : m >= lampStart || m < lampEnd
+    if (!inLamp) return { ok: false, why: '不在灯时段里' }
   }
   return {
     ok: true,

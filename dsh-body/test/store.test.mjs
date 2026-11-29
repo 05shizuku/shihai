@@ -61,3 +61,24 @@ test('loadState：真坏才改名留证；读不动不动文件；state 随回�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// R1 钉（2026-11-29 · F1 止血批）：数组形态也是「账认不出来」（R1C-01）——
+// 旧代码 typeof === 'object' 放它穿过坏分支：静默返回「默认值+数字键」混合对象、
+// mood 游标不拨（几周情绪全量重放）。README 鼓励手改 state.json，手滑存成数组是现实触发面。
+test('R1 钉（R1C-01）：state.json 是数组形态 → 按真坏处理：留证 + onProblem + 默认起步', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'body-array-'))
+  try {
+    const mkDefault = () => ({ hunger: 25, moodEventsConsumed: 0 })
+    const f = join(dir, 'state.json')
+    writeFileSync(f, '[1,2,3]')
+    const events = []
+    const st = loadState(f, Date.now(), mkDefault, (e) => events.push(e))
+    assert.equal(st.hunger, 25, '数组形态按默认起步（不再产出数字键混合对象）')
+    assert.equal(events[0]?.broken, true, 'onProblem 标 broken（进留证+亮灯路）')
+    assert.ok(String(events[0]?.kept).endsWith('.bak'), '坏文件留证')
+    assert.ok(!existsSync(f), '原文件已改名让位')
+    assert.equal(events[0]?.state?.moodEventsConsumed, 0, 'state 随回调递出（游标拨号接线口）')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

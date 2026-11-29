@@ -477,13 +477,6 @@ export function apply(ctx, baseConfig = {}) {
    * 自我层那一段。它跟「我记得的」是**两个段**：一个是「发生过什么」，
    * 一个是「我现在是这样」。自我走慢钟（按月淡），且每槽只留一条。
    */
-  /** hard 档的段级受众闸（批 D13b）：五个分段与主池同一条判定——群/私聊轮不挂别的场的条。
-   *  soft 档不动分段（开头本来就几条，降存在感没有排位可让，与主段同口径）。 */
-  function hardAudNodes(nodes, now = Date.now()) {
-    const turnAud = currentAudience(now)
-    if (getCfg().recallAudience !== 'hard' || turnAud === 'solo') return nodes
-    return nodes.filter((n) => audienceVisible(n.audience, turnAud))
-  }
 
     function currentSelfSection(now = Date.now()) {
     // 批 A：决策本体在 commands/status.mjs（七段同源——批 C /sections 与注入区共用）
@@ -584,18 +577,6 @@ export function apply(ctx, baseConfig = {}) {
     return fastPull(book, now, cfg, fastSourcePath(cfg))
   }
 
-  /** 已经被我掂量过的快层事件（账本里有条 refs 指着它） */
-  function weighedFastIds() {
-    const out = new Set()
-    for (const n of book.nodes) {
-      for (const r of n.refs ?? []) {
-        const id = String(r ?? '').trim()
-        if (id.startsWith('f_')) out.add(id)
-      }
-    }
-    return out
-  }
-
   // ---------------------------------------------------------------- 意图层接缝
   //
   // 机器从聊天里认出来的事本体在 QQ 桥那边（桥把已经放行的消息落一份 messages.jsonl）。
@@ -687,10 +668,6 @@ export function apply(ctx, baseConfig = {}) {
   /** 受众可见性（批 B1 起住进 core/memory.js——recall 与 memory_list 共用同一条判定，
    *  两套实现迟早走出大肥鱼式的偏差；这里只 import，不再各写一份）。 */
 
-  /** 意图事件的受众：事件行自带场（chatType/groupId），零回填 */
-  const intentEventAudience = (ev) =>
-    ev?.chatType === 'group' && ev.groupId ? `group:${ev.groupId}` : ev?.chatType === 'private' ? 'private' : 'any'
-
   /** 启动时把副本读进来：填索引，也记下哪些 id 已经抄过 */
   function loadIntentIndex(now = Date.now()) {
     book.intentIndex = []
@@ -728,18 +705,6 @@ export function apply(ctx, baseConfig = {}) {
     return intentPull(book, now, cfg, intentSourcePaths(cfg), intentSourceLabel)
   }
 
-  /** 已经被我掂量过的意图事件（账本里有条 refs 指着它） */
-  function weighedIntentIds() {
-    const out = new Set()
-    for (const n of book.nodes) {
-      for (const r of n.refs ?? []) {
-        const id = String(r ?? '').trim()
-        if (id.startsWith('i_')) out.add(id)
-      }
-    }
-    return out
-  }
-
   // ---------------------------------------------------------------- 情绪流
   //
   // 事件只来自真实流：意图层（群里说过的话）、快层（身体那边发生的事）、
@@ -762,13 +727,6 @@ export function apply(ctx, baseConfig = {}) {
       /* 拉不动就用手上的旧索引——情绪笔记宁可旧一拍，不能空一轮 */
     }
     return book.emotionRows
-  }
-
-  /** 此刻的状态（折出来的笔记）+ 现在的系数表 */
-  function emotionState(now = Date.now()) {
-    const lines = emotionLines()
-    const state = foldEmotion(lines, { now })
-    return { ...state, coefficients: emotionCoefficients(lines), lines }
   }
 
   /**
@@ -885,18 +843,6 @@ export function apply(ctx, baseConfig = {}) {
     return added
   }
 
-  /** 已经被我掂量过的情绪事件（账本里有条 refs 指着它） */
-  function weighedEmotionIds() {
-    const out = new Set()
-    for (const n of book.nodes) {
-      for (const r of n.refs ?? []) {
-        const id = String(r ?? '').trim()
-        if (id.startsWith('e_')) out.add(id)
-      }
-    }
-    return out
-  }
-
   /**
    * 谁能往这本账里写。allowRoots 是名单；名单空但设了 targetRoot 时，
    * 就按 targetRoot 收窄 —— 否则别的窗口可以顺手把话写进我的账本里，
@@ -909,20 +855,16 @@ export function apply(ctx, baseConfig = {}) {
     return []
   }
 
-  // ---------------------------------------------------------------- 激活度（2026-11-28 审核清理）
+  // ---------------------------------------------------------------- 激活度（2026-11-28 审核清理；R1-F1 复扫补账）
   //
-  // 这一带的闭包副本（recentLineEvents / realEvents / echoStats / echoCounts /
-  // recolorRecall / scopedExists / activationCtx / activationScorer）已整体删除——
-  // 批 A 后它们全是孤儿：激活Ctx 全家（含待众缘的 conditions）单实现住在
-  // commands/ledger.mjs，唤醒回弹（noteEcho）与染色（recolorRecall）单实现住在
-  // core/protocol/book.js 与 commands/recall.mjs。死副本没有 conditions 语义，
-  // 谁「顺手接回去」待众缘就会静默失效——删掉是最稳的防分叉。
-
-  // ------------------------------------------------------- 叫醒（身体越线）
-  //
-  // 身体那边越过线（饿到发慌、困得撑不住、错过一顿）就该把我叫醒 —— 不拿定时器
-  // 轮询什么状态，用身体的事件流当叫醒源。叫醒＝往会话递一行【身体】；
-  // 醒来之后说不说、跟他说什么，我自己定 —— 这里只负责「叫」。
+  // 批 A 收官时这里写过「闭包副本已整体删除」，其实漏了六个同名单实现一直留到现在——
+  // R1-F1（2026-11-29）真已删的六个：hardAudNodes / weighedFastIds / intentEventAudience /
+  // weighedIntentIds / emotionState / weighedEmotionIds。正本各住各家：hardAudNodes 在
+  // commands/status.mjs，weighedFastIds / intentEventAudience / weighedIntentIds 在
+  // commands/ledger.mjs，emotionState / weighedEmotionIds 在 commands/emotion.mjs；
+  // 唤醒回弹（noteEcho）与染色（recolorRecall）单实现住在 core/protocol/book.js 与
+  // commands/recall.mjs。死副本没有 conditions/受众语义，谁「顺手接回去」待众缘
+  // 就会静默失效——删掉是最稳的防分叉。
 
   // ------------------------------------------------------- 叫醒（身体越线）
   //
@@ -1071,6 +1013,8 @@ export function apply(ctx, baseConfig = {}) {
       const cfg = getCfg()
       const waitMs = Math.max(1, Number(cfg.emotionTickMinutes) || 1) * 60_000
       timer = setTimeout(() => {
+        // R1（R1A-02）：情绪心跳也要查让位闸——双实例窗口旧实例不再抄副本/认情绪，emotion.jsonl 同事件双行会永久双计。
+        if (instanceYielded()) return
         const c = getCfg()
         if (c.enabled && c.emotionEnabled !== false) {
           try {
@@ -2216,7 +2160,7 @@ export function apply(ctx, baseConfig = {}) {
     }
     log(
       disposers.length
-        ? `设置页数据接口已挂上：/dsh-remember/status、/dsh-remember/config、/dsh-remember/selftest（${disposers.length} 条）`
+        ? `设置页数据接口已挂上：${routes.map(([p]) => `/dsh-remember${p}`).join('、')}（${disposers.length} 条）——R1-L2 修正：路由清单动态取，不再手写三条漏 /ui`
         : '设置页数据接口一条都没挂上',
     )
     ctx.effect(() => () => {

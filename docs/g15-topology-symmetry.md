@@ -26,7 +26,7 @@
 ## 2. 新-2 git 操作纪律（junction = 热改在役器官）
 
 - **推送通道（2026-11-25 起）**：GitHub Desktop 内嵌 git——
-  `C:\Users\10113\AppData\Local\GitHubDesktop\app-3.6.11\resources\app\git\cmd\git.exe`
+  `<GitHubDesktop 安装目录>\git\cmd\git.exe`（app-* 取最新；R1E-01 占位化 2026-11-29——原文含 Windows 用户名绝对路径，违反说明书 §十二）
   （版本 2.56.1，随 Desktop 更新换代，用前 glob app-* 取最新）。真历史/真对象库，
   优先于 REST 快照通道（REST 只在应急时用；REST 推送不写本地对象，事后
   `git fetch origin` 即愈——2026-11-25 已愈，浅引用限制作废）。

@@ -224,7 +224,7 @@ try {
   ok(h.tools.has('narrate'), '思量工具也注册上了')
   ok(h.tools.has('transform'), '转识成智工具也注册上了')
   ok(h.tools.has('emotion_state') && h.tools.has('emotion_tune'), '情绪流的两个工具也注册上了')
-  eq(h.routes.length, 3, '三条路由挂上了（status / config / selftest）')
+  eq(h.routes.length, 4, '四条路由挂上了（ui / status / config / selftest）——R1-L1 重钉（2026-11-29）：/ui 星图独立页上线（index.js registerRoutes 第四条）')
   ok(existsSync(join(dataDir, 'dsh-remember.log')), '日志文件写出来了')
 
   // 还没记事的时候：段文本是空的，但段落该挂还是要挂

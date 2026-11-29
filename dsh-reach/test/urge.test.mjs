@@ -69,7 +69,7 @@ test('parseUrge：不在主动时段不叫（安静时段双保险）', () => {
   const night = new Date(2026, 10, 16, 23, 45, 0, 0).getTime()
   const r = parseUrge(lamp({ at: night - MINUTE }), night, cfg)
   assert.equal(r.ok, false)
-  assert.match(r.why, /主动时段/)
+  assert.match(r.why, /灯时段/) // R1（R1C-04）：灯窗改用 lampWindow*（默认对齐安静段），文案同步
 })
 
 test('parseUrge：文件缺失/坏形不叫，不抛', () => {

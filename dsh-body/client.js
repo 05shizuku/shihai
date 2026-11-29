@@ -192,8 +192,15 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(formToPatch(form)),
           })
           const j = await r.json().catch(() => ({}))
-          if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
+          // R1（R1C-09）：400 的响应体里有 rejected 明细 —— 先读明细再谈成败；
+          // 「一错全不落盘」时其余对的键也要说清哪些没生效，别只甩「HTTP 400」。
           const rejected = Array.isArray(j.rejected) ? j.rejected : []
+          if (!r.ok) {
+            setNote(rejected.length
+              ? `有 ${rejected.length} 项没改成功：${rejected.map((x) => `${x.key}（${x.reason}）`).join('；')}${Array.isArray(j.accepted) && j.accepted.length ? `；其余 ${j.accepted.length} 项也因此未落盘` : ''}`
+              : `没改成：${j.error || `HTTP ${r.status}`}`)
+            return
+          }
           setNote(rejected.length
             ? `有 ${rejected.length} 项没改成功：${rejected.map((x) => `${x.key}（${x.reason}）`).join('；')}`
             : `改了：${(j.accepted ?? []).join('、') || '（没有变化）'}。两秒内生效。`)

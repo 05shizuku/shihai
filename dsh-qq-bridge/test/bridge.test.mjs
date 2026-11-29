@@ -21,6 +21,7 @@ import {
   isAllowedPrivate,
   isSelfTalkBubble,
   isToolCallMarker,
+  foreignPendingItems,
   looksGroupAddressed,
   privateReplyText,
   mediaLines,
@@ -830,4 +831,27 @@ test('bindTurn 兜底不认 turn + isVerified 只认证实（2026-11-28 回归�
   const k3 = p.bindTurn('【QQ】', '【QQ】丙说：在', null, 1800)
   assert.notEqual(k3, null, '原文全等兜到')
   assert.equal(p.isVerified(k3), true, '原文全等 = 证实')
+})
+
+// ------------------------------------------------- R1 钉（2026-11-29 · F1 止血批）：pending 读-并-账（R1B-04，查 12）
+test('R1 钉（R1B-04）：双实例窗口 pending 读-并-写 —— 别人新 mark 的保留，自己删掉的不复活', () => {
+  // 另一实例刚 mark 的（本实例没写过）→ 保留
+  const foreign = foreignPendingItems(
+    [{ key: 'q-1000-1', boundAt: 1000 }, { key: 'q-2000-2', primedAt: 2000 }],
+    ['q-1000-1'],
+    new Set(['q-1000-1']),
+  )
+  assert.deepEqual(foreign.map((x) => x.key), ['q-2000-2'], '盘上多出且本实例没写过的 → 保留')
+  // 本实例消费掉的（上拍写过、这拍内存没有）→ 不复活（无脑并账会造僵尸挂起，F1 冒烟实抓）
+  const resurrect = foreignPendingItems(
+    [{ key: 'q-1000-1', boundAt: 1000 }, { key: 'q-3000-3', boundAt: 3000 }],
+    [],
+    new Set(['q-1000-1', 'q-3000-3']),
+  )
+  assert.deepEqual(resurrect, [], '已消费/作废的挂起不复活')
+  // 首拍 known=null：宁保留不误删
+  const first = foreignPendingItems([{ key: 'q-1000-1', boundAt: 1000 }], [], null)
+  assert.deepEqual(first.map((x) => x.key), ['q-1000-1'], '首拍盘上有的全保留')
+  // 空入参不炸
+  assert.deepEqual(foreignPendingItems(null, null, null), [], '空入参 = 空挑选')
 })

@@ -28,7 +28,9 @@ import { dirname, normalize, resolve, sep } from 'node:path'
 export function normPath(p) {
   const s = String(p ?? '').trim()
   if (!s) return ''
-  return normalize(resolve(s)).replace(/[\\\\/]+$/, '').toLowerCase()
+  // R1（R1A-08）：转义写法与原版 lib/store.js 拉齐（[\\\\/] 在字符类里是重复元素，功能等价，
+  // 但「逐字同源」头注因此失准 —— 双源纪律要的是逐字同，不是行为同）。
+  return normalize(resolve(s)).replace(/[\\/]+$/, '').toLowerCase()
 }
 
 /** child 是否在 parent 里（或就是它）——allowRoots/denyRoots 的判定底座 */
@@ -126,8 +128,9 @@ export function appendJsonLine(file, value) {
 
 /** 读一行一条 JSON 的文件；坏行跳过，不因为一行坏了丢整本 */
 export function readJsonLines(file, maxLines = 0) {
-  const text = readTextSafe(file, '')
+  let text = readTextSafe(file, '')
   if (!text) return []
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1) // BOM 剥离（R1A-12，批 D2 家族）：jsonl 首行带 BOM 会整行解析失败被当坏行静默丢
   let lines = text.split('\n').filter(Boolean)
   if (maxLines > 0) lines = lines.slice(-maxLines)
   const out = []
@@ -186,8 +189,10 @@ export function readJsonLinesFrom(file, fromOffset = 0) {
     }
   }
   const complete = lastNl >= 0 ? buf.subarray(0, lastNl) : Buffer.alloc(0)
+  let text = complete.toString('utf8')
+  if (offset === 0 && text.charCodeAt(0) === 0xfeff) text = text.slice(1) // BOM 剥离（R1A-12）：BOM 只在文件头，offset>0 不可能有
   const rows = []
-  for (const line of complete.toString('utf8').split('\n')) {
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
       rows.push(JSON.parse(line))

@@ -18,7 +18,10 @@ export function resolveDshHome() {
 export function readTextSafe(file) {
   try {
     if (!file || !existsSync(file)) return null
-    return readFileSync(file, 'utf8')
+    const raw = readFileSync(file, 'utf8')
+    // R1（R1C-05）：BOM 剥离（批 D2 家族）—— PS 5.1 存一次带 BOM 的 config.json，
+    // 覆盖层整体静默失效（denyRoots 静默消失最重）。剥在 readTextSafe 一处，全家读口都吃到。
+    return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
   } catch {
     return null
   }
@@ -104,6 +107,13 @@ export function loadState(file, nowMs, makeDefault, onProblem = null) {
       }
     }
   }
+  if (raw && Array.isArray(raw)) {
+    // R1（R1C-01）：数组形态也是「账认不出来」—— typeof === 'object' 会放它穿过坏分支，
+    // 静默返回「默认值+数字键」混合对象且 mood 游标不拨（几周情绪全量重放）。
+    // README 鼓励手改 state.json，手滑存成数组是现实触发面；归入坏分支走留证+亮灯。
+    broken = true
+    raw = null
+  }
   if (!raw || typeof raw !== 'object') {
     const empty = makeDefault(nowMs)
     if (present) {
@@ -146,7 +156,13 @@ export function readBalance(balanceFile, dshHome) {
  */
 export function readMoodEvents(file, fromIndex = 0) {
   const text = readTextSafe(file)
-  if (text == null) return { events: [], nextIndex: fromIndex }
+  if (text == null) {
+    // R1（R1C-03）：文件在但读不动（blocked）≠ 文件不在（合法空）—— 游标拨号据此决定
+    // 要不要挂校准旗（无脑拨 0 会在恢复后全量重放几周情绪）。
+    let blocked = false
+    try { blocked = existsSync(file) } catch { blocked = false }
+    return { events: [], nextIndex: fromIndex, blocked }
+  }
   const lines = text.split(/\r?\n/).filter((l) => l.trim())
   const start = Number.isFinite(fromIndex) && fromIndex > 0 ? fromIndex : 0
   const events = []
@@ -158,7 +174,7 @@ export function readMoodEvents(file, fromIndex = 0) {
       /* 坏行跳过，不算崩 */
     }
   }
-  return { events, nextIndex: lines.length }
+  return { events, nextIndex: lines.length, blocked: false }
 }
 
 export function loadOverrides(stateDir) {

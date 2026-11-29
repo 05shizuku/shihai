@@ -41,7 +41,10 @@ export function ensureDir(dir) {
 
 export function readTextSafe(file, fallback = '') {
   try {
-    return readFileSync(file, 'utf8')
+    const raw = readFileSync(file, 'utf8')
+    // R1（R1C-05）：BOM 剥离（批 D2 家族）—— PS 5.1 存一次带 BOM 的 config.json，
+    // 覆盖层整体静默失效（denyRoots 静默消失最重）。剥在 readTextSafe 一处全家读口都吃到。
+    return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
   } catch {
     return fallback
   }
@@ -116,8 +119,17 @@ export function atomicWriteJson(file, data, mode = 0o600) {
 
 /** 统一成小写、正斜杠、无尾斜杠，用来比较"是不是同一棵树下面" */
 export function normPath(p) {
-  return String(p ?? '')
-    .trim()
+  // R1（R1C-07）：先 resolve 再归一 —— `..`/相对段此前原样存活，isUnder 的前缀比对
+  // 可被 `<root>\..\..` 骗过（denyRoots/targetRoot 隔离失效）。dsh-body 同名函数已用
+  // resolve（body store.js normPath），本件照抄家族时漏了这一刀。
+  let s = String(p ?? '').trim()
+  if (!s) return ''
+  try {
+    s = resolve(s)
+  } catch {
+    /* 非法路径按原样比对（维持旧行为，不因路径怪而崩） */
+  }
+  return s
     .replace(/\\/g, '/')
     .replace(/\/+$/, '')
     .toLowerCase()

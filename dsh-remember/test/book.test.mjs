@@ -2,11 +2,11 @@
 // 连击 3 次强制静默 2 小时、跨 60 分钟重置、静默期全跳。直接钉 core/protocol/book.js 的 sproutToBody。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createBook, loadEmotionIndex, loadFeelTracker, refreshEmotion, sproutToBody } from '../../core/protocol/book.js'
+import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, refreshEmotion, sproutToBody } from '../../core/protocol/book.js'
 import { makeNode } from '../../core/memory.js'
 
 const MIN = 60_000
@@ -205,4 +205,91 @@ test('emotionIndex：启动整读 + 增量拉取不重不漏，截断 reset 重�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+// ------------------------------------------------- R1 钉（2026-11-29 · F1 止血批）：游标推进语义与并发去重
+// 注：半批失败的「部分成功部分失败」门（R1A-01 的精确区分态）黑盒注不进失败（append 目标同文件），
+// 由「全败止步」钉 + reset 钉 + 代码评审合盖；模块级 mock 待 node>=20 兼容方案后再补（总账有记）。
+const fastRow = (at, text) => JSON.stringify({ at, kind: 'meal', text, source: 'dsh-body' })
+const fastRig = (tag) => {
+  const dir = mkdtempSync(join(tmpdir(), tag))
+  const bookDir = join(dir, 'book')
+  mkdirSync(bookDir, { recursive: true })
+  const book = createBook({ dataDir: bookDir, log: () => {}, dshHome: dir, bodyHome: join(dir, '.dsh-body'), rememberTag: 'dsh-remember', bodySourceTag: 'dsh-body' })
+  const cfg = { enabled: true, fastEnabled: true, fastMaxEvents: 100 }
+  return { dir, bookDir, book, cfg }
+}
+const cursorOf = (bookDir) => JSON.parse(readFileSync(join(bookDir, 'fast.cursor.json'), 'utf8'))
+
+test('R1 钉（R1A-03）：源被裁旧重写（reset）后零新增 → 游标照样落盘钉到新文件尾（旧行为：永不落、每拍越界重读整本）', () => {
+  const { dir, bookDir, book, cfg } = fastRig('book-curreset-')
+  try {
+    const srcFile = join(dir, 'body-events.jsonl')
+    writeFileSync(srcFile, [fastRow(T0 + 1000, '吃了一口'), fastRow(T0 + 2000, '又添了饭')].join('\n') + '\n')
+    assert.equal(pullFast(book, T0 + 3000, cfg, srcFile), 2, '首拍两行全抄')
+    const size1 = statSync(srcFile).size
+    assert.equal(cursorOf(bookDir).offset, size1, '首拍游标在尾')
+    writeFileSync(srcFile, fastRow(T0 + 1000, '吃了一口') + '\n') // 裁旧重写：更短 → offset > size → reset；唯一一行已抄过 → 零新增
+    const size2 = statSync(srcFile).size
+    assert.ok(size2 < size1, '构造 reset 前提：新文件更短')
+    assert.equal(pullFast(book, T0 + 4000, cfg, srcFile), 0, '零新增')
+    assert.equal(cursorOf(bookDir).offset, size2, 'R1A-03：reset 零新增也要落游标')
+    assert.equal(pullFast(book, T0 + 5000, cfg, srcFile), 0, '下一拍不再越界')
+    assert.equal(cursorOf(bookDir).offset, size2, '游标稳定')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R1 钉（R1A-01）：副本写不进去 → 本拍止步游标不越位；拆堵后重抄不丢行不重复', () => {
+  const { dir, bookDir, book, cfg } = fastRig('book-curstall-')
+  try {
+    const srcFile = join(dir, 'body-events.jsonl')
+    const copyFile = join(bookDir, 'fast.jsonl')
+    writeFileSync(srcFile, fastRow(T0 + 1000, '吃了一口') + '\n')
+    assert.equal(pullFast(book, T0 + 2000, cfg, srcFile), 1, '首拍正常抄')
+    // 堵死副本：只读属性让 appendJsonLine 必败（EPERM）——内容保得住，堵的是「写」不是「有」
+    chmodSync(copyFile, 0o444)
+    appendFileSync(srcFile, fastRow(T0 + 3000, '又添了饭') + '\n')
+    assert.equal(pullFast(book, T0 + 4000, cfg, srcFile), 0, '失败拍：added=0')
+    const size1 = statSync(srcFile).size
+    assert.ok(cursorOf(bookDir).offset < size1, '游标没有越过失败行')
+    chmodSync(copyFile, 0o644) // 拆堵
+    assert.equal(pullFast(book, T0 + 5000, cfg, srcFile), 1, '拆堵后补上第二行')
+    const ids = readFileSync(copyFile, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l).id)
+    assert.equal(ids.length, 2, '两行都在（首拍一行 + 重抄一行）——失败行没有被跳过丢失')
+    assert.equal(new Set(ids).size, 2, 'id 不重复')
+    assert.equal(cursorOf(bookDir).offset, statSync(srcFile).size, '游标最终钉到文件尾')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R1 钉（R1A-02）：emotion.jsonl 同 id 双行（双实例残留）→ 整读去重，折算不再双计', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'book-emodup-'))
+  try {
+    const bookDir = join(dir, 'book')
+    mkdirSync(bookDir, { recursive: true })
+    const emoFile = join(bookDir, 'emotion.jsonl')
+    writeFileSync(emoFile, [emoRow('e1', T0), emoRow('e1', T0 + 500), emoRow('e2', T0 + 1000)].join('\n') + '\n')
+    const book = createBook({ dataDir: bookDir, log: () => {}, dshHome: dir, bodyHome: join(dir, '.dsh-body'), rememberTag: 'dsh-remember', bodySourceTag: 'dsh-body' })
+    loadEmotionIndex(book)
+    assert.equal(book.emotionRows.length, 2, '双行只算一份')
+    assert.equal(book.emotionRows.filter((r) => r.id === 'e1').length, 1, 'e1 只留一行')
+    assert.equal(book.emotionRowIds.size, 2, 'id 集合口径一致')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R1 钉（R1A-13）：feel.json 读得动过一次后瞬间读不动 → sticky 沿用上一份好的，静默期不被清零', () => {
+  const { dir, book, cfg } = rig('book-sticky-')
+  try {
+    sproutToBody(book, [dyed('r_w1', 'warm')], CALM, T0, cfg)
+    sproutToBody(book, [dyed('r_t1', 'tense')], CALM, T0 + 10 * MIN, cfg)
+    sproutToBody(book, [dyed('r_d1', 'down')], CALM, T0 + 20 * MIN, cfg) // 触发静默并落盘
+    const good = book.feelTracker.silentUntil
+    assert.ok(good > 0, '静默已触发')
+    const book2 = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: join(dir, '.dsh-body'), rememberTag: 'dsh-remember', bodySourceTag: 'dsh-body' })
+    loadFeelTracker(book2)
+    assert.equal(book2.feelTracker.silentUntil, good, '好读：新 Book 回读静默期')
+    writeFileSync(join(dir, 'book', 'feel.json'), '{{{ 坏掉（瞬时读冲突/镜像半截的同款形状）', 'utf8')
+    const book3 = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: join(dir, '.dsh-body'), rememberTag: 'dsh-remember', bodySourceTag: 'dsh-body' })
+    loadFeelTracker(book3)
+    assert.equal(book3.feelTracker.silentUntil, good, 'R1A-13：坏读瞬间 sticky 保住静默期（非 sticky 会清零）')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

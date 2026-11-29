@@ -13,7 +13,7 @@
  * 群友问「为什么戳你不理我」，这是给她的回音。
  */
 
-import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +36,7 @@ import {
   isToolCallMarker,
   looksGroupAddressed,
   looksSendImageOrSticker,
+  foreignPendingItems,
   privateReplyText,
   splitBubbles,
   userText
@@ -117,7 +118,10 @@ const VERSION = String(PKG?.version ?? '0.0.0')
 
 function readJson(file, fallback) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) ?? fallback
+    const raw = readFileSync(file, 'utf8')
+    // R1（R1B-03）：BOM 剥离（批 D2 家族对齐）—— PS 5.1 存一次带 BOM 的 config.json，
+    // 整个桥按空配置静默待机（白名单空 = 桥哑），与「文件在但读不出必须响」相悖。
+    return JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw) ?? fallback
   } catch {
     return fallback
   }
@@ -520,21 +524,8 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
     }
   }
 
-  function atomicWriteJson(file, obj) {
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp` // tmp 带 pid+时刻（批 D5）
-    const fd = openSync(tmp, 'w')
-    try {
-      writeSync(fd, Buffer.from(JSON.stringify(obj, null, 2), 'utf8'))
-      try {
-        fsyncSync(fd)
-      } catch {
-        /* 个别文件系统不支持对文件 fsync —— 内容已写，rename 照走（批 D5 对齐 protocol） */
-      }
-    } finally {
-      closeSync(fd)
-    }
-    renameSync(tmp, file)
-  }
+  // atomicWriteJson 已上移模块级（R1B-02/R1-L3，2026-11-29）：writeLastEventAt（createBridge 内）
+  // 与 /config POST 共用同一份，不再是两个世界。
 
   function buildStatus() {
     return {
@@ -688,8 +679,10 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
                 log(`目标会话标题诊断失败：${String(e?.message ?? e).slice(0, 200)}`)
               }
             }
-          } catch {
-            st.sessions = []
+          } catch (e3) {
+            // R1（R1B-01）：此处无 st（那是 /status 路由闭包的变量）—— 旧写法自身再抛、掩盖原始错误
+            labelledOut = []
+            log(`会话清单标注失败：${String(e3?.message ?? e3).slice(0, 160)}`)
           }
           // 工作区清单（她 2026-11-15 提的：隔离改成跟「记得」一样的勾选）：注册表优先，文件兜底
           let wsRows = []
@@ -714,8 +707,9 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
             } catch { /* 没有就走 textarea 兜底 */ }
           }
           wsRowsOut = wsRows
-          listCache = { at: Date.now(), ready: true, sessions: st.sessions ?? [], workspaces: wsRows }
-        listCache = { at: Date.now(), ready: true, sessions: labelledOut, workspaces: wsRowsOut }
+          // R1（R1B-01，2026-11-29）：删原 717 死行 —— 它引用 /status 路由闭包里的 st（作用域不可达），
+          // 每次刷新必抛 ReferenceError 被外层 catch 吞掉，下一行永远执行不到，清单缓存热修整体失效。
+          listCache = { at: Date.now(), ready: true, sessions: labelledOut, workspaces: wsRowsOut }
       } catch {
         /* 刷新失败保留旧缓存 */
       } finally {
@@ -910,6 +904,26 @@ export async function groupContextLive(onebot, ev) {
   }
 }
 
+/** 原子写（tmp+rename，先 fsync 再换名；批 D5 对齐 protocol）。R1（R1B-02/R1-L3，2026-11-29）：
+ *  从 apply() 闭包上移到模块级 —— writeLastEventAt（createBridge 内）跨作用域调它必然
+ *  ReferenceError 被空 catch 吞掉，lastEventAt.json 从未落盘（v0.9.0「掉线补抄跨重启」整体失效）；
+ *  /config POST 同函数还因 writeSync 未导入而炸。两处同修：函数上移 + writeSync 补导入。 */
+function atomicWriteJson(file, obj) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp` // tmp 带 pid+时刻（批 D5）
+  const fd = openSync(tmp, 'w')
+  try {
+    writeSync(fd, Buffer.from(JSON.stringify(obj, null, 2), 'utf8'))
+    try {
+      fsyncSync(fd)
+    } catch {
+      /* 个别文件系统不支持对文件 fsync —— 内容已写，rename 照走（批 D5 对齐 protocol） */
+    }
+  } finally {
+    closeSync(fd)
+  }
+  renameSync(tmp, file)
+}
+
 export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, stickerDir = null, stickersOk = false }) {
   const prefix = String(cfg.promptPrefix ?? '【QQ】')
   // 表情库索引（v0.8.0）：启动时读一次 manifest.jsonl；库变了可以 reloadStickers() 重读。
@@ -1022,7 +1036,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       return [] // 文件不存在/读不了 = 首次启动或没权限心跳，不响
     }
     try {
-      const raw = JSON.parse(text)
+      const raw = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) // R1（R1B-03）：BOM 剥离
       return Array.isArray(raw?.items) ? raw.items : []
     } catch {
       let kept = ''
@@ -1042,12 +1056,28 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       return []
     }
   }
+  let lastPendingKeys = null // R1（R1B-04）：上拍写盘的 key 集 —— 区分「本实例删掉的」与「另一实例新加的」
   const writePendingFile = (p) => {
     if (!pendingFile) return
     try {
       // 原子写：pending 坏了 = 挂起全丢 = 回话没主（跟 config/heartbeat 一个待遇）
+      // R1（R1B-04，查 12）：读-并-写 —— 双实例/HMR 窗口不再整快照互覆。盘上多出来的条目
+      // 只有在「本实例从没写过它」时才保留（另一实例刚 mark 的）；本实例消费/作废掉的
+      // 挂起（上拍还在、这拍没了）不复活。首拍 known=null，宁保留不误删（单例闸保证写者很快唯一）。
+      let diskItems = []
+      try {
+        const rawText = readFileSync(pendingFile, 'utf8')
+        const raw = JSON.parse(rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText)
+        diskItems = Array.isArray(raw?.items) ? raw.items : []
+      } catch {
+        /* 盘上没有/坏了 = 从空并账（坏文件另有留证路径） */
+      }
+      const mine = p.entries()
+      const foreign = foreignPendingItems(diskItems, mine.map((it) => it.key), lastPendingKeys)
+      const items = [...mine, ...foreign]
+      lastPendingKeys = new Set(items.map((it) => String(it.key)))
       const tmp = `${pendingFile}.${process.pid}.tmp`
-      writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), items: p.entries() }))
+      writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), items }))
       renameSync(tmp, pendingFile)
     } catch {
       /* 存不上就存不上，挂起还在内存里活着 */
@@ -1169,7 +1199,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const lastEventAtFile = join(homeDir, 'lastEventAt.json')
   const readLastEventAt = () => {
     try {
-      const raw = JSON.parse(readFileSync(lastEventAtFile, 'utf8'))
+      const rawText = readFileSync(lastEventAtFile, 'utf8')
+      const raw = JSON.parse(rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText) // R1（R1B-03）：BOM 剥离
       const at = Number(raw?.at)
       return Number.isFinite(at) && at > 0 ? at : null
     } catch {
@@ -1179,7 +1210,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const writeLastEventAt = (at) => {
     try {
       atomicWriteJson(lastEventAtFile, { at }) // 原子写（批 D5）：撕裂的 lastEventAt 会让停机窗私聊永不补抄
-    } catch {}
+    } catch (err) {
+      // R1（R1B-02）：落盘失败不许静默 —— 「失败可见」是本仓自己的验收纪律
+      log(`lastEventAt 落盘失败（停机窗补抄起点靠它）：${String(err?.message ?? err).slice(0, 160)}`)
+    }
   }
   let lastEventAt = readLastEventAt() ?? Date.now()
   let backfilling = false

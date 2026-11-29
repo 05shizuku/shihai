@@ -20,7 +20,7 @@
  *   · 随时能关：enabled=false 或 设置页那个开关，一句话的事。
  *
  * 代价（写在 README 里，不粉饰）：每叫醒一次 = 一次模型调用 = 一次钱和一段上下文。
- * 所以默认一天最多两次，且他刚说过话的九十分钟里不叫。
+ * 所以默认一天最多三次（maxWakePerDay=3，R1C-11 勘正头注），且他刚说过话的九十分钟里不叫。
  *
  * 零依赖是刻意的：本插件用 `link:` 方式装在 profile 外面，Node 从真实路径往上
  * 找不到 profile 里的包（dsh-body / dsh-fish 同样零依赖）。
@@ -116,6 +116,11 @@ export const DEFAULTS = {
   checkInEveryMinutes: 360,
   checkInWindowStart: '09:00',
   checkInWindowEnd: '23:00',
+  /** R1（R1C-04）：灯的时段双保险独立窗 —— 对齐家里安静段（23:30–07:30，说明书附录「约定」档），
+   *  支持跨夜。旧口径错用主动窗（09:00–23:00）：窗差时段（07:30–09:00 / 23:00–23:30）亮起的
+   *  问候/心事灯因灯保鲜 30 分钟 < 窗差而结构性丢失。空手回合仍走 checkInWindow*（语义不同）。 */
+  lampWindowStart: '07:30',
+  lampWindowEnd: '23:30',
   /** 主动唤醒的共享池：空手 + 心事灯一道日上限（2026-11-17 并账） */
   maxWakePerDay: 3,
   /** 他刚说过话的这段时间里不叫（分钟） */
@@ -298,7 +303,9 @@ export function apply(ctx, baseConfig = {}) {
     const raw = readJsonSafe(stateFile, null)
     // 2026-11-27（跟 dsh-look 同款体检）：state.json 存在但读不出 = 挂起条目全丢，
     // 以前一声不响。现在留证 + 亮灯，别让下次正常写盖掉坏现场。
-    if (!raw || typeof raw !== 'object') {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      // R1（R1C-02）：数组形态也是「读不出能认的数」—— 穿过坏分支会静默空账（entries 全丢，
+      // 她留的话没有留证可捞）。归入本分支走留证+亮灯。
       if (fileExists(stateFile)) {
         const kept = backupBadFile(stateFile)
         try {
@@ -517,6 +524,8 @@ export function apply(ctx, baseConfig = {}) {
         // 永不返回 —— 心跳链是「跑完再排下一次」，一处挂死全插件停摆
         AbortSignal.timeout(30000),
       )
+      // R1（R1C-08）：await 返回后复查单例闸 —— HMR 接管后旧实例的 in-flight 落账不许写回旧账
+      if (instanceYielded()) return { ok: false, why: '单例闸：新实例已接管，in-flight 递送不再落账' }
       entry.status = STATUS.sent
       entry.sentAt = Date.now()
       entry.lastError = ''
@@ -563,6 +572,8 @@ export function apply(ctx, baseConfig = {}) {
         },
         AbortSignal.timeout(30000), // 同 deliver：挂死不得堵死心跳链
       )
+      // R1（R1C-08）：await 返回后复查单例闸（同 deliver）
+      if (instanceYielded()) return { ok: false, why: '单例闸：新实例已接管，in-flight 空手不再落账' }
       // 预算与静默窗只在成功后落账（③）：失败的重试不推后下一轮的静默窗口
       const dk = dayKey(now)
       if (state.wakeDay !== dk) {
@@ -614,6 +625,8 @@ export function apply(ctx, baseConfig = {}) {
         },
         AbortSignal.timeout(30000), // 同 deliver：挂死不得堵死心跳链
       )
+      // R1（R1C-08）：await 返回后复查单例闸（同 deliver）
+      if (instanceYielded()) return { ok: false, why: '单例闸：新实例已接管，in-flight 心事叫醒不再落账' }
       // 预算/票号/静默窗都在成功后落账（③）：失败的重试不烧配额、不推后静默窗、
       // 同票的灯下次还认得（票没烧）
       const dk = dayKey(now)
@@ -664,6 +677,8 @@ export function apply(ctx, baseConfig = {}) {
         },
         AbortSignal.timeout(30000),
       )
+      // R1（R1C-08）：await 返回后复查单例闸（同 deliver）
+      if (instanceYielded()) return { ok: false, why: '单例闸：新实例已接管，in-flight 问候叫醒不再落账' }
       const dk = dayKey(now)
       if (state.wakeDay !== dk) {
         state.wakeDay = dk
@@ -1313,7 +1328,8 @@ export function apply(ctx, baseConfig = {}) {
         /* ignore */
       }
     }
-    saveState(true)
+    // R1（R1C-08）：teardown 兜底落账前也查闸 —— 新实例已接管时不把旧内存账写回盘
+    if (!instanceYielded()) saveState(true)
   }
   teardown.runTick = runTick // 体检钉（2026-11-20）：冒烟直接驱动一次心跳——宿主不看返回值，无影响
   return teardown

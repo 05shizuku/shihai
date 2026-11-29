@@ -303,7 +303,16 @@ export function apply(ctx, baseConfig = {}) {
       // 恢复默认 = 「从现在起算」：游标拨到现有行数，历史行不再重折。
       try {
         const { moodFile: mf } = paths()
-        if (mf) empty.moodEventsConsumed = readMoodEvents(mf, 0).nextIndex
+        if (mf) {
+          const probe = readMoodEvents(mf, 0)
+          // R1（R1C-03）：mood 文件此刻读不动（blocked）≠ 空文件 —— 直接拨 0 会在磁盘
+          // 恢复后全量重放几周情绪。读不动时挂校准旗，下一拍可读先数行再消费，历史不重放。
+          empty.moodEventsConsumed = probe.nextIndex
+          empty.moodCursorNeedsCalibration = probe.blocked === true
+          if (probe.blocked) {
+            log('mood-events.jsonl 此刻读不动——游标先随默认值并挂校准旗，待可读后校准（不全量重放）')
+          }
+        }
       } catch {
         /* 数不出行数就按 0 起（重放回旧病），但不挡启动 */
       }
@@ -410,6 +419,15 @@ export function apply(ctx, baseConfig = {}) {
       energy: Number(st.energy) || 0,
     }
 
+    if (st.moodCursorNeedsCalibration) {
+      // R1（R1C-03）：上拍读不动挂的校准旗 —— 可读后先数清行数再消费，历史不重放
+      const full = readMoodEvents(moodFile, 0)
+      if (!full.blocked) {
+        st.moodEventsConsumed = full.nextIndex
+        st.moodCursorNeedsCalibration = false
+        log(`mood 游标校准：拨到现有 ${full.nextIndex} 行（历史不重放）`)
+      }
+    }
     const { events, nextIndex } = readMoodEvents(moodFile, st.moodEventsConsumed)
     for (const ev of events) {
       // 幻影 mood 修复（批 D9）：判「这一行真的动了状态」要看三个标量，不能看 lastMoodEvent——
@@ -421,7 +439,7 @@ export function apply(ctx, baseConfig = {}) {
         const kind = String(ev?.kind ?? '')
         const words =
           kind === 'sprout'
-            ? String(ev?.text ?? '心头一动').replace(/[0-9０-９]/g, '') // 外部文本不滤数，数字直达 system prompt（2026-11-28 审核补）
+            ? String(ev?.text ?? '心头一动').replace(/[0-9０-９]/g, '') // 外部文本只滤数字（出口统一洗，2026-11-28 补；R1C-10 勘正注释）
             : kind === 'praise'
               ? '有人夸了一句，心里亮了一下'
               : kind === 'insult'

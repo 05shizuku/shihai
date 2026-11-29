@@ -42,8 +42,11 @@ import {
 } from '../../core/memory.js'
 import { deriveStandingBodyStates, fastSummary, renderFastLine } from '../../core/fast.js'
 import { renderIntentLine, summarizeIntents } from '../../core/intent.js'
+// R1（R1D-01）：契合路 exists 信号修复——scopedExists 用了 isUnder 却没导入，
+// ReferenceError 被自身 catch 吞成恒 false，整路「文件还在吗」信号静默失灵
 import {
   exists,
+  isUnder,
   readJsonLines,
 } from '../../core/protocol/io.js'
 
@@ -152,7 +155,9 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
         const inScope = roots.some((r) => isUnder(abs, r)) || (cwd ? isUnder(abs, cwd) : false)
         if (!inScope) return false
         return exists(abs) === true
-      } catch {
+      } catch (err) {
+        // R1（R1D-01）：失败可见——原先 catch 里吞错无日志，信号坏了也查不出来
+        log(`契合路 exists 查不动：${String(err?.message ?? err).slice(0, 160)}——按「不在」答`)
         return false
       }
     }

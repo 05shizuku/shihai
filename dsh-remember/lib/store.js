@@ -144,8 +144,9 @@ export function keepTailLines(file, maxLines) {
 
 /** 读一行一条 JSON 的文件；坏行跳过，不因为一行坏了丢整本 */
 export function readJsonLines(file, maxLines = 0) {
-  const text = readTextSafe(file, '')
+  let text = readTextSafe(file, '')
   if (!text) return []
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1) // BOM 剥离（R1A-12，批 D2 家族）：jsonl 首行带 BOM 会整行解析失败被当坏行静默丢
   let lines = text.split('\n').filter(Boolean)
   if (maxLines > 0) lines = lines.slice(-maxLines)
   const out = []
@@ -204,8 +205,10 @@ export function readJsonLinesFrom(file, fromOffset = 0) {
     }
   }
   const complete = lastNl >= 0 ? buf.subarray(0, lastNl) : Buffer.alloc(0)
+  let text = complete.toString('utf8')
+  if (offset === 0 && text.charCodeAt(0) === 0xfeff) text = text.slice(1) // BOM 剥离（R1A-12）：BOM 只在文件头，offset>0 不可能有
   const rows = []
-  for (const line of complete.toString('utf8').split('\n')) {
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
       rows.push(JSON.parse(line))

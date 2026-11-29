@@ -662,6 +662,23 @@ export class PendingReplies {
 /** 会话那头的 assistant 消息抽出人话。只认 type==='text' 的正文块 ——
  * thinking 块（type==='thinking'）是思考过程，绝不往外发（2026-11-04 教训：
  * 旧版把整个 content 里带 text 的块都拼了，思考全发进了群里）。 */
+/** R1（R1B-04，2026-11-29）：pending 读-并-写的「外来条目」挑选（纯函数，便于并发钉）。
+ *  挂起是会消费的账（take/作废后从内存消失），所以不能无脑并账 —— 无脑并会把本实例
+ *  刚消费掉的挂起从盘上复活（F1 冒烟实抓）。规则：
+ *  盘上有、本实例内存没有 —— 上拍写盘时也不在（knownKeys 不含）→ 另一实例刚 mark 的，保留；
+ *  上拍还在、这拍没了（knownKeys 含）→ 本实例删掉的，不复活；首拍 knownKeys=null 宁保留不误删。 */
+export function foreignPendingItems(diskItems, mineKeys, knownKeys) {
+  const mine = new Set((Array.isArray(mineKeys) ? mineKeys : []).map(String))
+  const known = knownKeys ? new Set([...knownKeys].map(String)) : null
+  return (Array.isArray(diskItems) ? diskItems : []).filter((it) => {
+    if (!it || it.key == null) return false
+    const k = String(it.key)
+    if (mine.has(k)) return false
+    if (known && known.has(k)) return false
+    return true
+  })
+}
+
 export function assistantText(message) {
   const c = message && message.content
   if (typeof c === 'string') return c.trim()
