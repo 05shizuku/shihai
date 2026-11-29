@@ -181,11 +181,13 @@ function fakeStatus() {
     ok: true, now: new Date(now).toISOString(),
     summary: { total: 6 }, rawLines: 6, rawEchoes: 0,
     injection: { count: 3 },
+    self: { slots: [{ id: 'r_s1', slot: 'identity', label: '我是谁', text: '我是那种会留一手的人', weight: 0.9, anchor: true }] },
     activation: { axes: { weight: 0.45, recency: 0.15, fit: 0.25, repeat: 0.15 } },
     echoes: { windowDays: 7 },
     narration: { count: 1 }, wisdom: { count: 1 }, sprout: { today: 0 },
     config: { effective: { enabled: true } },
-    logs: [], fast: { recent: [] }, intent: { recent: [] }, emotion: { recent: [] },
+    emotion: { recent: [], label: '平静', dominant: 'calm', level: 0.3 },
+    logs: [], fast: { recent: [] }, intent: { recent: [] },
     stars: [
       { ...base, id: 'r_a', text: '最重要的一条，沉在球心', weight: 0.9, activation: 0.9, refs: ['r_b'] },
       { ...base, id: 'r_b', text: '被引用的外围一条', weight: 0.3, activation: 0.2 },
@@ -211,7 +213,7 @@ test('ui.html 开机即渲染：连线（去重、双向邻接）、球心=重�
   const d = api()
   assert.equal(d.err, null, `渲染零报错（${d.err}）`)
   assert.equal(d.stars, 6, '喂进 6 条')
-  assert.equal(d.projected, 5, '深观层隐着——只投影 5 条')
+  assert.equal(d.projected, 6, '5 条可见 + Amikar 本人在中心')
   // 连线：r_a→r_b（引用）、r_c→r_b（链）＝ 2 根，去重后不翻倍
   assert.equal(d.edges, 2, `关系边数（${d.edges}）`)
   // 球心=重要：最重的 r_a 离球心最近
@@ -294,18 +296,47 @@ test('ui.html 点击拾取与关联行跳转（真事件路径：mousedown/mouse
   assert.equal(api().err, null, '全程零报错')
 })
 
+test('ui.html Amikar 本人在球心：拾取、点开不转镜头只推近、档案是她的自我陈述与账本', () => {
+  const { api, els } = loadPage()
+  api.setStatus(fakeStatus())
+  drive(api, 2)
+  const vc = api.viewCenter()
+  // 拾取：画面正中点中的是她
+  assert.equal(api.pick(vc.x, vc.y), '__amikar__', '中心点中的是 Amikar')
+  const pos = api.starScreenPos('__amikar__')
+  assert.ok(pos && Math.abs(pos.x - vc.x) < 2 && Math.abs(pos.y - vc.y) < 2, '她的屏坐标就在中心')
+  // 点她：镜头不转（她永远在正中），只推近锁定
+  const rotYBefore = api().cam.rotY
+  api.select('__amikar__')
+  drive(api, 8)
+  const d = api()
+  assert.equal(d.selected, '__amikar__', '选中了 Amikar')
+  assert.equal(d.locked, true, '锁定')
+  assert.ok(Math.abs(d.cam.dist - 620) < 1, `推近（dist=${d.cam.dist}）`)
+  assert.ok(Math.abs(d.cam.rotY - rotYBefore) < 0.001, '镜头没转（rotY 不动）')
+  // 档案：自我陈述 + 此刻情绪 + 账本总览
+  const detail = els['star-detail'].innerHTML
+  assert.ok(detail.includes('Amikar'), '她的名字在')
+  assert.ok(detail.includes('我是谁'), '槽位标签在')
+  assert.ok(detail.includes('我是那种会留一手的人'), '自我陈述原文在')
+  assert.ok(detail.includes('锚'), '锚旗在')
+  assert.ok(detail.includes('平静'), '此刻情绪在')
+  assert.ok(detail.includes('账本'), '账本总览在')
+  assert.equal(d.err, null, '零报错')
+})
+
 test('ui.html 深观层显隐与模式切换：reveal 后入列、星盘模式照常投影', () => {
   const { api, els } = loadPage()
   api.setStatus(fakeStatus())
   drive(api, 2)
-  assert.equal(api().projected, 5, '初始隐着深观层')
+  assert.equal(api().projected, 6, '初始隐着深观层（5 可见 + Amikar）')
   els.reveal.handlers.click[0]()
   drive(api, 2)
-  assert.ok(api().projected === 6, `reveal 后深观层入列（${api().projected}）`)
+  assert.ok(api().projected === 7, `reveal 后深观层入列（${api().projected}）`)
   assert.ok(String(els.reveal.textContent).includes('显形中'), '按钮文案跟着变')
   els.reveal.handlers.click[0]()
   drive(api, 2)
-  assert.equal(api().projected, 5, '再按一次收回去')
+  assert.equal(api().projected, 6, '再按一次收回去')
   // 模式切换：星盘（旋涡盘）照常投影、拾取
   api.setMode('starfield')
   drive(api, 2)

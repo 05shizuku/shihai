@@ -181,8 +181,15 @@
   // refs 指到事件层的（不是星）——档案里说清它是什么
   var REF_THING = { f_: '快层的一件事', i_: '意图层的一句话', e_: '情绪流的一笔', t_: '一笔调音' }
   var MODE_NAME = { graph: '星球 · 越靠球心越重要', starfield: '星盘 · 按种类分臂' }
-  var HINT = '<div class="hint">点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
+  var HINT = '<div class="hint">中心是 Amikar 自己——这片识海是她。点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
     '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 颜色是种类（写下时的心情会染色）。</div>'
+  // 中心那颗是 Amikar 本人（不是账上的条）：始终在球心，点开看她的自我陈述与账本总览
+  var SELF_ID = '__amikar__'
+  function selfStar() {
+    return { id: SELF_ID, kind: 'self', weight: 1, activation: 1, text: 'Amikar',
+      private: false, sealed: false, faded: false, superseded: false, transformed: false,
+      thought: false, refs: [], prev: '', moodAt: null, touches: [], echoes: 0 }
+  }
 
   var S = { st: null, body: null, bridge: null, selected: '', reveal: false }
   var cam = { rotY: 0.7, rotX: DEFAULT_CAM.rotX, zoom: 1, dist: DEFAULT_CAM.dist }
@@ -385,8 +392,17 @@
     if (p >= 1) { var done = anim.onDone; anim = null; if (done) done() }
   }
 
-  // 点一颗星：镜头转过去、推近、落在空地正中——自转让位，档案跟着展开
+  // 点一颗星：镜头转过去、推近、落在空地正中——自转让位，档案跟着展开。
+  // 中心那颗（Amikar 本人）不用转——她永远在正中，只推近。
   function selectStar(id) {
+    if (id === SELF_ID) {
+      S.selected = SELF_ID
+      locked = true
+      animateTo({ rotY: cam.rotY, rotX: cam.rotX, zoom: Math.max(FOCUS_ZOOM, Math.min(cam.zoom, 2.6)), dist: FOCUS_DIST }, 700, null)
+      hideTip()
+      renderStar()
+      return
+    }
     var st = starById(id)
     if (!st || (st.private && !S.reveal)) return
     S.selected = id
@@ -450,12 +466,8 @@
       var u = graphPos[visible[i].id]
       if (u) items.push({ star: visible[i], u: { x: u.x * R, y: u.y * R, z: u.z * R } })
     }
+    items.push({ star: selfStar(), u: { x: 0, y: 0, z: 0 } }) // Amikar 本人在球心
     var pts = project(items, vc, cam)
-    // 球的轮廓：淡淡一圈，看得出是个球
-    var sil = R * cam.dist / Math.sqrt(Math.max(1, cam.dist * cam.dist - R * R)) * cam.zoom
-    ctx.strokeStyle = 'rgba(108,92,231,.13)'
-    ctx.lineWidth = 1
-    ctx.beginPath(); ctx.arc(vc.x, vc.y, sil, 0, Math.PI * 2); ctx.stroke()
     drawEdges(pts, w, h)
     drawNodes(pts, ts, w, h)
   }
@@ -512,6 +524,7 @@
     var list = visibleStars()
     var items = []
     for (var j = 0; j < list.length; j++) items.push({ star: list[j], u: star3d(list[j], Math.max(0, kinds.indexOf(list[j].kind)), kinds.length, R) })
+    items.push({ star: selfStar(), u: { x: 0, y: 0, z: 0 } }) // Amikar 本人在盘心
     drawNodes(project(items, vc, cam), ts, w, h)
   }
 
@@ -566,15 +579,15 @@
       var seed = starSeed(st.id)
       var tw = 0.84 + 0.16 * Math.sin(ts * 0.0011 + ((seed >>> 5) % 1000) / 1000 * Math.PI * 2)
       var isSel = st.id === S.selected
-      p.size = (dead ? 1.3 : 1.8 + clamp01(st.weight) * 3.2) * Math.max(0.45, Math.min(isSel ? 2.6 : 1.7, p.scale)) * (isSel ? 1.35 : 1)
+      p.size = (dead ? 1.3 : 1.8 + clamp01(st.weight) * 3.2) * Math.max(0.45, Math.min(isSel ? 2.6 : 1.7, p.scale)) * (isSel ? 1.35 : 1) * (st.id === SELF_ID ? 1.5 : 1)
       p.alpha = (dead ? 0.2 : Math.min(1, 0.42 + act * 0.58) * tw) * Math.max(0.25, Math.min(1.15, p.scale))
       if (hasSel && !isSel && !nbrRel[st.id]) p.alpha *= 0.38
       p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st)
       p.r = Math.max(12, p.size + 9)
       p.label = null
     }
-    // 第二遍：标签排位——选中 > 悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）
-    function rank(p) { return p.isSel ? 0 : p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
+    // 第二遍：标签排位——选中 > Amikar/悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）
+    function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
     var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
     var placed = [], others = 0
     for (var o = 0; o < order.length; o++) {
@@ -608,6 +621,13 @@
         glow.addColorStop(0, 'rgba(108,92,231,.5)'); glow.addColorStop(0.4, 'rgba(108,92,231,.14)'); glow.addColorStop(1, 'rgba(108,92,231,0)')
         ctx.fillStyle = glow
         ctx.beginPath(); ctx.arc(p3.sx, p3.sy, 46, 0, Math.PI * 2); ctx.fill()
+      }
+      // Amikar 本人：一圈常亮的柔光——中心永远是谁，不用猜
+      if (p3.star.id === SELF_ID) {
+        var halo = ctx.createRadialGradient(p3.sx, p3.sy, 0, p3.sx, p3.sy, 34)
+        halo.addColorStop(0, 'rgba(232,67,147,.4)'); halo.addColorStop(0.45, 'rgba(232,67,147,.12)'); halo.addColorStop(1, 'rgba(232,67,147,0)')
+        ctx.fillStyle = halo
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, 34, 0, Math.PI * 2); ctx.fill()
       }
       ctx.globalAlpha = Math.max(0.05, Math.min(1, p3.alpha))
       if (!p3.dead) { ctx.shadowColor = p3.color; ctx.shadowBlur = (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom) }
@@ -675,10 +695,12 @@
     tip.style.display = 'block'
     tip.style.left = Math.min(sx + 16, window.innerWidth - 240) + 'px'
     tip.style.top = Math.max(58, sy - 46) + 'px'
-    tip.innerHTML = '<div class="mono">' + esc(st.id) + '</div>' +
-      '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + num(st.weight) + ' · 激活 ' + num(st.activation) + '</div>' +
-      '<div style="color:#dfe6ff;word-break:break-word">' + esc(short(st, 40)) + '</div>' +
-      '<div style="color:#8fa0c9">' + esc(statusWord(st)) + ' · 点一下拉近</div>'
+    tip.innerHTML = st.id === SELF_ID
+      ? '<div class="mono">Amikar</div><div>这片识海自己</div><div style="color:#8fa0c9">点一下拉近</div>'
+      : '<div class="mono">' + esc(st.id) + '</div>' +
+        '<div>' + esc(KIND_LABEL[st.kind] || st.kind) + ' · 分量 ' + num(st.weight) + ' · 激活 ' + num(st.activation) + '</div>' +
+        '<div style="color:#dfe6ff;word-break:break-word">' + esc(short(st, 40)) + '</div>' +
+        '<div style="color:#8fa0c9">' + esc(statusWord(st)) + ' · 点一下拉近</div>'
   }
   function hideTip() { $('tip').style.display = 'none' }
   canvas.addEventListener('mousedown', function (e) {
@@ -900,10 +922,44 @@
     h += '<div class="hint" style="margin-top:8px">点关联行跳过去 · 拖动仍可转 · 滚轮再推近拉远 · Esc 或点空白处退回</div>'
     return h
   }
+  /** Amikar 本人的档案：她的自我陈述（我是谁/我在意/我不做）+ 此刻的情绪 + 账本总览。 */
+  function selfDetailHtml() {
+    var st = S.st || {}
+    var slots = (st.self && st.self.slots) || []
+    var s = st.summary || {}
+    var inj = st.injection || {}
+    var e = st.emotion || {}
+    var h = '<div class="sd-head"><span class="kindchip"><span class="dot" style="background:' + KIND_COLOR.self + '"></span>我</span>' +
+      '<span class="mono sd-id">Amikar · 这片识海自己</span></div>'
+    h += '<div class="sd-sec"><div class="t">此刻</div>'
+    if (e.label) h += kv('情绪', '<span class="dot" style="background:' + (EMOTION_COLOR[e.dominant] || ACCENT) + '"></span> ' + esc(e.label) + (Number.isFinite(Number(e.level)) ? ' · ' + num(e.level, 2) : ''))
+    else h += '<div class="hint">情绪还没醒。</div>'
+    h += '</div>'
+    h += '<div class="sd-sec"><div class="t">我是谁 · ' + slots.length + ' 条自我陈述</div>'
+    if (slots.length) {
+      for (var i = 0; i < slots.length; i++) {
+        var sl = slots[i]
+        h += '<div class="q"><span class="qk">' + esc(sl.label || sl.slot) + '：</span>' + esc(sl.text || '') +
+          (sl.anchor ? ' <span class="flag" style="border-color:rgba(232,67,147,.7)">锚</span>' : '') + '</div>'
+      }
+    } else {
+      h += '<div class="hint">还没写过自我陈述——拿 remember（kind=self）写一条，这里就替我说话。</div>'
+    }
+    h += '</div>'
+    h += '<div class="sd-sec"><div class="t">账本</div>'
+    h += kv('总', '<span class="mono">' + esc(s.total || 0) + '</span> 条 · 活着 <span class="mono">' + esc(s.alive || 0) + '</span>')
+    h += kv('按住', '<span class="mono">' + esc(s.sealed || 0) + '</span> 条')
+    h += kv('原话', '<span class="mono">' + esc(st.rawLines || 0) + '</span> 行 · 挂载 <span class="mono">' + esc(inj.count || 0) + '</span> 次')
+    h += kv('向上', '思量 <span class="mono">' + esc((st.narration || {}).count || 0) + '</span> · 智 <span class="mono">' + esc((st.wisdom || {}).count || 0) + '</span> · 执受今日 <span class="mono">' + esc((st.sprout || {}).today || 0) + '</span>')
+    h += '</div>'
+    h += '<div class="hint" style="margin-top:8px">四周的星是她记下的——越靠我越重要。Esc 或点空白处退回。</div>'
+    return h
+  }
   function renderStar() {
     var list = starList()
-    var sel = S.selected ? starById(S.selected) : null
-    if (S.selected && !sel) { S.selected = ''; locked = false }
+    var isSelf = S.selected === SELF_ID
+    var sel = isSelf ? { selfMarker: true } : (S.selected ? starById(S.selected) : null)
+    if (S.selected && !isSelf && !sel) { S.selected = ''; locked = false }
     var nar = (S.st && S.st.narration) || {}
     var wis = (S.st && S.st.wisdom) || {}
     var spr = (S.st && S.st.sprout) || {}
@@ -912,14 +968,22 @@
     for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
     $('legend').innerHTML = lg
     // 每 5 秒轮询一次：档案内容没变就不重画（滚动的位置、悬停的行都不抖）
-    if (sel) refreshRelations(visibleStars()) // 关联表跟着数据走，不等下一帧
-    var rows = sel ? (rel.adj[sel.id] || []).length : 0
-    var sig = sel ? JSON.stringify(sel) + '|' + list.length + '|' + rows + '|' + S.reveal : ''
+    if (sel && !isSelf) refreshRelations(visibleStars()) // 关联表跟着数据走，不等下一帧
+    var rows = sel && !isSelf ? (rel.adj[sel.id] || []).length : 0
+    var sig
+    if (isSelf) {
+      var selfSrc = S.st ? [S.st.self && S.st.self.slots, S.st.summary, S.st.injection && S.st.injection.count, S.st.rawLines,
+        S.st.emotion && S.st.emotion.label, S.st.emotion && S.st.emotion.level,
+        S.st.narration && S.st.narration.count, S.st.wisdom && S.st.wisdom.count, S.st.sprout && S.st.sprout.today] : null
+      sig = 'self|' + JSON.stringify(selfSrc)
+    } else {
+      sig = sel ? JSON.stringify(sel) + '|' + list.length + '|' + rows + '|' + S.reveal : ''
+    }
     if (sig === lastDetailSig) return
     lastDetailSig = sig
     var panel = $('p-star')
     var keep = panel.scrollTop
-    $('star-detail').innerHTML = sel ? detailHtml(sel) : HINT
+    $('star-detail').innerHTML = isSelf ? selfDetailHtml() : (sel ? detailHtml(sel) : HINT)
     panel.scrollTop = keep
   }
   function renderTimeline() {
