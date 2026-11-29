@@ -1155,7 +1155,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       return []
     }
   }
-  let lastPendingKeys = null // R1（R1B-04）：上拍写盘的 key 集 —— 区分「本实例删掉的」与「另一实例新加的」
+  let lastPendingKeys = new Set(readPendingFile().map((it) => String(it.key ?? ''))) // R1（R1B-04）+ R3A-004：用启动时盘上的 key 集初始化——首拍 known=null 会让「刚消费的挂起」在崩溃循环里复活一次
   const writePendingFile = (p) => {
     if (!pendingFile) return
     try {

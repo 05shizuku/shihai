@@ -39,8 +39,13 @@ const ALLOWLIST_FILE = join(REPO_ROOT, 'tools', 'share-check-allowlist.json')
 const SELF_EXCLUDE = new Set(['tools/share-check.mjs', 'tools/share-check-allowlist.json'])
 
 /** ⑦ 基线：此日之后的提交只许 @users.noreply.github.com。出处 = ADR-0008 追记
- * （审计总账 R1E-02 处置：未来提交切 noreply，历史不动）。按本地时区取基线次日零点。 */
+ * （审计总账 R1E-02 处置：未来提交切 noreply，历史不动）。按本地时区取基线次日零点。
+ * R3B-07（2026-11-29）：日粒度基线对「当日晚间回潮」结构性失明（当晚两笔 QQ 邮箱提交曾漏过），
+ * 主口径改哈希锚 GIT_EMAIL_ANCHOR_HASH（noreply 身份首航提交 313b28a）；日基线降级为锚找不到时的回退。 */
 const GIT_EMAIL_BASELINE_DAY = '2026-11-29'
+/** ⑦ 锚：旧身份时代终点（R3B-07 追改：313b28a 首航后，R2 两笔 3088519/94479cb 曾回潮 QQ 邮箱——
+ *  按「历史不动」拍板不重写，锚后移至最后一句 QQ 提交 94479cb；它之后的提交只许 @users.noreply.github.com。 */
+const GIT_EMAIL_ANCHOR_HASH = '94479cb'
 
 // ---------------------------------------------------------------- 白名单
 
@@ -195,9 +200,16 @@ function gitAuthorEmails(git, root) {
   return r.stdout.toString('utf8').split('\n').filter(Boolean)
 }
 
+function gitConfigValue(git, root, key) {
+  // R3B-07：只查 --local——仓内现值才是 GHD 写回回潮的现场；全局身份是已知独立事项
+  const r = spawnSync(git, ['config', '--local', key], { cwd: root, encoding: 'buffer' })
+  if (r.status !== 0) return null
+  return r.stdout.toString('utf8').trim() || null
+}
+
 // ---------------------------------------------------------------- 主扫
 
-export function scan(repoRoot, git, allow) {
+export function scan(repoRoot, git, allow, { emailAnchorHash = GIT_EMAIL_ANCHOR_HASH } = {}) {
   const checks = []
   const files = listTrackedFiles(git, repoRoot)
   if (files == null) {
@@ -214,7 +226,10 @@ export function scan(repoRoot, git, allow) {
     let text = ''
     try {
       const buf = readFileSync(join(repoRoot, file))
-      if (buf.slice(0, 8000).includes(0)) continue // 二进制跳过
+      if (buf.slice(0, 8000).includes(0)) {
+        checks.push({ check: '⑩-编码异常', file, line: 0, match: '文件头部含 NUL（UTF-16 形）——七查扫不了它，人工过目或转 UTF-8' }) // R3A-007：不再静默跳过
+        continue
+      }
       text = buf.toString('utf8')
     } catch {
       continue // 读不了的不硬读（tracked 但此刻被占）
@@ -228,19 +243,28 @@ export function scan(repoRoot, git, allow) {
     }
   }
 
-  // ⑦ git log 邮箱抽查
+  // ⑦ git log 邮箱抽查（R3B-07：主口径 = 哈希锚，日基线降级为回退；另补 config 现值查）
   const logs = gitAuthorEmails(git, repoRoot)
   if (logs == null) {
     checks.push({ check: '⑦-git邮箱', file: '(repo)', line: 0, match: 'git log 失败（fail-closed，不许哑扫）' })
   } else {
-    for (const row of logs) {
-      const [atStr, ae] = row.split('|')
-      const at = Number(atStr) * 1000
-      if (!Number.isFinite(at) || at < baselineEnd) continue // 基线之前的提交豁免（历史已知事项）
+    const anchorIdx = logs.findIndex((row) => (row.split('|')[2] ?? '').startsWith(emailAnchorHash))
+    const effective = anchorIdx >= 0
+      ? logs.slice(0, anchorIdx) // log 新→旧：切到锚为止 = 锚之后（不含锚）的提交
+      : logs.filter((row) => {
+          const at = Number(row.split('|')[0]) * 1000
+          return Number.isFinite(at) && at >= baselineEnd // 回退：锚找不到时用日基线口径
+        })
+    for (const row of effective) {
+      const ae = row.split('|')[1]
       if (!/^[^@\s]+@users\.noreply\.github\.com$/i.test(ae ?? '')) {
-        checks.push({ check: '⑦-git邮箱', file: '(git log)', line: 0, match: `${ae}（${new Date(at).toISOString().slice(0, 10)}）` })
+        checks.push({ check: '⑦-git邮箱', file: '(git log)', line: 0, match: `${ae}（锚后提交）` })
       }
     }
+  }
+  const cfgEmail = gitConfigValue(git, repoRoot, 'user.email')
+  if (cfgEmail && !/^[^@\s]+@users\.noreply\.github\.com$/i.test(cfgEmail)) {
+    checks.push({ check: '⑦-git邮箱', file: '(git config)', line: 0, match: `user.email 现值 = ${cfgEmail}（非 noreply——GHD 写回回潮的现形处，重设仓内 config）` })
   }
   return checks
 }
@@ -303,6 +327,7 @@ export function selftest() {
     writeFileSync(join(dirty, 'data', 'cache.log'), 'log\n', 'utf8')
     writeFileSync(join(dirty, '.cursor.json'), '{}\n', 'utf8')
     commitAll(git, dirty, { email: 'leaker@example.com', date: '2030-01-02T08:00:00 +0800', message: 'dirty' })
+    gitRun(git, ['config', 'user.email', 'leaker@example.com'], dirty) // R3B-07：config 现值违规夹具
     const got = scan(dirty, git, loadAllowlist())
     const has = (check) => got.some((v) => v.check === check)
     expect('①-抓到手机号', got.some((v) => v.check === '①-号码候选' && v.match === '13812345678'))
@@ -320,6 +345,15 @@ export function selftest() {
     expect('⑥-抓到 Bearer 长串', got.some((v) => v.check === '⑥-密钥形值' && v.match.startsWith('Bearer')))
     expect('⑥-抓到 sk- 前缀', got.some((v) => v.check === '⑥-密钥形值' && v.match.startsWith('sk-')))
     expect('⑦-抓到基线后非 noreply 邮箱', got.some((v) => v.check === '⑦-git邮箱' && /leaker@example\.com/.test(v.match)))
+    expect('⑦-抓到 config 现值非 noreply（R3B-07）', got.some((v) => v.check === '⑦-git邮箱' && /git config/.test(v.file) && /leaker@example\.com/.test(v.match)))
+    // R3B-07 锚路径：以 leaker 提交自身为锚 → 锚后无提交 → 日志违规消失（锚前豁免），config 查不受锚影响
+    {
+      const anchorFull = gitRun(git, ['rev-parse', 'HEAD'], dirty).stdout.toString('utf8').trim()
+      gitRun(git, ['config', '--unset', 'user.email'], dirty)
+      const gotAnchored = scan(dirty, git, loadAllowlist(), { emailAnchorHash: anchorFull })
+      expect('⑦-锚路径：锚前提交豁免（R3B-07）', !gotAnchored.some((v) => v.check === '⑦-git邮箱' && /git log/.test(v.match)))
+      gitRun(git, ['config', 'user.email', 'leaker@example.com'], dirty) // 恢复，免得影响后续断言语境
+    }
     expect('①-白名单口径：夹具里的 3000/1767000000000 不报', !got.some((v) => v.check === '①-号码候选' && (v.match === '1767000000000')))
   } finally {
     rmSync(dirty, { recursive: true, force: true })

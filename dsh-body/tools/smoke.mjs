@@ -196,9 +196,12 @@ if (sections.length !== baseSections) throw new Error('denyRoots 命中的会话
 const d2 = fakeRes()
 await configRoute.handler(fakeReq('POST', JSON.stringify({ denyRoots: [], allowRoots: [join(dataDir, 'home')] })), d2)
 if (d2.status !== 200) throw new Error(`allowRoots 写入被拒：${d2.status} ${d2.body}`)
+const effectsBeforeAllow = effects.filter(([label]) => label === 'agent').length
 handlers['agent/created']?.({ agent: fakeAgent('session-smoke-allow', join(dataDir, 'home')) })
 // 挂载会同时挂 body 和【刚刚】两段
 if (sections.length !== baseSections + 2) throw new Error('allowRoots 命中的会话应该挂上身体段')
+// R3A-008 回归钉：挂载必须完整走完到 effect 注册——anonAttachKeys 漏声明时段挂了但 effect 没注册上（ReferenceError 被谎报成「挂载失败」）
+if (effects.filter(([label]) => label === 'agent').length !== effectsBeforeAllow + 1) throw new Error('挂载没走到 effect 注册（R3A-008 回归）')
 
 // 名单替换：allowRoots 填了别的目录，targetRoot 不再兼职放行
 const d3 = fakeRes()

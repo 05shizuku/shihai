@@ -898,7 +898,7 @@ export function apply(ctx, baseConfig = {}) {
 
   /** 叫醒的账：上回什么时候醒的（落盘，重启后冷却接着算）；本次运行里为谁醒过。 */
   const wakeState = (() => {
-    const saved = readJsonSafe(book.files.wake, {})
+    const saved = readJsonSafeSticky(book.files.wake, {}) // R3A-010：粘读——R1A-13 修了 feel 半边，wake 这半边漏网（启动瞬撞镜像拷贝会把叫醒冷却清零）
     return {
       lastWakeAt: Number(saved?.lastWakeAt) || 0,
       lastText: String(saved?.lastText ?? ''),

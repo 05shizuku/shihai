@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, exists
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, refreshEmotion, sproutToBody } from '../../core/protocol/book.js'
+import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, pullIntent, refreshEmotion, sproutToBody } from '../../core/protocol/book.js'
 import { makeNode } from '../../core/memory.js'
 
 const MIN = 60_000
@@ -305,5 +305,22 @@ test('R2 钉（R1A-05）：pullFast 成功后 fastRaw 镜像同步追加，读�
     // 副本文件消失：镜像仍在——读取面改吃内存，不再每拍整读文件（IO 收口的证据）
     rmSync(join(bookDir, 'fast.jsonl'), { force: true })
     assert.equal(book.fastRaw.length, 2, '镜像不随副本文件消失（内存口径）')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R3 钉（R3A-001）：pullIntent 的 intentRaw 镜像存归一化事件（非桥裸行）——读取面再归一不再变形', () => {
+  const { dir, book, cfg } = fastRig('book-intentraw-')
+  try {
+    const srcFile = join(dir, 'messages-group-222222222.jsonl')
+    // 桥分册的行形状 = 桥自己的记录格式（README:83 同款），不是 OneBot 原始事件
+    writeFileSync(srcFile, JSON.stringify({
+      at: T0, chatType: 'group', groupId: '222222222', userId: '20002',
+      nickname: '群友甲', text: '帮我记一件事', mid: 'm1', atMe: true,
+    }) + '\n')
+    const intentCfg = { enabled: true, intentEnabled: true, intentMaxEvents: 100 }
+    assert.equal(pullIntent(book, T0 + 1000, intentCfg, [srcFile], () => 'qq-bridge'), 1, '抄到一条')
+    const row = book.intentRaw[0]
+    assert.ok(row && typeof row.id === 'string' && row.id.startsWith('i_'), '镜像存的是归一化事件（有 i_ id），不是桥裸行')
+    assert.ok(Number.isFinite(Number(row.intensity)), '强度字段在（桥裸行没有它——R3A-001 的病形：再归一得 kind=other/强度 0，情绪流饿死）')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

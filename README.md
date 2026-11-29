@@ -1,6 +1,6 @@
 # 识海 (shihai)
 
-![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.28.0-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.938%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
+![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.28.0-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.875%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
 
 > 识海＝修真小说里神魂住的那片海。这套插件让一条 AI 把**记性、身体、情绪、好奇、思量、智、执受（身心互绑）、瀑流**都长在本地账本上——不靠云端，不靠向量数据库，就是几个 JSONL 文件和一点笨功夫。
 
@@ -129,8 +129,8 @@ graph TB
 「不编造相关性」不是口号，是一道有数字的门：
 
 - **考卷**：`tools/exam/` 冻结 53 题（正 48 / 负 5）——负题是故意不搭边的查询（「冰淇淋配方」「火星移民时间表」），必须**一个都不命中**。
-- **正式基线 B**（v0.25.0 起）：R@5 = **0.938** · MRR@5 = 0.739 · 负题 **0/5**。
-- **门**：后续任何检索改动，考卷不得低于 **B − 0.05 = 0.888**，负题必须保持 0。调参只许在草稿题集上做，冻结集只验收。
+- **正式基线 B″**（exam-v1.2 mirror 口径，2026-11-29）：R@5 = **0.875** · MRR@5 = 0.646 · 负题 **0/5**（旧 exam-v1.1 口径 B=0.938/0.739 已作废为历史，见 ADR-0007 追记二）。
+- **门**：后续任何检索改动，考卷不得低于 **B″ − 0.05 = R@5 0.825 / MRR 0.596**（公开卷 B″′ 门 = 0.804/0.576），负题必须保持 0。调参只许在草稿题集上做，冻结集只验收。
 - 考卷 Day 1 就抓到两条真病（相对归一假命中、稀疏字段稀释）——考卷存在的意义，就是让「最不自证」这四个字一点点从识海身上摘下来。
 
 ## 五分钟上手
@@ -157,6 +157,11 @@ graph TB
 - `dsh-body`：`body-events.jsonl`（身体事件）/ `mood-events.jsonl`（外部心情进料口，含执受）/ `state.json`
 - `dsh-reach`：`state.json`（留着的话 + 共享唤醒池计数 + 静默窗锚）
 - `dsh-qq-bridge`：`messages-group-<群号>.jsonl` / `messages-private-<QQ>.jsonl` / `heartbeat.json` / `photos/` / `stickers/`
+
+## 审计与分享面
+
+- **多智能体审计循环**：每轮由全新上下文的审查子代理逐行审 + 设计对照，lead 码级验证后施工，判官（考卷 --gate + 单测 + 冒烟）全绿才推送——全程账目在 `docs/审计/`（审计总账 + 各轮报告）。
+- **分享面哨兵**：`node tools/share-check.mjs`——七查（号码候选/回潮黑名单/用户名路径/敏感文件名/误追踪/密钥形值/git 邮箱锚查）+ `--selftest` 自证；本仓公开，隐私违规不准过夜。
 
 ## License
 

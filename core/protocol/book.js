@@ -468,7 +468,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
       }
       book.intentAllIds.add(ev.id) // 写成功后再记（批 D12）：append 失败不留僵尸 id，下一拍重抄
       book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
-      book.intentRaw.push(rawRow) // R2（R1A-05）：副本内存镜像同步追加（读取面不再整读文件）
+      book.intentRaw.push(ev) // R2（R1A-05）+ R3A-001 修正：镜像存「写入副本的同一归一化事件对象」——rawRow 是桥消息裸行，normIntentEvent 对它再归一会得 kind=other/强度 0（情绪流对新拉事件饿到重启）；副本文件存的本来就是归一化行，镜像与文件同构
       added += 1
     }
     // R1（R1A-01/R1A-03）：失败源游标不前进（reset+失败落 0 重头重抄）；正常源照 got.next，
@@ -479,7 +479,9 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
     if (added) perSource.push(`${k.split('messages-').pop() ?? k} ${added}`)
     total += added
   }
-  if (total > 0 || Object.keys(newFiles).length > 0) {
+  // R3A-003：只在游标真变（有新增/reset/失败归零）时落盘——空闲拍不再每拍重写游标文件（与 pullFast 分支对称）
+  const cursorChanged = total > 0 || Object.keys(newFiles).some((k) => !state[k] || state[k].offset !== newFiles[k].offset)
+  if (cursorChanged) {
     const nextCursor = { version: 2, at: now, files: { ...state, ...newFiles } }
     try {
       atomicWriteJson(book.files.intentCursor, nextCursor)

@@ -334,6 +334,7 @@ export function apply(ctx, baseConfig = {}) {
   let lastTickError = ''
   /** sessionId → { sessionId, cwd, attachedAt } */
   const attachedSessions = new Map()
+  const anonAttachKeys = new WeakMap() // R2（R1C-26）/ R3A-008 补声明：anon 键按 agent 记，dispose 按原键回收（漏声明曾让每次挂载抛 ReferenceError 被谎报成「挂载失败」）
 
   function currentBodyText(agent) {
     const cfg = getCfg()

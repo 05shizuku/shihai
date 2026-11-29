@@ -73,11 +73,52 @@ export function atomicWriteJson(file, data) {
 // ---- 单例闸（批 D4，2026-11-25）：同一家目录同时只许一个实例 tick ----
 // 双跑会把情绪事件双倍折算、topup 双记、饭点双扣、body-events 双行。
 // 新实例总是接管，旧实例在下一拍读到锁换了主人就让位（与 dsh-remember 同款，各自独立安装不互 import）。
-export function claimInstance(homeDir) {
+//
+// R3 批 B（G-2 §0.7）：claimInstance 扩 { takeover } 选项——默认 true 保 D4 行为逐位不变；
+// takeover:false = 服务非接管式 claim（12741 服务壳专用）：先读既有锁，锁在且持锁进程活着
+// → 抛 InstanceLockedError 拒绝启动（绝不偷锁）；pid 已死 = 陈旧锁，接管写入并在返回值标
+// stale（防陈旧锁永久堵门——对规格的合理补全，报告记因）。instanceStillOwner 语义不动。
+// 双源纪律：本函数族与 dsh-remember/lib/store.js 逐字同源双拷，扩参两边一起改。
+export class InstanceLockedError extends Error {
+  constructor(message, info) {
+    super(message)
+    this.name = 'InstanceLockedError'
+    this.info = info ?? null
+  }
+}
+
+/** pid 探测：ESRCH = 没这进程（已死）；EPERM = 在但没权限发信号（算活着）。 */
+function instancePidAlive(pid) {
+  const p = Number(pid)
+  if (!Number.isFinite(p) || p <= 0) return false
+  try {
+    process.kill(p, 0)
+    return true
+  } catch (err) {
+    return err?.code !== 'ESRCH'
+  }
+}
+
+export function claimInstance(homeDir, opts = {}) {
+  const takeover = !(opts && typeof opts === 'object' && opts.takeover === false)
   const lockFile = join(homeDir, 'instance.lock')
+  let stale = false
+  if (!takeover) {
+    const existing = readJsonSafe(lockFile, null)
+    const pid = Number(existing?.pid)
+    if (Number.isFinite(pid) && pid > 0) {
+      if (instancePidAlive(pid)) {
+        throw new InstanceLockedError(
+          `单例闸：账本锁已有人占着（pid ${pid}，锁文件 ${lockFile}）——本次以非接管方式启动，拒绝偷锁（G-2 §0.7：inline 与 service 不许同 dataDir 同跑）。`,
+          { lockFile, pid, id: String(existing.id ?? '') },
+        )
+      }
+      stale = true // 持锁进程已死：陈旧锁，下面照常接管写入
+    }
+  }
   const mine = { pid: process.pid, at: Date.now(), id: `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }
   atomicWriteJson(lockFile, mine)
-  return { lockFile, id: mine.id }
+  return stale ? { lockFile, id: mine.id, stale: true } : { lockFile, id: mine.id }
 }
 
 export function instanceStillOwner(lock) {

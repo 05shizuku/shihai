@@ -1,0 +1,814 @@
+/**
+ * service/server.mjs —— 识海 G-2 批 B：服务壳（12741 独立运作，脱离 DSH 的字面起点）。
+ *
+ * 职责（施工稿 §批 B + §0 契约十条）：
+ *   · home 解析（SHIHAI_HOME ?? DSH_HOME ?? ~/.dsh）→ createBook（core/protocol/book.js）
+ *     → loadBook / loadFastIndex / loadIntentIndex / loadEchoIndex / loadVikarmaIndex /
+ *     loadFeelTracker / loadEmotionIndex → 六个 commands 工厂（照 dsh-remember/index.js
+ *     inline 的组装方式喂同样的依赖，minus DSH 专属概念）→ http server 绑 127.0.0.1:12741。
+ *   · token 鉴权 fail-closed（§0.3）：首启动生成 <dataDir>/service-token.json（0600），
+ *     之后读回；X-Shihai-Token 全路由校验，缺失/错误 → 401，鉴权组件不可用 → 503。
+ *     没有 token 的服务不启动。
+ *   · 单实例非接管式 claim（§0.7）：claimInstance(dataDir, { takeover: false })——
+ *     锁有人占着 → 拒绝启动并打真话，绝不偷锁；EADDRINUSE 同理给真话。
+ *   · 路由（全部过鉴权）：GET /health（三项自检 §0.4）· GET /status（buildStatus 全内存
+ *     口径，深观层过滤经 commands 层自动继承 §0.10）· POST /remember /narrate /transform
+ *     /vikarma /forget · GET /recall · GET /sections?audience=（§0.2）· GET /events?since=
+ *     （lines/echo/vikarma 读侧字节游标增量，事件对象带 v:1 §0.1）。
+ *   · 性能纪律（ADR-0006）：/status 全内存读面（fast/intent 吃 fastRaw/intentRaw 内存镜像，
+ *     R1A-05 同款纪律）；/events 尾读增量（readJsonLinesFrom 字节偏移）；循环内禁读全量文件。
+ *
+ * 与 inline 的边界（§0.7 部署口径，详见 service/README.md）：
+ *   · 不许与 inline 插件同 dataDir 同跑；服务化 = 宿主插件改 mode:'service'（批 C）或宿主不装插件。
+ *   · 唤醒编排放宿主/amikar 侧（施工稿批 C 归属），服务不叫醒：/status 的 wake 块打真话 enabled:false。
+ *
+ * 复用与双拷纪律（本文件所有「同源双拷」段均注明源锚，批 C 收口时归位为共享导出后删除）：
+ *   · 初始化组装（loadFastIndex/loadIntentIndex/镜像读面）逐字同源 dsh-remember/index.js
+ *     的同名闭包（index.js 只读，无法导出；per-event 语义本体仍单实现住 core/fast.js、core/intent.js）。
+ *   · 配置清洗（sanitizeCfg/ENUM_CFG/loadOverridesLogged）逐字同源 index.js 同名函数。
+ *
+ * R3 批 B（G-2 施工稿 §批 B）。
+ */
+
+import http from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { rmSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { EDITABLE } from '../dsh-remember/lib/config.js'
+import {
+  InstanceLockedError,
+  atomicWriteJson,
+  claimInstance,
+  instanceStillOwner,
+  makeFileLogger,
+  readJsonLines,
+  readJsonSafe,
+  readJsonSafeSticky,
+  readTextSafe,
+} from '../dsh-remember/lib/store.js'
+import { createEmotionCommands } from '../dsh-remember/commands/emotion.mjs'
+import { createLedgerCommands } from '../dsh-remember/commands/ledger.mjs'
+import { createRecallCommands } from '../dsh-remember/commands/recall.mjs'
+import { createWriteCommands } from '../dsh-remember/commands/write.mjs'
+import { createRememberCommands } from '../dsh-remember/commands/remember.mjs'
+import { createStatusCommands } from '../dsh-remember/commands/status.mjs'
+// 批③起账本协议本体与 Book 工厂住 core/protocol（服务持有的就是同一个 Book）。
+import {
+  createBook,
+  loadBook,
+  loadEchoIndex,
+  loadEmotionIndex,
+  loadFeelTracker,
+  loadVikarmaIndex,
+} from '../core/protocol/book.js'
+import { readJsonLinesFrom } from '../core/protocol/io.js'
+import { normFastEvent, pushFastIndex } from '../core/fast.js'
+import { normIntentEvent, pushIntentIndex } from '../core/intent.js'
+// 配置默认值复用插件入口的导出（只 import，不复制）——sanitize 的清洗逻辑见下方同源双拷段。
+import { DEFAULTS } from '../dsh-remember/index.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PKG = readJsonSafe(join(HERE, '..', 'dsh-remember', 'package.json'), {})
+const VERSION = String(PKG?.version ?? '0.0.0')
+
+/** 服务默认端口（env SHIHAI_SERVICE_PORT 可换）；只绑 loopback——本机服务也不裸奔（§0.3）。 */
+export const SERVICE_DEFAULT_PORT = 12741
+/** 配置热读窗口（逐字同源 index.js REFRESH_MS）。 */
+const REFRESH_MS = 2000
+/** /health 游标新鲜窗（规格补全）：源比游标新超过 10 分钟 = 抄写停了。心跳 1 分钟一拍，10 倍余量。 */
+const CURSOR_FRESH_WINDOW_MS = 10 * 60 * 1000
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+function clamp(n, lo, hi) {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return lo
+  return Math.max(lo, Math.min(hi, v))
+}
+
+/**
+ * 家目录解析：SHIHAI_HOME ?? DSH_HOME ?? ~/.dsh。
+ * 口径同 tools/exam（run.mjs:31 / dynamic.mjs:22）——「给骨架不给家」（审核清单查 5）；
+ * 审计 R1-bridge #6 指出四个插件运行体只认 DSH_HOME，服务壳按施工稿全链认。
+ */
+export function resolveShihaiHome(env = process.env) {
+  const fromShihai = String(env.SHIHAI_HOME ?? '').trim()
+  if (fromShihai) return fromShihai
+  const fromDsh = String(env.DSH_HOME ?? '').trim()
+  if (fromDsh) return fromDsh
+  return join(homedir(), '.dsh')
+}
+
+/* ---------------------------------------------------------------- 配置（同源双拷段） */
+//
+// 逐字同源双拷：sanitizeCfg / ENUM_CFG / loadOverridesLogged（源 dsh-remember/index.js:343-364、
+// 374-385）。index.js 只读（批 B 允许改的文件清单不含它），无法导出这几个小函数；命令层吃同一
+// 形状的 cfg，这里保持逐字同源防漂移，批 C 随 mode:'service' 收口时归位为共享导出并删此 twin。
+
+/** 枚举键：手改 config.json 写了白名单外的值要回落默认（设置页那条路在 lib/config.js 拦） */
+const ENUM_CFG = {
+  recallAudience: ['off', 'soft', 'hard'],
+}
+
+/** 手改坏 config.json 时别让整段悄悄关掉（源 index.js sanitizeCfg 逐字）。 */
+function sanitizeCfg(merged) {
+  const out = { ...merged }
+  for (const [key, def] of Object.entries(DEFAULTS)) {
+    const v = out[key]
+    if (typeof def === 'number') {
+      const n = typeof v === 'string' && v.trim() ? Number(v) : v
+      out[key] = typeof n === 'number' && Number.isFinite(n) ? n : def
+    } else if (typeof def === 'boolean') {
+      out[key] = typeof v === 'boolean' ? v : def
+    } else if (Array.isArray(def)) {
+      out[key] = Array.isArray(v) ? v : def
+    } else if (typeof def === 'string') {
+      const allowed = ENUM_CFG[key]
+      out[key] = typeof v === 'string' && (!allowed || allowed.includes(v)) ? v : def
+    }
+  }
+  return out
+}
+
+/* ---------------------------------------------------------------- token（§0.3） */
+
+/**
+ * 首启动生成 <dataDir>/service-token.json（0600：{token, createdAt}），之后读回。
+ * 读不出且建不了 = 鉴权组件不可用 → 抛错拒启（没有 token 的服务不启动）。
+ */
+function loadOrCreateToken(tokenFile, log) {
+  const existing = readJsonSafe(tokenFile, null)
+  if (existing && typeof existing.token === 'string' && existing.token.trim()) {
+    return { token: existing.token, created: false }
+  }
+  const token = randomBytes(32).toString('hex')
+  atomicWriteJson(tokenFile, { token, createdAt: new Date().toISOString() }, 0o600)
+  log(`服务 token 已生成：${tokenFile}（0600；重启复用，删掉即轮换）`)
+  return { token, created: true }
+}
+
+/** 常量时间比较：等长才比，长度不同直接false（不泄漏长度差）。 */
+function tokenMatches(presented, token) {
+  if (typeof presented !== 'string' || !presented || typeof token !== 'string' || !token) return false
+  const a = Buffer.from(presented)
+  const b = Buffer.from(token)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/* ---------------------------------------------------------------- 组装与路由 */
+
+/**
+ * 起服务。返回 { port, host, close, token, tokenFile, home, dataDir }。
+ * opts：{ home?, port?, host?, echo? }——home 缺省走 resolveShihaiHome()；port 0 = 随机口（测试用）。
+ * 失败真话：锁被占 → InstanceLockedError；端口被占 → EADDRINUSE 原样上抛；token 建不出 → 抛错。
+ */
+export async function startServer(opts = {}) {
+  const home = String(opts.home ?? '').trim() || resolveShihaiHome()
+  const dataDir = join(home, '.dsh-remember')
+  const baseLog = makeFileLogger(join(dataDir, 'service.log'), { prefix: 'shihai-service' })
+  const log = opts.echo
+    ? (line) => {
+        baseLog(line)
+        try { console.log(`[shihai-service] ${line}`) } catch { /* 控制台不在就算了 */ }
+      }
+    : baseLog
+
+  // token 先于一切（§0.3：没有 token 的服务不启动；读不出又建不出 → 拒启）
+  const tokenFile = join(dataDir, 'service-token.json')
+  let auth
+  try {
+    auth = loadOrCreateToken(tokenFile, log)
+  } catch (err) {
+    throw new Error(`服务 token 建不出（${tokenFile}）：${String(err?.message ?? err)}——没有 token 的服务不启动。`)
+  }
+  const authOk = Boolean(auth?.token)
+
+  // 单实例非接管式 claim（§0.7）：锁有人占着 → InstanceLockedError，绝不偷锁
+  const lock = claimInstance(dataDir, { takeover: false })
+  if (lock.stale) log(`单例闸：发现陈旧锁（持锁进程已死），按陈旧锁接管：${lock.lockFile}`)
+
+  // Book：账本协议的显式状态（与 inline 同一个 createBook、同一组注入）
+  const book = createBook({
+    dataDir,
+    log,
+    dshHome: home,
+    bodyHome: join(home, '.dsh-body'), // 批 D11 同款：身体家目录推导（dsh-body 自定义 dataDir 会跟丢，R1A-06 在账）
+    rememberTag: 'dsh-remember',
+    bodySourceTag: 'dsh-body',
+  })
+
+  // 配置：DEFAULTS + <dataDir>/config.json 覆盖（清洗 twin 见上），2 秒热读窗口
+  let cfgCache = { at: 0, value: null }
+  function loadOverridesLogged() {
+    const raw = readTextSafe(book.files.config, '')
+    if (!raw.trim()) return {}
+    try {
+      const value = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw)
+      return isObj(value) ? value : {}
+    } catch (err) {
+      log(`配置 config.json 解析失败（${String(err?.message ?? err).slice(0, 120)}）——沿用上次读到的好的；盘上原文别删，修好后自动接回。`)
+      const sticky = readJsonSafeSticky(book.files.config, {})
+      return isObj(sticky) ? sticky : {}
+    }
+  }
+  function getCfg(force = false) {
+    const now = Date.now()
+    if (!force && cfgCache.value && now - cfgCache.at < REFRESH_MS) return cfgCache.value
+    const overrides = loadOverridesLogged()
+    const merged = sanitizeCfg({ ...DEFAULTS, ...(isObj(overrides) ? overrides : {}) })
+    merged.dataDir = dataDir
+    cfgCache = { at: now, value: merged }
+    return merged
+  }
+
+  /* ---------------- 快层 / 意图层初始化（组装同源双拷段） ---------------- */
+  //
+  // 逐字同源 dsh-remember/index.js 的 loadFastIndex（:567-579）/ loadIntentIndex（:686-709）/
+  // fastAllEvents（:557-564 镜像版）/ intentAllEvents（:646-655 镜像版）。index.js 只读无法导出；
+  // per-event 语义本体（norm*/push*）单实现住 core/fast.js、core/intent.js——这里复刻的只是组装循环。
+
+  /** 启动时把快层副本读进来：填索引 + 内存镜像（源 index.js loadFastIndex）。 */
+  function loadFastIndex(now = Date.now()) {
+    book.fastIndex = []
+    book.fastAllIds.clear()
+    book.fastRaw = [] // R2（R1A-05）：镜像随启动整读重建
+    const cap = clamp(getCfg().fastMaxEvents, 0, 5000)
+    for (const raw of readJsonLines(book.files.fast)) {
+      const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11）
+      if (!ev) continue
+      book.fastAllIds.add(ev.id)
+      book.fastRaw.push(raw)
+      book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
+    }
+  }
+
+  /** 启动时把意图层副本读进来：先收墓碑再建索引（源 index.js loadIntentIndex）。 */
+  function loadIntentIndex(now = Date.now()) {
+    book.intentIndex = []
+    book.intentAllIds.clear()
+    book.intentTombstoned.clear()
+    book.intentRaw = [] // R2（R1A-05）：镜像随启动整读重建（存全部归一得过的裸行，墓碑在读取面过滤）
+    const cap = clamp(getCfg().intentMaxEvents, 0, 5000)
+    const all = readJsonLines(book.files.intent)
+    // 第一遍先收墓碑：撤回行在原行后面落盘，先收齐再建索引才盖得住
+    for (const raw of all) {
+      const ev = normIntentEvent(raw, { now })
+      if (!ev) continue
+      book.intentRaw.push(raw)
+      const tk = book.intentTombKey(ev.mid)
+      if (tk) book.intentTombstoned.add(tk)
+    }
+    for (const raw of all) {
+      const ev = normIntentEvent(raw, { now })
+      if (!ev) continue
+      book.intentAllIds.add(ev.id)
+      // 被撤回的原话不进索引 —— 只留「撤回过」那行事实
+      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
+      book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
+    }
+  }
+
+  /** 副本里全部的快层事件——吃内存镜像 fastRaw（源 index.js fastAllEvents 镜像版；R1A-05 纪律：
+   *  服务读面不每拍整读副本文件。commands/emotion.mjs 的整读版是 R1D-05 在账旧债，inline 同欠，
+   *  服务面用镜像版把 /status 全内存口径（ADR-0006）坐实）。 */
+  function fastAllEvents(t = Date.now()) {
+    const out = []
+    for (const raw of book.fastRaw) {
+      const ev = normFastEvent(raw, { now: t, defaultSource: 'dsh-body' })
+      if (ev) out.push(ev)
+    }
+    return out
+  }
+
+  /** 副本里全部的意图事件——吃内存镜像 intentRaw，被撤回的原话在这里盖住（源 index.js intentAllEvents 镜像版）。 */
+  function intentAllEvents(t = Date.now()) {
+    const out = []
+    for (const raw of book.intentRaw) {
+      const ev = normIntentEvent(raw, { now: t })
+      if (!ev) continue
+      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
+      out.push(ev)
+    }
+    return out
+  }
+
+  // ---------------- 账本启动读（照 inline 顺序：loadBook → 快层 → 意图 → 回声/违熏/执受/情绪） ----------------
+
+  loadBook(book)
+  loadFastIndex(Date.now())
+  loadIntentIndex(Date.now())
+  loadEchoIndex(book, Date.now())
+  loadVikarmaIndex(book)
+  loadFeelTracker(book) // 执受阻尼的账回读（批 C6-N7）
+  loadEmotionIndex(book) // 情绪流常驻索引（批 D7）
+
+  /* ---------------- 命令层组装（照 index.js inline 的注入面，minus DSH 专属概念） ---------------- */
+
+  const emotion = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome: () => home })
+  // 服务读面拉取族：读侧换内存镜像版（R1A-05），其余方法原样透传
+  const pulls = { ...emotion, fastAllEvents, intentAllEvents }
+  const ledger = createLedgerCommands({ book, log, cfg: getCfg, pulls, emo: emotion })
+
+  // §0.2（ADR-0005 口径）：受众判定与召回过滤同一个函数——currentAudience/audienceVisible
+  // 都住命令层与 core，这里只给「这一轮谁在听」一个显式覆盖入口（定案 G §一：会话概念由适配器
+  // 显式传参）。/sections?audience= 与 /recall?audience= 在请求窗口内覆盖，过滤本体不动。
+  let audienceOverride = null
+  const ledgerAud = {
+    ...ledger,
+    currentAudience: (t = Date.now()) => (audienceOverride ?? ledger.currentAudience(t)),
+  }
+
+  const recallCommands = createRecallCommands({ book, log, cfg: getCfg, pulls, ledger: ledgerAud, emo: emotion })
+  const writeCommands = createWriteCommands({ book, log, cfg: getCfg, ledger: ledgerAud })
+  const rememberCommands = createRememberCommands({ book, log, cfg: getCfg, ledger: ledgerAud, emo: emotion })
+
+  // 开机先把两边欠的账抄进来（inline 同款「只抄不叫」；pull* 自带 cfg 闸门）——放命令层组装之后，
+  // 首拍拉取走 emotion 实例（单实现）
+  try {
+    emotion.pullFast(Date.now())
+  } catch {
+    /* 抄不动就算了，第一拍还会再试 */
+  }
+  try {
+    emotion.pullIntent(Date.now())
+  } catch {
+    /* 同上 */
+  }
+
+  const identity = { name: 'dsh-remember-service', version: VERSION, dataDir }
+  const statusCommands = createStatusCommands({
+    book, log, cfg: getCfg, pulls, ledger: ledgerAud, emo: emotion,
+    identity,
+    editable: Object.keys(EDITABLE),
+    env: {
+      // 服务没有宿主工作区注册表——真话：空表（inline 的宿主面板概念不进服务）
+      listWorkspaces: () => [],
+      // 唤醒编排放宿主/amikar 侧（施工稿批 C 归属；G-2 不碰叫醒）——wake 块打真话
+      wakeSnapshot: () => ({
+        enabled: false,
+        sessionId: '',
+        cooldownMinutes: clamp(getCfg().wakeCooldownMinutes, 0, 720),
+        kinds: [],
+        beats: 0,
+        lastWakeAt: null,
+        lastText: '',
+        note: '唤醒编排不在服务（批 C 归属：宿主/amikar 侧；§0.7）',
+      }),
+    },
+  })
+
+  /** 在覆盖窗口内跑一段同步渲染（事件循环单线程 + 窗口内无 await = 并发安全）。 */
+  function withAudience(aud, fn) {
+    audienceOverride = aud
+    try {
+      return fn()
+    } finally {
+      audienceOverride = null
+    }
+  }
+
+  /** audience 参数：solo / private / group:<id>；空 = 不覆盖（按账本现算）。 */
+  function parseAudience(raw) {
+    const a = String(raw ?? '').trim()
+    if (!a) return { ok: true, value: null }
+    if (a === 'solo' || a === 'private') return { ok: true, value: a }
+    if (/^group:.+$/.test(a)) return { ok: true, value: a }
+    return { ok: false, error: `audience 只认 solo / private / group:<id>，收到：${a.slice(0, 40)}` }
+  }
+
+  /* ---------------- /health 三项自检（§0.4：出事先说，不是永远绿） ---------------- */
+
+  function statSafe(file) {
+    try {
+      return statSync(file)
+    } catch {
+      return null
+    }
+  }
+
+  /** 游标新鲜：源有新货而游标 WINDOW 内没动 = 抄写停了；静夜（源也没动）不误报。 */
+  function cursorFresh(layer, cursorFile, sources, c) {
+    const disabled = !c.enabled || (layer === 'fast' ? c.fastEnabled === false : c.intentEnabled === false)
+    if (disabled) return { ok: true, note: '层已关（配置）', cursorMtimeMs: null, sourceMtimeMs: null, lagMs: null }
+    let srcM = 0
+    let srcHasContent = false
+    for (const s of Array.isArray(sources) ? sources : []) {
+      const st = statSafe(s)
+      if (st && st.size > 0) {
+        srcHasContent = true
+        srcM = Math.max(srcM, st.mtimeMs)
+      }
+    }
+    const cur = statSafe(cursorFile)
+    if (!cur) {
+      return srcHasContent
+        ? { ok: false, note: '源有内容而游标还没落——首拍抄写没跑起来？', cursorMtimeMs: null, sourceMtimeMs: Math.round(srcM), lagMs: null }
+        : { ok: true, note: '还没有源内容（游标未建，不算病）', cursorMtimeMs: null, sourceMtimeMs: null, lagMs: null }
+    }
+    if (!srcHasContent) {
+      return { ok: true, note: '源暂时没有内容', cursorMtimeMs: Math.round(cur.mtimeMs), sourceMtimeMs: null, lagMs: null }
+    }
+    const lag = Math.round(srcM - cur.mtimeMs)
+    const ok = lag <= CURSOR_FRESH_WINDOW_MS
+    return {
+      ok,
+      note: ok ? '新鲜' : `源比游标新 ${lag}ms（超过窗口 ${CURSOR_FRESH_WINDOW_MS}ms）——抄写停了？`,
+      cursorMtimeMs: Math.round(cur.mtimeMs),
+      sourceMtimeMs: Math.round(srcM),
+      lagMs: lag,
+    }
+  }
+
+  function health() {
+    const t = Date.now()
+    const c = getCfg()
+    // ① 进程在：能答这个请求本身就是证据
+    const processCheck = { ok: true, pid: process.pid, uptimeMs: t - book.meta.startedAt }
+    // ② 账本可写：探针文件写→读回→删（同 inline /selftest 的口径）
+    const probe = join(dataDir, `.health-probe-${process.pid}.json`)
+    const t0 = Date.now()
+    let ledgerCheck
+    try {
+      atomicWriteJson(probe, { at: t0, probe: true })
+      const readBack = readJsonSafe(probe, null)
+      const written = readBack?.at === t0
+      try { rmSync(probe, { force: true }) } catch { /* 删不掉不算失败，别留锁 */ }
+      ledgerCheck = written
+        ? { ok: true, ms: Date.now() - t0, probe: probe }
+        : { ok: false, ms: Date.now() - t0, error: '探针写进去了但读不回', probe }
+    } catch (err) {
+      ledgerCheck = { ok: false, ms: Date.now() - t0, error: String(err?.message ?? err).slice(0, 200), probe }
+    }
+    // ③ 游标新鲜：fast/intent 游标 mtime 对源 mtime 的落后量在窗口内
+    const cursorCheck = {
+      fast: cursorFresh('fast', book.files.fastCursor, [emotion.fastSourcePath(c)], c),
+      intent: cursorFresh('intent', book.files.intentCursor, emotion.intentSourcePaths(c), c),
+    }
+    const ok = processCheck.ok && ledgerCheck.ok && cursorCheck.fast.ok && cursorCheck.intent.ok
+    return { ok, at: new Date(t).toISOString(), checks: { process: processCheck, ledgerWritable: ledgerCheck, cursor: cursorCheck } }
+  }
+
+  /* ---------------- /events：lines/echo/vikarma 读侧字节游标增量（事件对象带 v:1，§0.1） ---------------- */
+
+  function encodeSince(o) {
+    return Buffer.from(JSON.stringify({ lines: o.lines, echo: o.echo, vikarma: o.vikarma }), 'utf8').toString('base64url')
+  }
+
+  function parseSince(raw) {
+    const zeros = { lines: 0, echo: 0, vikarma: 0 }
+    if (raw === null || raw === undefined || String(raw).trim() === '') return { ...zeros }
+    try {
+      const obj = JSON.parse(Buffer.from(String(raw), 'base64url').toString('utf8'))
+      const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0)
+      return { lines: num(obj?.lines), echo: num(obj?.echo), vikarma: num(obj?.vikarma) }
+    } catch {
+      return { ...zeros } // 游标认不出 = 从头重放（真话：reset 由调用方按 next 重立基线）
+    }
+  }
+
+  /**
+   * 深观层服务面纪律（§0.10 的外延）：/events 是出向面——private 留痕行的原文不出去
+   * （正文打码「（深观）」，游标照走；同 recall 情绪流 noteEmotion 的打码先例）；
+   * deep recall 的 echo 行 query 可能是深观原文，且 text 会把 query 拼进去
+   * （「被想起：『…』→ ids」）→ query 与 text 一并打码（§0.9 origins.lastQuery 同款）。
+   * 行本身照流（at/id/refs 照旧），对账不受影响。
+   */
+  function maskEventRow(row) {
+    if (!row || typeof row !== 'object') return row
+    if (row.private === true) return { ...row, text: '（深观）' }
+    if (row.kind === 'echo' && row.deep === true) return { ...row, text: '（深观）', query: '' }
+    return row
+  }
+
+  function events(sinceRaw) {
+    const cur = parseSince(sinceRaw)
+    const files = [
+      ['lines', book.files.lines, cur.lines],
+      ['echo', book.files.echo, cur.echo],
+      ['vikarma', book.files.vikarma, cur.vikarma],
+    ]
+    const out = []
+    const nextOffsets = {}
+    const reset = []
+    for (const [name, file, offset] of files) {
+      const got = readJsonLinesFrom(file, offset) // 字节游标尾读：只读新追加的字节（ADR-0006 尾读纪律）
+      if (got.reset) reset.push(name)
+      for (const row of got.rows) {
+        out.push({ v: 1, src: name, at: Number(row?.at) || 0, row: maskEventRow(row) })
+      }
+      nextOffsets[name] = got.next
+    }
+    out.sort((a, b) => (a.at - b.at) || (a.src < b.src ? -1 : a.src > b.src ? 1 : 0))
+    return { v: 1, ok: true, count: out.length, events: out, next: encodeSince(nextOffsets), ...(reset.length ? { reset } : {}) }
+  }
+
+  /* ---------------- HTTP 面 ---------------- */
+
+  function send(res, code, obj) {
+    try {
+      res.statusCode = code
+      res.setHeader('content-type', 'application/json; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.end(JSON.stringify(obj ?? null))
+    } catch {
+      /* 连接断了就算了 */
+    }
+  }
+
+  function readBody(req, maxBytes = 65536) {
+    return new Promise((resolvePromise) => {
+      const chunks = []
+      let size = 0
+      let done = false
+      const finish = (value) => {
+        if (done) return
+        done = true
+        resolvePromise(value)
+      }
+      req.on?.('data', (c) => {
+        size += c.length
+        if (size > maxBytes) {
+          finish('')
+          try {
+            req.destroy?.()
+          } catch {
+            /* ignore */
+          }
+          return
+        }
+        chunks.push(c)
+      })
+      req.on?.('end', () => finish(Buffer.concat(chunks).toString('utf8')))
+      req.on?.('error', () => finish(''))
+    })
+  }
+
+  const GET_PATHS = new Set(['/health', '/status', '/recall', '/sections', '/events'])
+  const POST_PATHS = new Set(['/remember', '/narrate', '/transform', '/vikarma', '/forget'])
+
+  let yieldLogged = false
+
+  async function handle(req, res) {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+    const method = String(req.method ?? 'GET').toUpperCase()
+    try {
+      // 鉴权 fail-closed（§0.3）：全路由先过 token；鉴权组件本身不可用 → 503 拒绝服务
+      if (!authOk) {
+        send(res, 503, { ok: false, error: '鉴权组件不可用（token 读不出），拒绝服务（fail closed）' })
+        return
+      }
+      const presented = req.headers['x-shihai-token']
+      if (Array.isArray(presented) || !tokenMatches(presented, auth.token)) {
+        send(res, 401, { ok: false, error: 'X-Shihai-Token 缺失或不正确' })
+        return
+      }
+      // 单例闸：锁被 inline 接管 = 服务让位（D4 语义在服务面的翻译；§0.7 不许同 dataDir 同跑）
+      if (!instanceStillOwner(lock)) {
+        if (!yieldLogged) {
+          yieldLogged = true
+          log('单例闸：账本锁已被别的实例接管——服务让位，拒绝服务（§0.7：inline 与 service 不许同 dataDir 同跑）。')
+        }
+        send(res, 503, { ok: false, error: '单例闸：账本已由别的实例接管，本服务让位（§0.7 不许同 dataDir 同跑）。' })
+        return
+      }
+
+      if (!GET_PATHS.has(path) && !POST_PATHS.has(path)) {
+        send(res, 404, { ok: false, error: `没有这条路：${path.slice(0, 80)}` })
+        return
+      }
+      const wantPost = POST_PATHS.has(path)
+      if (wantPost && method !== 'POST') {
+        send(res, 405, { ok: false, error: '只收 POST' })
+        return
+      }
+      if (!wantPost && method !== 'GET') {
+        send(res, 405, { ok: false, error: '只收 GET' })
+        return
+      }
+
+      if (path === '/health') {
+        send(res, 200, health())
+        return
+      }
+      if (path === '/status') {
+        // 全内存口径（ADR-0006）：buildStatus 内部带增量拉取（快层/意图/情绪），逐字段同 inline
+        send(res, 200, statusCommands.buildStatus())
+        return
+      }
+      if (path === '/events') {
+        send(res, 200, events(url.searchParams.get('since')))
+        return
+      }
+      if (path === '/recall') {
+        const q = url.searchParams
+        const args = {}
+        if (q.has('q')) args.query = q.get('q')
+        if (q.has('limit')) args.limit = Number(q.get('limit'))
+        if (q.has('kind')) args.kind = q.get('kind')
+        if (q.has('full')) args.full = q.get('full') === 'true' || q.get('full') === '1'
+        if (q.has('deep')) args.deep = q.get('deep') === 'true' || q.get('deep') === '1'
+        if (q.has('include_sealed')) args.include_sealed = q.get('include_sealed') === 'true' || q.get('include_sealed') === '1'
+        if (q.has('group')) args.group = q.get('group')
+        const aud = parseAudience(q.get('audience'))
+        if (!aud.ok) {
+          send(res, 400, { ok: false, error: aud.error })
+          return
+        }
+        // 回执 = recallCommands.recall 原样（resurrect 条件字段透传，§0.1/批 A 红线），加 v:1 信封
+        const receipt = withAudience(aud.value, () =>
+          recallCommands.recall(args, { cwd: String(q.get('cwd') ?? ''), sessionId: String(q.get('sessionId') ?? '') }),
+        )
+        send(res, 200, { v: 1, ...receipt })
+        return
+      }
+      if (path === '/sections') {
+        const q = url.searchParams
+        const aud = parseAudience(q.get('audience'))
+        if (!aud.ok) {
+          send(res, 400, { ok: false, error: aud.error })
+          return
+        }
+        const t = Date.now()
+        // 七段 + 主池段（决策本体在 commands/status.mjs，与注入区同源；受众过滤在窗口内生效）
+        const sections = withAudience(aud.value, () => ({
+          main: statusCommands.currentSection(t, null),
+          self: statusCommands.currentSelfSection(t),
+          unsettled: statusCommands.currentUnsettledSection(t),
+          curiosity: statusCommands.currentCuriositySection(t),
+          habit: statusCommands.currentHabitSection(t),
+          stream: statusCommands.currentStreamSection(t),
+          narration: statusCommands.currentNarrationSection(t),
+          emotion: statusCommands.currentEmotionSection(t),
+        }))
+        const usedAud = aud.value ?? ledgerAud.currentAudience(t)
+        send(res, 200, { v: 1, ok: true, audience: usedAud, at: new Date(t).toISOString(), sections })
+        return
+      }
+
+      // POST 五件：回执 = 命令层原样 + v:1 信封（§0.1 任务对象）；enabled/scope 检查照 inline 壳
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw ? JSON.parse(raw) : {}
+      } catch {
+        send(res, 400, { ok: false, error: '发过来的不是 JSON' })
+        return
+      }
+      if (!isObj(body)) body = {}
+      const { cwd, sessionId, ...args } = body
+      const ctx = { cwd: String(cwd ?? ''), sessionId: String(sessionId ?? '') }
+      let receipt
+      if (path === '/remember') {
+        if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的（设置 → 记得）。' }
+        else receipt = await rememberCommands.remember(args, ctx)
+      } else if (path === '/forget') {
+        if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的。' }
+        else receipt = writeCommands.forget(args, ctx)
+      } else if (path === '/narrate') {
+        if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的。' }
+        else receipt = writeCommands.narrate(args, ctx)
+      } else if (path === '/transform') {
+        if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的。' }
+        else receipt = writeCommands.transform(args, ctx)
+      } else if (path === '/vikarma') {
+        if (!getCfg().enabled) receipt = { ok: false, id: '', note: '账本现在是关着的。' }
+        else receipt = emotion.vikarma(args, ctx)
+      }
+      send(res, 200, { v: 1, ...receipt })
+    } catch (err) {
+      log(`请求处理异常 ${method} ${path}：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
+      try {
+        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      } catch {
+        /* 连接已断 */
+      }
+    }
+  }
+
+  const port = Number(opts.port ?? process.env.SHIHAI_SERVICE_PORT ?? SERVICE_DEFAULT_PORT)
+  const host = String(opts.host ?? '127.0.0.1')
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      log(`请求分发异常：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
+      try {
+        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      } catch {
+        /* 连接已断 */
+      }
+    })
+  })
+  await new Promise((resolveListen, rejectListen) => {
+    const onError = (err) => rejectListen(err) // EADDRINUSE 等原样上抛——真话（§0.7）
+    server.once('error', onError)
+    server.listen(Number.isFinite(port) && port > 0 ? port : 0, host, () => {
+      server.off?.('error', onError)
+      resolveListen()
+    })
+  })
+  const actualPort = server.address()?.port ?? port
+  log(
+    `服务起 v${VERSION}：http://${host}:${actualPort}（home=${home}，dataDir=${dataDir}，token=${tokenFile}${auth.created ? '，新生成' : '，复用'}）——` +
+      `单实例锁 ${lock.lockFile}（非接管式 claim${lock.stale ? '，接管了陈旧锁' : ''}）`,
+  )
+
+  /* ---------------- 心跳：情绪拍的最小复刻（inline emotion beat 同款；跑一晚账照长的引擎） ---------------- */
+
+  let stopped = false
+  let beatTimer = null
+  const beat = () => {
+    if (stopped) return
+    const c = getCfg()
+    const waitMs = Math.max(1, Number(c.emotionTickMinutes) || 1) * 60_000
+    beatTimer = setTimeout(() => {
+      if (stopped) return
+      // 让位闸（R1A-02 同族）：锁易主就不再抄副本/认情绪
+      if (instanceStillOwner(lock)) {
+        const now = Date.now()
+        const cc = getCfg()
+        if (cc.enabled && cc.emotionEnabled !== false) {
+          try {
+            emotion.pullFast(now)
+            emotion.pullIntent(now)
+            emotion.pullEmotion(now)
+          } catch (err) {
+            log(`心跳出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
+        }
+      }
+      beat()
+    }, waitMs)
+    if (typeof beatTimer?.unref === 'function') beatTimer.unref()
+  }
+  beat()
+
+  async function close() {
+    stopped = true
+    try {
+      if (beatTimer) clearTimeout(beatTimer)
+    } catch {
+      /* ignore */
+    }
+    try {
+      server.closeIdleConnections?.()
+    } catch {
+      /* 老版本 Node 没有就不理 */
+    }
+    await new Promise((resolveClose) => {
+      try {
+        server.close(() => resolveClose())
+      } catch {
+        resolveClose()
+      }
+    })
+    // 干净停机：锁还是自己的就摘掉（公告牌清位——非接管式 claim 的对称动作，防自己的残锁堵下一扇门；
+    // 锁被别人接管了就不动它）
+    try {
+      if (instanceStillOwner(lock)) {
+        rmSync(lock.lockFile, { force: true })
+        log(`服务停：锁已摘（${lock.lockFile}）`)
+      } else {
+        log('服务停：锁已易主，不动它')
+      }
+    } catch (err) {
+      log(`服务停：摘锁失败（${String(err?.message ?? err).slice(0, 120)}）`)
+    }
+  }
+
+  return { port: actualPort, host, close, token: auth.token, tokenFile, home, dataDir, log }
+}
+
+/* ---------------------------------------------------------------- main（直接运行时） */
+
+async function main() {
+  const svc = await startServer({ echo: true })
+  const stop = async () => {
+    try {
+      await svc.close()
+    } finally {
+      process.exit(0)
+    }
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  console.log(`[shihai-service] listening on http://${svc.host}:${svc.port}（token 文件：${svc.tokenFile}）`)
+}
+
+const thisFile = (() => {
+  try {
+    return fileURLToPath(import.meta.url)
+  } catch {
+    return ''
+  }
+})()
+const invoked = process.argv[1] ? resolve(process.argv[1]) : ''
+const sameFile = (a, b) => (process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b)
+if (thisFile && invoked && sameFile(thisFile, invoked)) {
+  main().catch((err) => {
+    console.error(`[shihai-service] 启动失败：${String(err?.message ?? err)}`)
+    process.exit(1)
+  })
+}

@@ -15,14 +15,14 @@
 
 - `status.stars`：与 top 榜**同一条 scoreOf**（commands/status.mjs）——星图不发明第二套排名（ADR-0002 纪律的 UI 面）。
 - 星档案字段与账本节点同源（id / text / kind / weight / moodAt / refs / prev）。
-- 深观层：显形按钮与留痕旗联动（philosophy.md「同伴是操作者」背书）；机读面 private 过滤不变（ADR-0009）。
+- 深观层：显形按钮与留痕旗联动（philosophy.md「同伴是操作者」背书）；机读面（stars）的 private 正文**全给仅带旗**——这是设计（同伴是操作者），真正不变的是**注入段**的过滤（ADR-0009）。R3B-10 勘正（2026-11-29）：本档初稿把「机读面」与「注入段」写混了。
 - 鉴权：/ui 与数据路由同走 guarded（fail-closed），无 token 不出页。
 
 ## 性能预算（ADR-0006 同族钉）
 
-- /status 是热路径：多处前端各自 5 秒轮询 —— stars 截顶 + 全内存口径（R1D-05 指出的热路径残余进 R2）。
+- /status 是热路径：多处前端各自 5 秒轮询 —— stars 截顶 + 全内存口径（R1D-05 热路径残余**仍未清偿**，现役队列；stars 无节点数截顶 DV3 同挂——R3B-10 状态订正：本档初稿「进 R2」已过时）。
 - emotionState 2s TTL 缓存 + 写入主动失效（677ef50）。
-- 设置页轮询在飞闸（R1D-07）进 R2。
+- 设置页轮询在飞闸（R1D-07）——✅ 已于 R2 清偿（R3B-10 状态订正）。
 
 ## 测试与工具
 
