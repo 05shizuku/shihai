@@ -1,6 +1,6 @@
 # 识海 (shihai)
 
-![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.28.0-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.875%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
+![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.29.0-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.875%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
 
 > 识海＝修真小说里神魂住的那片海。这套插件让一条 AI 把**记性、身体、情绪、好奇、思量、智、执受（身心互绑）、瀑流**都长在本地账本上——不靠云端，不靠向量数据库，就是几个 JSONL 文件和一点笨功夫。
 
@@ -157,6 +157,14 @@ graph TB
 - `dsh-body`：`body-events.jsonl`（身体事件）/ `mood-events.jsonl`（外部心情进料口，含执受）/ `state.json`
 - `dsh-reach`：`state.json`（留着的话 + 共享唤醒池计数 + 静默窗锚）
 - `dsh-qq-bridge`：`messages-group-<群号>.jsonl` / `messages-private-<QQ>.jsonl` / `heartbeat.json` / `photos/` / `stickers/`
+
+
+## 服务模式（G-2 双模式）
+
+- 默认 `inline`：插件进程内直跑（现状，一切照旧）。
+- `mode: 'service'`（baseConfig 定值，重载生效）：九工具与七段注入走 `service/server.mjs`（127.0.0.1:12741，token fail-closed，单实例非接管；与 inline 不许同 dataDir 同跑）——账本同源、格式零变化。
+- 端到端字节级钉：`dsh-remember/test/dual-mode.e2e.test.mjs`（同一命令序列两跑，账本逐位一致）。
+- 「关 DSH 验收」（curl 全流程 + 跑一晚）指引：`service/README.md`——执行完成 = 「独立运作」成立（定案 G §三）。
 
 ## 审计与分享面
 

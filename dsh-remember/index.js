@@ -901,6 +901,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
 
   let svcBase = null
   let svcStarting = null
+  let svcClosed = false // R4A-002：teardown 已跑——在飞的自起 server 落地后立即收掉，不留僵尸持有非接管锁
   function tokenFromFile() {
     // 外部服务：token 文件在 <dataDir>/service-token.json（§0.3，0600）——读回复用，删掉即轮换
     const raw = readJsonSafe(join(dataDir, 'service-token.json'), null)
@@ -929,10 +930,26 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
         }
         svcStarting = import('../service/server.mjs')
           .then((m) => m.startServer({ home, port: 0 }))
-          .then((svc) => ({ url: `http://127.0.0.1:${svc.port}`, token: svc.token, svc }))
+          .then((svc) => {
+            if (svcClosed) {
+              // R4A-002：卸载窗口在飞——落地即收，非接管锁不留僵尸
+              try {
+                svc.close()?.catch?.(() => {})
+              } catch {
+                /* ignore */
+              }
+              throw new Error('插件已卸载，自起服务落地即收（R4A-002）')
+            }
+            return { url: `http://127.0.0.1:${svc.port}`, token: svc.token, svc }
+          })
       }
     }
-    svcBase = await svcStarting
+    try {
+      svcBase = await svcStarting
+    } catch (err) {
+      svcStarting = null // R4A-002：起败不永久缓存 rejected promise——下一拍可重试
+      throw err
+    }
     return svcBase
   }
 
@@ -995,6 +1012,12 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     if (got && got.json && isObj(got.json)) {
       const receipt = { ...got.json }
       delete receipt.v // HTTP 信封留给服务面；工具回执与 inline 逐字同形（§0.1）
+      // R4A-001：HTTP 层错误应答（401 坏 token/503 让位/404/500，形状 {ok:false,error} 且无 note）
+      // 不是命令层回执——剥 v 后缺 note 等必填字段，宿主校验层会当坏结果拒（2026-11-16 教训家族的
+      // service 回执路复刻）。改走 fallback 形状，把服务的真话装进 note；命令层自己的 ok:false+note 原样过。
+      if (receipt.ok === false && typeof receipt.error === 'string' && !('note' in receipt)) {
+        return { ...fallback(), note: `识海服务拒了这一手（HTTP ${got.status ?? '?'}）：${receipt.error.slice(0, 140)}` }
+      }
       return receipt
     }
     return { ...fallback(), note: `识海服务应答认不出（HTTP ${got?.status ?? '?'}）` }
@@ -1024,6 +1047,16 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   const cachedSection = (key) => String(sectionCache.sections?.[key] ?? '')
 
   const attached = new WeakMap()
+  const liveServiceOffs = new Set() // R4A-003：强引用活段卸载器——teardown/HMR 收口用（WeakMap 不可迭代）
+  const runOffs = (offs) => {
+    for (const off of offs) {
+      try {
+        off()
+      } catch {
+        /* 已经拆了 */
+      }
+    }
+  }
   function attachServiceSections(agent) {
     if (!agent || attached.has(agent)) return false
     const sp = agent?.ctx?.systemPrompt
@@ -1064,6 +1097,16 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     add('dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), 'main')
     if (!offs.length) return false
     attached.set(agent, offs)
+    liveServiceOffs.add(offs) // R4A-003：进强引用集，teardown/HMR 可收口
+    try {
+      // R4A-003：宿主 effect 面——agent 销毁时宿主调这里的卸载器（inline 同款第三卸载面）
+      agent.ctx?.effect?.(() => () => {
+        runOffs(offs)
+        liveServiceOffs.delete(offs)
+      })
+    } catch {
+      /* 没 effect 就靠 agent 作用域回收 */
+    }
     void refreshSections() // 挂上就拉一拍
     return true
   }
@@ -1181,6 +1224,16 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     } catch {
       /* 没有 agents 服务就算了 */
     }
+    // R4A-003：agent 销毁 → 拆它的段 + 出强引用集（inline 同款卸载面）
+    const offDisposed = ctx.on?.('agent/disposed', (payload) => {
+      const agent = payload?.agent ?? payload
+      const offs = attached.get(agent)
+      if (offs) {
+        runOffs(offs)
+        liveServiceOffs.delete(offs)
+        attached.delete(agent)
+      }
+    })
     // 段缓存慢轮询（10s，unref）：没有本地心跳，给「按轮 pull」补一个兜底拍
     const timer = setInterval(() => {
       void refreshSections()
@@ -1189,6 +1242,11 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     return () => {
       try {
         off?.()
+      } catch {
+        /* ignore */
+      }
+      try {
+        offDisposed?.()
       } catch {
         /* ignore */
       }
@@ -1203,10 +1261,14 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   // 自起的服务随插件卸载收掉（external serviceUrl 不归本壳管）
   ctx.effect(() => {
     return () => {
+      svcClosed = true // R4A-002：先立旗——在飞的自起 promise 落地时走落地即收分支
       const svc = svcBase?.svc
       if (svc && typeof svc.close === 'function') {
         svc.close().catch(() => {})
       }
+      // R4A-003：收口所有 service 段卸载器（HMR 重载不留旧段占名、her 面不再冻结）
+      for (const offs of liveServiceOffs) runOffs(offs)
+      liveServiceOffs.clear()
     }
   }, 'dsh-remember: service teardown')
 

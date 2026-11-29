@@ -319,3 +319,35 @@ test('深观层（§0.10 钉）：private 不进 /status 的 her 面、不进 /r
     assert.ok(!String(deepEcho.row.text).includes('深观密语'), 'deep echo 的 text 不带 query 原文')
   }
 })
+
+test('批 C 三新路由：memory_list / emotion_state / emotion_tune（回执=命令层原样+v:1 信封）', async (t) => {
+  const home = tmpHome(t)
+  const svc = await boot(t, home)
+  const m = await call(svc, '/remember', {
+    method: 'POST',
+    body: { text: '三新路由的种子条', weight: 0.8, changes: 'x', will_do: '接着做' },
+  })
+  assert.equal(m.body.ok, true)
+  // /memory_list
+  const ml = await call(svc, '/memory_list?limit=5')
+  assert.equal(ml.body.ok, true)
+  assert.ok(ml.body.v === 1, '任务对象带 v:1（§0.1）')
+  assert.ok(Array.isArray(ml.body.items) && ml.body.items.some((s) => s.includes('三新路由的种子条')), '列得到刚写的条')
+  // /emotion_state（空情绪流：形状完整照给，认不出不给是命令层的事）
+  const es = await call(svc, '/emotion_state')
+  assert.ok(es.body.v === 1, 'v:1 信封')
+  assert.equal(typeof es.body.ok, 'boolean')
+  assert.equal(typeof es.body.dominant, 'string')
+  // /emotion_tune（系数我攒的：七类之一 + to 0-3 + reason 必给）
+  const et = await call(svc, '/emotion_tune', {
+    method: 'POST',
+    body: { emotion: 'warm', to: 1.5, reason: '今天的暖比想的多一点，记下来' },
+  })
+  assert.equal(et.body.ok, true)
+  assert.ok(/^t_[0-9a-z]+$/.test(et.body.id ?? ''), '写进了账（t_ id）')
+  assert.ok(et.body.v === 1)
+  // tune 之后再读状态：路由透传形状仍在（数值口径归命令层自己的测试）
+  const es2 = await call(svc, '/emotion_state')
+  assert.ok(es2.body.v === 1)
+  assert.equal(typeof es2.body.dominant, 'string')
+})
