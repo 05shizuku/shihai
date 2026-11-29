@@ -983,7 +983,7 @@ window.__ModuleLoader__.load({
       }, [form, load])
 
       // 折叠区（2026-11-19 定案 E：按识的结构，不按考古层——五组 + 观测台）
-      const [folds, setFolds] = useState({ body: true, sense: false, memory: true, self: false, bounds: false, observatory: false })
+      const [folds, setFolds] = useState({ body: false, sense: false, memory: false, self: false, bounds: false, observatory: false })
       const toggleFold = useCallback((k) => setFolds((prev) => ({ ...prev, [k]: !prev[k] })), [])
       const [test, setTest] = useState(null)
       const [testBusy, setTestBusy] = useState(false)
@@ -1030,6 +1030,19 @@ window.__ModuleLoader__.load({
       const spr = status.sprout ?? {}
       const activityLine = `思量 ${nar.count ?? 0} 条${nar.latest?.at ? `（链头 ${fmtWhen(nar.latest.at)}）` : ''} · 智 ${wis.count ?? 0} 条 · 执受今日 ${spr.today ?? 0} 次 · 瀑流段 ${cfg.streamEnabled !== false ? '挂' : '关'}`
 
+      // 三路数据行（快层 / 意图 / 情绪）——必须赶在第一个使用者 timelineItems（下面的星图
+      // HUD）之前声明。2026-11-29 星图重设计把 timelineItems 提到 hudBlock 前，数据行还留在
+      // 观测台卡片区：const 的暂时性死区让 /status 一到位全量渲染就抛
+      // ReferenceError（Cannot access 'fasts' before initialization），整棵设置页被卸成白屏
+      // ——这就是「配置页面不显示」。修法：数据行整体上移到这里，下游（五组的 ec、观测台的
+      // fastCard/intentCard/emotionCard）照旧用。
+      const fasts = fastRows(status)
+      const fc = fastCounts(status)
+      const intents = intentRows(status)
+      const ic = intentCounts(status)
+      const emotions = emotionRows(status)
+      const ec = emotionCounts(status)
+
       // ---------------------------------------------------------------- 识海星图 HUD（2026-11-29：总览升维成星海）
       // 每颗星是一条记忆（亮度=激活、颜色=种类、大小=分量）；四周 HUD：身体条/账本徽章/
       // 选中星档案/时间线/深观显形。总开关、保存、自检都在顶栏——功能与旧总览一一对应。
@@ -1059,7 +1072,7 @@ window.__ModuleLoader__.load({
             inj.lastError ? h('p', { className: 'shihai-err' }, `最近一次出错：${inj.lastError}`) : null,
             note ? h('p', { className: 'shihai-ok' }, note) : null)
           : null,
-        h('div', { className: 'shihai-row' },
+        h('div', { className: 'shihai-row', style: { marginTop: 16 } },
           Dot({ ok: healthOk, warn: inj.enabled === false && cfg.enabled }),
           h('span', { style: { fontSize: 15, fontWeight: 600 } },
             healthOk ? '识海开着，一切正常' : inj.enabled === false ? '总开关开着，但开头段没在挂' : '关着'),
@@ -1215,8 +1228,6 @@ window.__ModuleLoader__.load({
         inj.habitEnabled === false ? h('p', { style: C.sub }, '习惯这段现在关着（配置里 habitEnabled 关掉就只剩「我」和「我记得的」）。') : null,
       )
 
-      const fasts = fastRows(status)
-      const fc = fastCounts(status)
       const fastCard = card('快层（身体那边秒级发生的事）',
         h('p', { style: C.sub }, '这些是 dsh-body 写进 body-events.jsonl 的事，我按字节游标抄了一份（只增不改）。抄进来的不是记忆节点 —— 没有分量，也不跟上面的条抢位置；要变成「我记得的」，得我拿 remember 掂量一次，refs 指回 f_xxx。'),
         fasts.length
@@ -1231,8 +1242,6 @@ window.__ModuleLoader__.load({
         !fc.enabled ? h('p', { style: C.sub }, '快层这段接口现在关着（配置里 fastEnabled 关掉就只读账本）。') : null,
       )
 
-      const intents = intentRows(status)
-      const ic = intentCounts(status)
       const intentKinds = Object.entries(ic.kinds).map(([k, n]) => `${INTENT_KIND_LABEL[k] ?? k} ${n}`)
       const intentCard = card('意图层（机器从聊天里认出来的事）',
         h('p', { style: C.sub }, '从 QQ 桥落的真实消息流里，按固定规则分类出「发生了什么」（11 类固定枚举 + 1–5 强度）。这些是机器认出来的事，不是记忆节点 —— 没有分量，也不跟记忆条抢位置；要变成「我记得的」，得拿 remember 掂量一次，refs 指回它的 id。'),
@@ -1246,8 +1255,6 @@ window.__ModuleLoader__.load({
         status?.intent?.enabled === false ? h('p', { style: C.sub }, '意图层这段接口现在关着（配置里 intentEnabled 关掉就只读账本）。') : null,
       )
 
-      const emotions = emotionRows(status)
-      const ec = emotionCounts(status)
       const emotionCard = card('情绪流（上次的笔记，不是现在必须摆出的样子）',
         h('p', { style: C.sub }, '情绪不是先说出来的 —— 是机器从真事里认出来的：群里的话（意图层）、身体那边的事（快层）、账本被翻（recall）。认情绪只许从七类固定枚举里挑一个、报强度，认不出就不给（宁可漏，不可编）。折出来的只是「上次的我的笔记」，它不接管嘴 —— 说出口的心情仍然是我当轮的判断。'),
         ec.note
@@ -1474,6 +1481,10 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- 识海总控（三件套一页看 / 改）
+    /* 跨挂载的状态缓存（2026-11-29）：设置面板每次打开 HubSection 都重新 mount、res 清零，
+     * 首拍回来前灯全显示「没起来（无响应详情）」——用户看到的就是「一会有一会无」。
+     * 模块级 lastHubRes 让重开面板的瞬间就显示上一次的数据（带「数据 X 秒前」），不再闪灰。 */
+    let lastHubRes = null
     const HUB_TARGETS = [
       { key: 'remember', label: '识海记忆', api: '/dsh-remember' },
       { key: 'bridge', label: 'QQ 桥', api: '/dsh-qq-bridge' },
@@ -1496,14 +1507,25 @@ window.__ModuleLoader__.load({
         const ok = Boolean(j && typeof j === 'object' && j.ok !== false)
         const version = String(j?.plugin?.version ?? j?.version ?? '')
         let note
+        /* 没读到过这一路（面板刚挂载、首拍未完成）→ 说「正在读」，别冤枉插件没起来。 */
+        if (!r && !j) {
+          return { key: t.key, label: t.label, ok: false, version: '', note: '正在读…', staleMs: null }
+        }
         if (!ok) {
-          if (r?.error) note = `没起来（${String(r.error).slice(0, 48)}）`
+          // 文案诚实化（2026-11-29 热修）：超时 ≠ 没起来——插件在跑，只是 /status 在宿主
+          // 单线程上排到了队尾。灯灰的时候别冤枉插件，说清是「没响应」。
+          if (r?.error) {
+            const detail = String(r.error)
+            note = /timed out|timeout|abort/i.test(detail)
+              ? `在跑，状态响应慢（${detail.slice(0, 40)}）`
+              : `没起来（${detail.slice(0, 48)}）`
+          }
           else if (j && j.ok === false) note = `没起来（ok:false ${String(j.error ?? '').slice(0, 40)}）`
           else note = `没起来（${String(r?.diag ?? '无响应详情').slice(0, 48)}）`
         } else if (t.key === 'bridge') note = j.running ? '桥接着' : '桥没起'
         else if (t.key === 'body') note = '心跳在'
         else note = `账本 ${j?.summary?.total ?? 0} 条`
-        return { key: t.key, label: t.label, ok, version, note }
+        return { key: t.key, label: t.label, ok, version, note, staleMs: r?.staleMs ?? null }
       })
     }
 
@@ -1560,19 +1582,27 @@ window.__ModuleLoader__.load({
     }
 
     function HubSection() {
-      const [res, setRes] = useState({})
+      const [res, setRes] = useState(lastHubRes ?? {})
+      /* 识海星图的全屏内嵌（2026-11-29）：同窗口 <a> 导航会被 SPA/桌面壳拦掉（面板关了
+       * 页面没开），target=_blank 又会撞桌面栅栏。改在面板上铺一层全屏 iframe——同源
+       * 请求带渲染器令牌，栅栏放行；关掉即销毁，开/关语义干净。 */
+      const [skyOpen, setSkyOpen] = useState(false)
       const [flip, setFlip] = useState({})
       const [cfgs, setCfgs] = useState({})
       const [open, setOpen] = useState({})
 
       const poll = useCallback(async () => {
         const out = {}
-        await Promise.all(HUB_TARGETS.map(async (t) => {
+        // 串行错峰（2026-11-29 热修）：三个 /status 并行发出会在宿主单线程里排成一队，
+        // 队尾的经常过闸（旧 4 秒超时，日志里成片 signal timed out）——状态灯于是成片
+        // 「没起来」，其实插件都在跑。改串行 + 闸放宽到 8 秒；服务端另有 300ms 微缓存
+        // 兜住同一拍的重复构建。
+        for (const t of HUB_TARGETS) {
           const s0 = Date.now()
           try {
             const r = await fetch(`${t.api}/status`, {
               headers: { accept: 'application/json' },
-              signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined,
+              signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(8000) : undefined,
             })
             const raw = await r.text()
             let j = null
@@ -1584,9 +1614,28 @@ window.__ModuleLoader__.load({
           } catch (err) {
             out[t.key] = { error: `${String(err?.message ?? err).slice(0, 60)}（${Date.now() - s0}ms）` }
           }
-        }))
+        }
         try { console.error('[dsh-remember:hub] poll', JSON.stringify(out).slice(0, 500)) } catch { /* 忽略 */ }
-        setRes(out)
+        // 状态灯粘性（2026-11-29 热修）：/status 响应时间波动（宿主忙时某拍超时），
+        // 直接 setRes 会让灯「一会有一会无」。某拍失败时保留 15 秒内的上一拍数据，
+        // 标记 stale（灯不灭，显示「数据 X 秒前」）；下一拍成功自动回到实时。
+        setRes((prev) => {
+          const merged = {}
+          const now = Date.now()
+          for (const t of HUB_TARGETS) {
+            const cur = out[t.key]
+            const old = prev?.[t.key]
+            if (cur?.error && old?.j && typeof old.at === 'number' && now - old.at < 15000) {
+              merged[t.key] = { ...old, staleMs: now - old.at, diag: cur.error }
+            } else if (cur?.j) {
+              merged[t.key] = { ...cur, at: now, staleMs: null }
+            } else {
+              merged[t.key] = cur
+            }
+          }
+          lastHubRes = merged
+          return merged
+        })
       }, [])
 
       const loadCfg = useCallback(async (key, force) => {
@@ -1657,7 +1706,7 @@ window.__ModuleLoader__.load({
         ...pills.map((p) => h('span', { key: `pill-${p.key}`, className: 'shihai-pill' },
           Dot({ ok: p.ok }),
           h('span', null, `${p.label}${p.version ? ` ${p.version}` : ''}`),
-          h('span', { className: 'shihai-meta' }, p.note),
+          h('span', { className: 'shihai-meta' }, p.note + (p.staleMs != null ? `（数据 ${Math.round(p.staleMs / 1000)} 秒前）` : '')),
         )),
         h('span', { className: 'shihai-meta' }, '状态灯每 5 秒自刷'),
       )
@@ -1733,13 +1782,32 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'shihai-title' }, '识海', h('span', { className: 'en' }, 'Shihai')),
           h('p', { className: 'shihai-sub' }, '三件套一页看：谁在跑、一句话现状。桥和身的总开关在这下面；识海自己的总览、五组旋钮和观测台也都在这一页。'),
           h('div', { className: 'shihai-row', style: { marginTop: 8 } },
-            h('a', { href: '/dsh-remember/ui', target: '_blank', className: 'shihai-btn shihai-btn-primary', style: { textDecoration: 'none', display: 'inline-block' } }, '✦ 打开识海星图（全屏 HUD）↗'),
-            h('span', { className: 'shihai-meta' }, '整页星海——身体条、时间线、日志都在那边'),
+            // 全屏内嵌（2026-11-29 二修）：同窗口 <a> 导航被 SPA/桌面壳拦掉（面板关了页面没开），
+            // target=_blank 被转给系统浏览器撞栅栏。改为面板上方铺全屏 iframe——同源请求
+            // 带渲染器令牌（Electron network session 级注入，iframe 子请求同样带上），
+            // desktopBrowserAccess 放行；关掉即销毁。
+            h('button', { className: 'shihai-btn shihai-btn-primary', onClick: () => setSkyOpen(true), title: '全屏星海就在这层设置上方铺开，右上角关闭' }, '✦ 打开识海星图（全屏 HUD）↗'),
+            h('span', { className: 'shihai-meta' }, '整页星海——身体条、时间线、日志都在那边，右上角关闭'),
           ),
         ),
         pillRow,
         ...blocks,
         RememberSection({ bodyJ: res.body?.j }),
+        /* 全屏星图覆盖层（2026-11-29）：iframe 同源带渲染器令牌，desktop 栅栏放行；
+         * 关闭即销毁（不算历史栈），Esc 也关。 */
+        skyOpen
+          ? h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: '#070b18' } },
+            h('iframe', { src: '/dsh-remember/ui', style: { width: '100%', height: '100%', border: 'none', display: 'block' }, title: '识海星图' }),
+            h('button', {
+              onClick: () => setSkyOpen(false),
+              style: {
+                position: 'absolute', top: 44, right: 14, fontSize: 13, padding: '6px 14px', borderRadius: 9,
+                border: '1px solid rgba(108,92,231,.5)', background: 'rgba(7,11,24,.85)', color: '#dfe6ff',
+                cursor: 'pointer',
+              },
+            }, '✕ 关闭星图'),
+          )
+          : null,
       )
     }
 

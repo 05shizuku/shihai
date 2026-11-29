@@ -562,6 +562,11 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
   }
 
   let diagDone = false // 会话标题链路的一次性诊断开关（和 /status 路由同层，别放 createBridge 里——2026-11-15 作用域教训）
+  /* 会话/工作区清单缓存（2026-11-29 热修）：/status 每拍都 sessionController.list +
+   * 逐个冷会话 readSession（解压会话日志头）——会话一多就是秒级，client 的 8 秒闸都
+   * 过不了，设置页状态灯成片「状态响应慢」。清单只是设置页的勾选数据，滞后 8 秒
+   * 无害；缓存后 /status 只剩轻量的桥状态快照，毫秒级回。 */
+  let listCache = { at: 0, ready: false, sessions: [], workspaces: [] }
 
   function registerRoutes() {
     const webServer = safeGet('webServer')
@@ -569,142 +574,165 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
       log('宿主没有 webServer.register，设置页的数据接口没挂上（桥本身照常跑）')
       return
     }
-    const routes = [
-      ['/status', async (req, res) => {
-        if (req.method !== 'GET') return send(res, 405, { ok: false, error: '只接受 GET' })
-        const st = buildStatus()
-        // 目标会话勾选清单（2026-11-15 她提的：别让新手手打 sessionId，还得写会话名字）：
-        // 列出宿主现存的普通会话，名字取工作区标题（storages/workspace.json 的 title），
-        // 同一工作区多个会话再拼短 id 区分——「测试 · 30e39」这种，一眼知道是谁。
-        let wsTitleBySid = {}
-        try {
-          const raw = JSON.parse(readFileSync(join(dshHome, 'storages', 'workspace.json'), 'utf8'))
-          const table = raw?.tables?.workspaces
-          if (table && typeof table === 'object') {
-            for (const w of Object.values(table)) {
-              const wt = String(w?.title ?? '').trim()
-              if (!wt || !Array.isArray(w?.sessionIds)) continue
-              for (const sid of w.sessionIds) wsTitleBySid[String(sid)] = wt
-            }
-          }
-        } catch { /* 没有工作区表就按短 id 显示 */ }
-        try {
-          const list = await sessionController.list({})
-          const items = Array.isArray(list?.items) ? list.items : []
-          // 会话自己的名字（GUI 列表里那些）：照抄宿主自己的取法——
-          // 活会话 ctx.sessions.get(id) 直接带 title；冷会话 sessionQuery.readSession(id) 的会话头里有。
-          // 两头都拿不到（从没被起过名）就退回「工作区 · 短号」。
-          const titleOf = async (sid) => {
-            try {
-              const live = ctx.sessions?.get?.(sid)
-              let t = String(live?.title ?? '').trim()
-              if (t) return t
-              if (ctx.sessionQuery && typeof ctx.sessionQuery.readSession === 'function') {
-                const logRec = await ctx.sessionQuery.readSession(sid)
-                t = String(logRec?.session?.title ?? '').trim()
-                if (t) return t
-              }
-            } catch { /* 走工作区名 */ }
-            return ''
-          }
-          const labelled = []
-          for (const it of items.filter((x) => x && !x.blank && String(x.origin ?? '') !== 'subagent').slice(0, 20)) {
-            const sid = String(it.sessionId ?? it.id ?? '')
-            if (!sid) continue
-            const ws = wsTitleBySid[sid] ?? ''
-            const own = (String(it.title ?? it.name ?? '').trim()) || (await titleOf(sid))
-            const label = own || (ws ? `${ws} · ${sid.replace(/^session-/, '').slice(0, 5)}` : sid.replace(/^session-/, '').slice(0, 10))
-            labelled.push({ sessionId: sid, title: label, origin: String(it.origin ?? '') })
-          }
-          st.sessions = labelled
-          // 一次性诊断：标题链路到底在哪一环断了（写到 bridge.log，2026-11-15 她反馈还是短号）
-          if (!diagDone && labelled.length) {
-            diagDone = true
-            try {
-              const sid0 = labelled[0].sessionId
-              const live = ctx.sessions?.get?.(sid0)
-              const d = {
-                sessionsSvc: typeof ctx.sessions,
-                get: typeof ctx.sessions?.get,
-                liveKeys: live ? Object.keys(live).slice(0, 20) : null,
-                liveTitle: live?.title ?? null,
-                liveHeaderTitle: live?.header?.title ?? null,
-                sqType: typeof ctx.sessionQuery,
-                readSession: typeof ctx.sessionQuery?.readSession,
-              }
-              if (ctx.sessionQuery && typeof ctx.sessionQuery.readSession === 'function') {
-                const rec = await ctx.sessionQuery.readSession(sid0)
-                d.recKeys = rec ? Object.keys(rec).slice(0, 16) : null
-                d.recSessionTitle = rec?.session?.title ?? null
-                d.recSessionKeys = rec?.session ? Object.keys(rec.session).slice(0, 24) : null
-              }
-              d.sessionsSvcKeys = ctx.sessions ? Object.keys(ctx.sessions).slice(0, 30) : null
-              try {
-                const tsvc = ctx.get?.('sessionTitle')
-                d.titleSvcType = typeof tsvc
-                d.titleSvcKeys = tsvc ? Object.keys(tsvc).slice(0, 24) : null
-                if (tsvc) {
-                  d.tProto = Object.getOwnPropertyNames(Object.getPrototypeOf(tsvc)).filter((k) => k !== 'constructor').slice(0, 24)
-                }
-              } catch (e2) { d.titleSvcErr = String(e2?.message ?? e2).slice(0, 80) }
-              // 标题深挖：所有可能的读路径一次试完，直接看返回值
-              try {
-                const sess = ctx.sessions?.get?.(sid0)
-                const sp = ctx.get?.('sessionProjections')
-                const out = {}
-                if (sess && sp?.stateOf) {
-                  try { out.stateOf = sp.stateOf(sess, 'sessionListMetadata') ? JSON.stringify(sp.stateOf(sess, 'sessionListMetadata')).slice(0, 240) : '空' } catch (e3) { out.stateOf = 'ERR ' + String(e3?.message ?? e3).slice(0, 80) }
-                }
-                if (sess) {
-                  out.logTitle = sess.log?.title ?? null
-                  out.derivedKeys = sess.derived ? Object.keys(sess.derived).slice(0, 16) : null
-                  out.snapKeys = typeof sp?.snapshot === 'function' ? Object.keys(sp.snapshot(sess)).slice(0, 20) : null
-                }
-                const tsvc2 = ctx.get?.('sessionTitle')
-                if (tsvc2) {
-                  for (const meth of ['get', 'titleOf', 'latest', 'lookup', 'getLatest', 'title', 'for']) {
-                    if (typeof tsvc2[meth] !== 'function') continue
-                    for (const [tag, arg] of [['sid', sid0], ['sess', sess]]) {
-                      try {
-                        const r = await tsvc2[meth](arg)
-                        out[`t_${meth}_${tag}`] = r === undefined ? 'undefined' : JSON.stringify(r).slice(0, 200)
-                      } catch (e4) { out[`t_${meth}_${tag}`] = 'ERR ' + String(e4?.message ?? e4).slice(0, 70) }
-                    }
-                  }
-                }
-                log(`标题深挖：${JSON.stringify(out)}`)
-              } catch (e5) { log(`标题深挖失败：${String(e5?.message ?? e5).slice(0, 160)}`) }
-              log(`目标会话标题诊断：${JSON.stringify(d)}`)
-            } catch (e) {
-              log(`目标会话标题诊断失败：${String(e?.message ?? e).slice(0, 200)}`)
-            }
-          }
-        } catch {
-          st.sessions = []
-        }
-        // 工作区清单（她 2026-11-15 提的：隔离改成跟「记得」一样的勾选）：注册表优先，文件兜底
-        let wsRows = []
-        try {
-          const reg = ctx.get?.('workspaceRegistry')
-          const list = reg && typeof reg.list === 'function' ? reg.list() : null
-          if (Array.isArray(list)) {
-            wsRows = list
-              .map((w) => ({ path: String(w?.path ?? ''), title: String(w?.title ?? ''), sessions: Array.isArray(w?.sessionIds) ? w.sessionIds.length : 0 }))
-              .filter((w) => w.path)
-          }
-        } catch { /* 走文件 */ }
-        if (!wsRows.length) {
+    /* 后台清单刷新：上面 /status 的供数器。失败保留旧缓存——宁可旧一拍，不能空一轮。 */
+    let listRefreshing = false
+    async function refreshListCache() {
+      if (listRefreshing) return
+      listRefreshing = true
+      try {
+        let labelledOut = []
+        let wsRowsOut = []
+          // 目标会话勾选清单（2026-11-15 她提的：别让新手手打 sessionId，还得写会话名字）：
+          // 列出宿主现存的普通会话，名字取工作区标题（storages/workspace.json 的 title），
+          // 同一工作区多个会话再拼短 id 区分——「测试 · 30e39」这种，一眼知道是谁。
+          let wsTitleBySid = {}
           try {
             const raw = JSON.parse(readFileSync(join(dshHome, 'storages', 'workspace.json'), 'utf8'))
             const table = raw?.tables?.workspaces
             if (table && typeof table === 'object') {
-              wsRows = Object.entries(table)
-                .map(([, w]) => ({ path: String(w?.path ?? ''), title: String(w?.title ?? ''), sessions: Array.isArray(w?.sessionIds) ? w.sessionIds.length : 0 }))
+              for (const w of Object.values(table)) {
+                const wt = String(w?.title ?? '').trim()
+                if (!wt || !Array.isArray(w?.sessionIds)) continue
+                for (const sid of w.sessionIds) wsTitleBySid[String(sid)] = wt
+              }
+            }
+          } catch { /* 没有工作区表就按短 id 显示 */ }
+          try {
+            const list = await sessionController.list({})
+            const items = Array.isArray(list?.items) ? list.items : []
+            // 会话自己的名字（GUI 列表里那些）：照抄宿主自己的取法——
+            // 活会话 ctx.sessions.get(id) 直接带 title；冷会话 sessionQuery.readSession(id) 的会话头里有。
+            // 两头都拿不到（从没被起过名）就退回「工作区 · 短号」。
+            const titleOf = async (sid) => {
+              try {
+                const live = ctx.sessions?.get?.(sid)
+                let t = String(live?.title ?? '').trim()
+                if (t) return t
+                if (ctx.sessionQuery && typeof ctx.sessionQuery.readSession === 'function') {
+                  const logRec = await ctx.sessionQuery.readSession(sid)
+                  t = String(logRec?.session?.title ?? '').trim()
+                  if (t) return t
+                }
+              } catch { /* 走工作区名 */ }
+              return ''
+            }
+            const labelled = []
+            for (const it of items.filter((x) => x && !x.blank && String(x.origin ?? '') !== 'subagent').slice(0, 20)) {
+              const sid = String(it.sessionId ?? it.id ?? '')
+              if (!sid) continue
+              const ws = wsTitleBySid[sid] ?? ''
+              const own = (String(it.title ?? it.name ?? '').trim()) || (await titleOf(sid))
+              const label = own || (ws ? `${ws} · ${sid.replace(/^session-/, '').slice(0, 5)}` : sid.replace(/^session-/, '').slice(0, 10))
+              labelled.push({ sessionId: sid, title: label, origin: String(it.origin ?? '') })
+            }
+            labelledOut = labelled
+            // 一次性诊断：标题链路到底在哪一环断了（写到 bridge.log，2026-11-15 她反馈还是短号）
+            if (!diagDone && labelled.length) {
+              diagDone = true
+              try {
+                const sid0 = labelled[0].sessionId
+                const live = ctx.sessions?.get?.(sid0)
+                const d = {
+                  sessionsSvc: typeof ctx.sessions,
+                  get: typeof ctx.sessions?.get,
+                  liveKeys: live ? Object.keys(live).slice(0, 20) : null,
+                  liveTitle: live?.title ?? null,
+                  liveHeaderTitle: live?.header?.title ?? null,
+                  sqType: typeof ctx.sessionQuery,
+                  readSession: typeof ctx.sessionQuery?.readSession,
+                }
+                if (ctx.sessionQuery && typeof ctx.sessionQuery.readSession === 'function') {
+                  const rec = await ctx.sessionQuery.readSession(sid0)
+                  d.recKeys = rec ? Object.keys(rec).slice(0, 16) : null
+                  d.recSessionTitle = rec?.session?.title ?? null
+                  d.recSessionKeys = rec?.session ? Object.keys(rec.session).slice(0, 24) : null
+                }
+                d.sessionsSvcKeys = ctx.sessions ? Object.keys(ctx.sessions).slice(0, 30) : null
+                try {
+                  const tsvc = ctx.get?.('sessionTitle')
+                  d.titleSvcType = typeof tsvc
+                  d.titleSvcKeys = tsvc ? Object.keys(tsvc).slice(0, 24) : null
+                  if (tsvc) {
+                    d.tProto = Object.getOwnPropertyNames(Object.getPrototypeOf(tsvc)).filter((k) => k !== 'constructor').slice(0, 24)
+                  }
+                } catch (e2) { d.titleSvcErr = String(e2?.message ?? e2).slice(0, 80) }
+                // 标题深挖：所有可能的读路径一次试完，直接看返回值
+                try {
+                  const sess = ctx.sessions?.get?.(sid0)
+                  const sp = ctx.get?.('sessionProjections')
+                  const out = {}
+                  if (sess && sp?.stateOf) {
+                    try { out.stateOf = sp.stateOf(sess, 'sessionListMetadata') ? JSON.stringify(sp.stateOf(sess, 'sessionListMetadata')).slice(0, 240) : '空' } catch (e3) { out.stateOf = 'ERR ' + String(e3?.message ?? e3).slice(0, 80) }
+                  }
+                  if (sess) {
+                    out.logTitle = sess.log?.title ?? null
+                    out.derivedKeys = sess.derived ? Object.keys(sess.derived).slice(0, 16) : null
+                    out.snapKeys = typeof sp?.snapshot === 'function' ? Object.keys(sp.snapshot(sess)).slice(0, 20) : null
+                  }
+                  const tsvc2 = ctx.get?.('sessionTitle')
+                  if (tsvc2) {
+                    for (const meth of ['get', 'titleOf', 'latest', 'lookup', 'getLatest', 'title', 'for']) {
+                      if (typeof tsvc2[meth] !== 'function') continue
+                      for (const [tag, arg] of [['sid', sid0], ['sess', sess]]) {
+                        try {
+                          const r = await tsvc2[meth](arg)
+                          out[`t_${meth}_${tag}`] = r === undefined ? 'undefined' : JSON.stringify(r).slice(0, 200)
+                        } catch (e4) { out[`t_${meth}_${tag}`] = 'ERR ' + String(e4?.message ?? e4).slice(0, 70) }
+                      }
+                    }
+                  }
+                  log(`标题深挖：${JSON.stringify(out)}`)
+                } catch (e5) { log(`标题深挖失败：${String(e5?.message ?? e5).slice(0, 160)}`) }
+                log(`目标会话标题诊断：${JSON.stringify(d)}`)
+              } catch (e) {
+                log(`目标会话标题诊断失败：${String(e?.message ?? e).slice(0, 200)}`)
+              }
+            }
+          } catch {
+            st.sessions = []
+          }
+          // 工作区清单（她 2026-11-15 提的：隔离改成跟「记得」一样的勾选）：注册表优先，文件兜底
+          let wsRows = []
+          try {
+            const reg = ctx.get?.('workspaceRegistry')
+            const list = reg && typeof reg.list === 'function' ? reg.list() : null
+            if (Array.isArray(list)) {
+              wsRows = list
+                .map((w) => ({ path: String(w?.path ?? ''), title: String(w?.title ?? ''), sessions: Array.isArray(w?.sessionIds) ? w.sessionIds.length : 0 }))
                 .filter((w) => w.path)
             }
-          } catch { /* 没有就走 textarea 兜底 */ }
-        }
-        st.workspaces = wsRows
+          } catch { /* 走文件 */ }
+          if (!wsRows.length) {
+            try {
+              const raw = JSON.parse(readFileSync(join(dshHome, 'storages', 'workspace.json'), 'utf8'))
+              const table = raw?.tables?.workspaces
+              if (table && typeof table === 'object') {
+                wsRows = Object.entries(table)
+                  .map(([, w]) => ({ path: String(w?.path ?? ''), title: String(w?.title ?? ''), sessions: Array.isArray(w?.sessionIds) ? w.sessionIds.length : 0 }))
+                  .filter((w) => w.path)
+              }
+            } catch { /* 没有就走 textarea 兜底 */ }
+          }
+          wsRowsOut = wsRows
+          listCache = { at: Date.now(), ready: true, sessions: st.sessions ?? [], workspaces: wsRows }
+        listCache = { at: Date.now(), ready: true, sessions: labelledOut, workspaces: wsRowsOut }
+      } catch {
+        /* 刷新失败保留旧缓存 */
+      } finally {
+        listRefreshing = false
+      }
+    }
+
+    const routes = [
+      ['/status', async (req, res) => {
+        if (req.method !== 'GET') return send(res, 405, { ok: false, error: '只接受 GET' })
+        const st = buildStatus()
+        // 清单永不出请求路径（2026-11-29 二修）：列表 + 逐个冷会话 readSession 在 1.2GB
+        // 会话库上要秒级到分钟级，同步等它 client 的 8 秒闸必爆——QQ 桥一直「不在线」。
+        // 只读缓存立即回；过期用 setImmediate 触发后台刷新（防重入），下一拍带新数据。
+        if (!listCache.ready || Date.now() - listCache.at > 30000) setImmediate(refreshListCache)
+        st.sessions = listCache.sessions
+        st.workspaces = listCache.workspaces
         return send(res, 200, st)
       }],
 

@@ -767,14 +767,17 @@
   function renderPills() {
     var out = ''
     var defs = [
-      { key: 'st', label: '识海记忆', v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? '账本 ' + ((S.st.summary || {}).total || 0) + ' 条' : '没起来' },
-      { key: 'bridge', label: 'QQ 桥', v: S.bridge && S.bridge.version ? S.bridge.version : '', ok: !!(S.bridge && S.bridge.running), note: S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来' },
-      { key: 'body', label: '身体', v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? '心跳在' : '没起来' },
+      { key: 'st', label: '识海记忆', data: S.st, v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? '账本 ' + ((S.st.summary || {}).total || 0) + ' 条' : '没起来' },
+      { key: 'bridge', label: 'QQ 桥', data: S.bridge, v: S.bridge && S.bridge.version ? S.bridge.version : '', ok: !!(S.bridge && S.bridge.running), note: S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来' },
+      { key: 'body', label: '身体', data: S.body, v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? '心跳在' : '没起来' },
     ]
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i]
+      var net = (S.net || {})[d.key]
+      var stale = d.data && d.data._stale ? '（数据 ' + Math.round(d.data._stale / 1000) + ' 秒前）' : ''
+      var note = d.note + (d.ok ? stale : (net ? '（' + net + '）' : ''))
       out += '<span class="pill"><span class="dot" style="background:' + (d.ok ? ACCENT : '#5b6478') + '"></span>' +
-        esc(d.label + (d.v ? ' ' + d.v : '')) + '<span style="color:var(--dim)">' + esc(d.note) + '</span></span>'
+        esc(d.label + (d.v ? ' ' + d.v : '')) + '<span style="color:var(--dim)">' + esc(note) + '</span></span>'
     }
     $('pills').innerHTML = out
   }
@@ -1033,13 +1036,44 @@
   }
 
   function poll() {
-    function get(url) {
-      return fetch(url, { headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined })
-        .then(function (r) { return r.ok ? r.json() : null })
-        .catch(function () { return null })
+    /* 网络诊断（2026-11-29）：失败之前被静默吞成 null，三盏灯齐「没起来」却看不出
+     * 是 403 栅栏还是超时。现在每路把 HTTP 码/异常摘要记进 S.net，pills 上直接显示。
+     * 超时分档（2026-11-29 二修）：remember 的 /status 在账本大了之后要几百毫秒到秒级
+     * （宿主忙时更久）——8s 闸会掐掉它，而设置页主框架的同请求没有闸、慢也能等到，
+     * 于是「设置页在线、星图不在线」。remember 给 30s；body/bridge 轻量维持 8s。
+     * 另加粘性：某拍失败保留 15 秒内的上一拍（标「数据 X 秒前」），灯不再闪烁。 */
+    S.net = S.net || {}
+    function get(url, key, timeoutMs) {
+      return fetch(url, { headers: { accept: 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(timeoutMs) : undefined })
+        .then(function (r) {
+          if (r.ok) { S.net[key] = 'ok'; return r.json() }
+          S.net[key] = 'HTTP ' + r.status
+          return null
+        })
+        .catch(function (e) { S.net[key] = 'ERR ' + String((e && e.message) || e).slice(0, 42); return null })
     }
-    Promise.all([get('/dsh-remember/status'), get('/dsh-body/status'), get('/dsh-qq-bridge/status')]).then(function (rs) {
-      S.st = rs[0]; S.body = rs[1]; S.bridge = rs[2]
+    Promise.all([
+      get('/dsh-remember/status', 'remember', 30000),
+      get('/dsh-body/status', 'body', 8000),
+      get('/dsh-qq-bridge/status', 'bridge', 8000),
+    ]).then(function (rs) {
+      var prev = S.prev || {}
+      var now = Date.now()
+      var keys = ['st', 'body', 'bridge']
+      var merged = {}
+      for (var i = 0; i < 3; i++) {
+        var cur = rs[i]
+        var old = prev[keys[i]]
+        if (!cur && old && old._at && now - old._at < 15000) {
+          merged[keys[i]] = Object.assign({}, old, { _stale: now - old._at })
+        } else if (cur) {
+          merged[keys[i]] = Object.assign({}, cur, { _at: now })
+        } else {
+          merged[keys[i]] = cur
+        }
+      }
+      S.st = merged.st; S.body = merged.body; S.bridge = merged.bridge
+      S.prev = merged
       refreshName()
       renderAll()
     })

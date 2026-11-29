@@ -2087,6 +2087,11 @@ export function apply(ctx, baseConfig = {}) {
     return statusCommands.buildStatus()
   }
 
+  // 注意：/status 不做结果缓存（2026-11-29 教训）——status 构建带副作用（快层/意图/情绪的
+  // 增量拉取，调用即推进游标），TTL 缓存会吞掉一拍拉取，characterization 的「追加 1 条后
+  // 只抄新的」当场抓住。慢的解在 client 半边：轮询改串行错峰 + 超时闸放宽（见 client.js）。
+
+
   function registerRoutes() {
     const webServer = safeGet('webServer')
     if (!webServer || typeof webServer.register !== 'function') {

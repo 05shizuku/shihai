@@ -72,10 +72,23 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
     return book.emotionRows
   }
 
+  /* 情绪状态缓存（2026-11-29 热修）：emotion.jsonl 已 13MB / 5 万行，foldEmotion +
+   * emotionCoefficients 每拍各扫一遍 5 万行 = 每次 /status 几百毫秒纯 CPU，宿主忙时
+   * 排队就把 client 的 8 秒闸顶爆（状态灯成片「状态响应慢」）。情绪的半衰期最短
+   * 240 分钟——2 秒内折算结果零差异，TTL 缓存完全安全；写路径（note/tune）主动失效。 */
+  let emotionStateCache = { at: 0, value: null }
+  function invalidateEmotionState() {
+    emotionStateCache = { at: 0, value: null }
+  }
+
   function emotionState(t = now()) {
+    const nowMs = Date.now()
+    if (emotionStateCache.value && nowMs - emotionStateCache.at < 2000) return emotionStateCache.value
     const lines = emotionLines()
     const state = foldEmotion(lines, { now: t })
-    return { ...state, coefficients: emotionCoefficients(lines), lines }
+    const value = { ...state, coefficients: emotionCoefficients(lines), lines }
+    emotionStateCache = { at: nowMs, value }
+    return value
   }
 
   function noteEmotion({ source, ref, at, kind, intensity, detailKind, text, dedupeKey, lines, seenKeys }) {
@@ -115,6 +128,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
     }
     try {
       appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重
+      invalidateEmotionState()
     } catch (err) {
       log(`情绪流记不进去：${String(err?.message ?? err).slice(0, 200)}`)
       return null
@@ -365,6 +379,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
     }
     try {
       appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，tune 行由下次 refresh 进内存（按 id 去重不双记）
+      invalidateEmotionState()
     } catch (err) {
       return {
         ok: false,
