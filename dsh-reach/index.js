@@ -541,8 +541,21 @@ export function apply(ctx, baseConfig = {}) {
     }
   }
 
-  /** 空手回合：找一条会话，把自己叫起来问一句 */
+  // R2（R1C-18）：空手回合互斥——设置页 /checkin 与心跳共用此函数，折算进行中再来一单不排队直接拒
+  //（旧口径两路并发会同时折情绪/双占池；409 让设置页显示「正在折算」而不是静默双跑）
+  let checkinBusy = false
   async function runCheckIn(reason) {
+    if (checkinBusy) return { ok: false, why: '正在折算（上一次空手回合还没回来），不排队' }
+    checkinBusy = true
+    try {
+      return await runCheckInInner(reason)
+    } finally {
+      checkinBusy = false
+    }
+  }
+
+  /** 空手回合：找一条会话，把自己叫起来问一句 */
+  async function runCheckInInner(reason) {
     const sc = safeGet('sessionController')
     if (!sc || typeof sc.prompt !== 'function') return { ok: false, why: '宿主没有 sessionController.prompt' }
     // 尝试即记（2026-11-17）：失败不落预算、不推静默窗（③），但要有退避 ——
@@ -959,16 +972,15 @@ export function apply(ctx, baseConfig = {}) {
     },
     async execute(args, exec) {
       const id = String(args?.id ?? '').trim()
+      // R2（R1C-13）：次序换成先 scopeOk／!sid 后 find——越权与认不出会话一律答「没有这条」，
+      // 不区分「有但不在你范围内」，堵掉凭报错差异探测条目存在性的口子
+      //（对齐 reach_list 的 fail-closed：sid 取不到就拒，无主条目不再放行，2026-11-28 审核口径不变）。
+      if (!scopeOk(exec?.agent)) return { ok: false, note: `没有这条：${id || '（空）'}` }
+      const sid = agentSessionId(exec?.agent)
+      if (!sid) return { ok: false, note: `没有这条：${id || '（空）'}` }
       const entry = state.entries.find((e) => e.id === id)
       if (!entry) return { ok: false, note: `没有这条：${id || '（空）'}` }
       // 2026-11-01 改：只许撤自己那条。以前谁的 id 都能撤。
-      if (!scopeOk(exec?.agent)) {
-        return { ok: false, note: '这条会话不在允许留话的目录里（设置页的 targetRoot／allowRoots）。' }
-      }
-      const sid = agentSessionId(exec?.agent)
-      // 同 reach_list：sid 取不到就拒，无主条目（sessionId 空）不再放行——
-      // 三个条件任一为空即放行的旧写法把「无 id 会话」变成了万能钥匙（2026-11-28 审核补）。
-      if (!sid) return { ok: false, note: '认不出这条会话（没有会话 id），撤不了。' }
       if (entry.sessionId !== sid) {
         return { ok: false, note: '这条不是这条会话留的，撤不了。' }
       }
@@ -1195,7 +1207,8 @@ export function apply(ctx, baseConfig = {}) {
           file: cfg.urgeFile || '',
           lampActive: Boolean(lamp?.active),
           lampAt: iso(lamp?.at),
-          lampIntensity: Number(lamp?.intensity ?? 0) || 0,
+          // R2（R1C-20）：灯 v1.3 写 impulse（parseUrge 已兼容双读），面板同口径——impulse 优先、intensity 兼容回退
+          lampIntensity: Number.isFinite(Number(lamp?.impulse)) ? Number(lamp?.impulse) : Number(lamp?.intensity) || 0,
           lampReasons: Array.isArray(lamp?.reasons) ? lamp.reasons.slice(0, 4) : [],
           lastAt: iso(state.lastUrgeAt),
           lastToken: state.lastUrgeToken || '',

@@ -28,7 +28,7 @@
  * 零依赖是刻意的：link: 装着，Node 从真实路径往上找不到 profile 里的包。
  */
 
-import { readdirSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -405,6 +405,16 @@ export function apply(ctx, baseConfig = {}) {
 })
   loadBook(book)
 
+  // R2（R1A-06）：bodyHome 现按默认家推导（dsh-body 自定义 dataDir 时这里会跟丢——
+  // dataDir 是 apply 期定值、不在 config.json 里，宿主尚未注入；完整修法需 config+UI 协调，R3）。
+  // 先补可见性：执受要写的目录不在时亮一行，不再静默写错家（appendJsonLine 会自动建目录，无声成功）。
+  if (book.sproutMoodFile) {
+    const moodDir = dirname(book.sproutMoodFile)
+    if (!existsSync(moodDir)) {
+      log(`身体家目录不在（${moodDir}）——执受反射弧暂时写不出去；若 dsh-body 配了自定义 dataDir，这里会跟丢（R1A-06 记账，待宿主注入）`)
+    }
+  }
+
   // ---------------------------------------------------------------- 账本
 
   // 账本启动读，三道护栏（2026-11-12：自我段瞬时断供六回现行，形状全是「读账本的段空、
@@ -542,10 +552,11 @@ export function apply(ctx, baseConfig = {}) {
     return join(resolveDshHome(), '.dsh-body', 'body-events.jsonl')
   }
 
-  /** 副本里全部的快层事件（翻的时候用，不受索引上限管） */
+  /** 副本里全部的快层事件（翻的时候用，不受索引上限管）。
+   *  R2（R1A-05）：改吃内存镜像 fastRaw（随 pull* 增量维护），不再每拍整读副本文件。 */
   function fastAllEvents(now = Date.now()) {
     const out = []
-    for (const raw of readJsonLines(book.files.fast)) {
+    for (const raw of book.fastRaw) {
       const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11，wire 常量住适配层）
       if (ev) out.push(ev)
     }
@@ -556,11 +567,13 @@ export function apply(ctx, baseConfig = {}) {
   function loadFastIndex(now = Date.now()) {
     book.fastIndex = []
     book.fastAllIds.clear()
+    book.fastRaw = [] // R2（R1A-05）：镜像随启动整读重建
     const cap = clamp(getCfg().fastMaxEvents, 0, 5000)
     for (const raw of readJsonLines(book.files.fast)) {
       const ev = normFastEvent(raw, { now, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11，wire 常量住适配层）
       if (!ev) continue
       book.fastAllIds.add(ev.id)
+      book.fastRaw.push(raw)
       book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
     }
   }
@@ -628,10 +641,11 @@ export function apply(ctx, baseConfig = {}) {
     return 'chat'
   }
 
-  /** 副本里全部的意图事件（翻的时候用，不受索引上限管）。被撤回的原话在这里盖住。 */
+  /** 副本里全部的意图事件（翻的时候用，不受索引上限管）。被撤回的原话在这里盖住。
+   *  R2（R1A-05）：改吃内存镜像 intentRaw（随 pull 系增删与启动整读维护），不再每拍整读副本文件。 */
   function intentAllEvents(now = Date.now()) {
     const out = []
-    for (const raw of readJsonLines(book.files.intent)) {
+    for (const raw of book.intentRaw) {
       const ev = normIntentEvent(raw, { now })
       if (!ev) continue
       if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
@@ -673,12 +687,14 @@ export function apply(ctx, baseConfig = {}) {
     book.intentIndex = []
     book.intentAllIds.clear()
     book.intentTombstoned.clear()
+    book.intentRaw = [] // R2（R1A-05）：镜像随启动整读重建（存全部归一得过的裸行，墓碑在读取面过滤）
     const cap = clamp(getCfg().intentMaxEvents, 0, 5000)
     const all = readJsonLines(book.files.intent)
     // 第一遍先收墓碑：撤回行在原行后面落盘，先收齐再建索引才盖得住
     for (const raw of all) {
       const ev = normIntentEvent(raw, { now })
       if (!ev) continue
+      book.intentRaw.push(raw)
       const tk = book.intentTombKey(ev.mid)
       if (tk) book.intentTombstoned.add(tk)
     }
@@ -1787,7 +1803,7 @@ export function apply(ctx, baseConfig = {}) {
       '智落成 kind:wisdom 的节点（refs 指回原种子），原种子盖 transformed 旗——' +
       '不删、recall 翻得到、行尾指路「已转化 → w_xxx」。' +
       '一种子一转化；智本身可以再转（链式升华）。' +
-      '五类不收：self（用 supersedeSelf）、habit/curiosity/skill（各有自己的生命周期）。',
+      '四类不收：self（用 supersedeSelf）、habit/curiosity/skill（各有自己的生命周期）。（R2 R1D-09 勘正：实列四类）',
     parameters: toJsonSchema({
       seedId: { type: 'string', required: true, description: '要转化的种子 id（r_ 或 n_ 或 w_）。' },
       insight: { type: 'string', required: true, description: '「我从中明白了什么」——落成智的正文。' },
@@ -1807,7 +1823,7 @@ export function apply(ctx, baseConfig = {}) {
       ],
     },
     async execute(args, exec) {
-      // 批 A：决策本体在 commands/write.mjs（五类不收/已转化拒/旗回滚全在命令层）
+      // 批 A：决策本体在 commands/write.mjs（四类不收/已转化拒/旗回滚全在命令层）
       if (!getCfg().enabled) return { ok: false, id: '', note: '账本现在是关着的。' }
       if (!scopeOk(exec?.agent)) return { ok: false, id: '', note: '这条会话不在允许记账的目录里。' }
       return writeCommands.transform(args, { cwd: agentCwd(exec?.agent), sessionId: agentSessionId(exec?.agent) })

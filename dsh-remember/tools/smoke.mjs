@@ -1010,7 +1010,7 @@ try {
     exec,
   )
   ok(wSeed.ok, '转识的种子记下了')
-  // D5-1：ghost / f_/i_ 拒；五类不可转拒；已转化重复拒
+  // D5-1：ghost / f_/i_ 拒；四类不可转拒（R1D-09 勘正）；已转化重复拒
   const tGhost = await h.tools.get('transform').execute({ seedId: 'f_某某', insight: 'x' }, exec)
   ok(!tGhost.ok && tGhost.note.includes('没有这条'), '事件引用拒绝（没有这条种子）')
   const selfNode = await h.tools.get('remember').execute({ text: '我是做账的', kind: 'self', slot: 'identity', weight: 0.9, changes: 'x' }, exec)

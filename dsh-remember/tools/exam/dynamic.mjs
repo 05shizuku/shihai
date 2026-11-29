@@ -1,4 +1,4 @@
-﻿// 保鲜度考卷（dynamic exam v1，2026-11-23）：
+// 保鲜度考卷（dynamic exam v1，2026-11-23）：
 //   node tools/exam/dynamic.mjs [--hours 72] [--json]
 // 灵感：回声的动态自检（尔水青禾/回声 2026-11-22 群讨论）——「按当前会话出题，换会话后答，
 //   差值 = 账本价值」。识海版适配：识海侧没有上下文压缩环节（那是万卷的事），本卷测的是
@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rankByQuery, MIN_RELEVANCE } from '../../../core/search.js'
-import { isSealed } from '../../../core/memory.js'
+import { isSealed, searchNodes } from '../../../core/memory.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const dshHome = process.env.SHIHAI_HOME || process.env.DSH_HOME || join(process.env.USERPROFILE || homedir(), '.dsh')
@@ -76,8 +76,9 @@ for (const n of fresh) {
   if (!pool) { skipped += 1; continue }
   const q = pickSnippet(n.text)
   if (!q) { skipped += 1; continue }
-  const ranked = [...rankByQuery(nodes, q).entries()].sort((a, b) => b[1].relevance - a[1].relevance)
-  const hitIdx = ranked.slice(0, 5).findIndex(([m]) => m.id === n.id)
+  // R2（R1D-06）：正题过 searchNodes 本体（生产闸 + score×0.25+relevance 混合排序），与冻结卷 exam-v1.2 同口径
+  const hits5 = searchNodes(nodes, q, { limit: 5, now: Date.now() })
+  const hitIdx = hits5.findIndex((m) => m.node.id === n.id)
   const hit = hitIdx >= 0
   const s = stats.get(pool.name)
   s.total += 1

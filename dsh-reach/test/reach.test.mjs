@@ -305,6 +305,37 @@ test('makeEntry：形状对、text 去空格、id 唯一前缀', () => {
   assert.notEqual(a.id, b.id)
 })
 
+// R2 钉（R1C-22，2026-11-29）：text/note 按码点截到 ENTRY_TEXT_MAX（对齐 maxTextLength 默认档 600），
+// 不劈半个 emoji —— 外部直灌的单条不再能把 state.json 和 system prompt 段撑大。
+test('R2 钉（R1C-22）：makeEntry 超长 text/note 按码点截断', () => {
+  const now = at(2026, 10, 31, 20, 0)
+  const long = '聊'.repeat(900)
+  const a = makeEntry({ text: long, note: long, timing: { mode: 'now', dueAt: null }, now })
+  assert.equal(Array.from(a.text).length, 600, 'text 截到 600 码点')
+  assert.equal(Array.from(a.note).length, 600, 'note 同样截断')
+  // 码点截断不劈代理对：emoji 串截完仍是合法字符
+  const emoji = '😀'.repeat(700)
+  const b = makeEntry({ text: emoji, timing: { mode: 'now', dueAt: null }, now })
+  assert.equal(Array.from(b.text).length, 600)
+  assert.equal(b.text, Array.from(emoji).slice(0, 600).join(''), '不劈半个 emoji')
+})
+
+// R2 钉（R1C-21，2026-11-29）：greetFile 进白名单（path 型）—— 问候灯从此有配置入口；
+// 留空语义不变（mergeConfig trim 后空串 = 不认灯，index.js 消费点 cfg.greetFile 判空）。
+test('R2 钉（R1C-21）：applyConfigPatch 认 greetFile（path 型，多目录串照拒）', () => {
+  const ok = applyConfigPatch({ overrides: {}, effective: {}, patch: { greetFile: 'E:\\home\\state\\greet.json' } })
+  assert.equal(ok.ok, true)
+  assert.equal(ok.accepted.includes('greetFile'), true)
+  assert.equal(ok.overrides.greetFile, 'E:\\home\\state\\greet.json')
+  // 留空合法（= 不认灯）
+  const blank = applyConfigPatch({ overrides: {}, effective: {}, patch: { greetFile: '' } })
+  assert.equal(blank.ok, true)
+  assert.equal(blank.overrides.greetFile, '')
+  const bad = applyConfigPatch({ overrides: {}, effective: {}, patch: { greetFile: 'a,b' } })
+  assert.equal(bad.ok, false)
+  assert.ok(bad.rejected.some((x) => x.key === 'greetFile'), '多目录串照拒（path 只收一个）')
+})
+
 // ---------------------------------------------------------------- 配置补丁
 
 test('applyConfigPatch：不认识的字段和坏值都拒，并说理由', () => {

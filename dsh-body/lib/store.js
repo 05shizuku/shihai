@@ -5,7 +5,7 @@
  * 依赖解析找不到 profile 的 node_modules，所以**不能**引第三方包。
  */
 
-import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 
@@ -56,7 +56,18 @@ export function atomicWriteJson(file, data) {
   } finally {
     closeSync(fd)
   }
-  renameSync(tmp, file)
+  try {
+    renameSync(tmp, file)
+  } catch (err) {
+    // R2（R1C-23，2026-11-29）：rename 抛错（Windows 目标被杀软/索引器占用）时 tmp 残留且
+    // 幂等重试会换新 tmp 名，旧残骸永留 —— best-effort 清掉再抛，不吞错。
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      /* 清不掉就算了，下一拍重试 */
+    }
+    throw err
+  }
 }
 
 // ---- 单例闸（批 D4，2026-11-25）：同一家目录同时只许一个实例 tick ----
@@ -153,18 +164,87 @@ export function readBalance(balanceFile, dshHome) {
  * 外部心情事件（别的插件/脚本往 mood-events.jsonl 追加行）：
  *   {"kind":"praise|insult|comment|sad","text":"...","from":"..."}
  * 只读尚未消费过的行，返回新的行下标。
+ *
+ * R2（R1C-06，2026-11-29）：尺寸游标尾读 —— mood-events.jsonl 是 append-only 只增文件，
+ * 以前每拍全文件读入+全量切分，IO/CPU 随时间单调退化（外部脚本直灌一年即 MB 级/拍）。
+ * 现在模块级 Map 记 {size, lineCount, endsClean}：
+ *   · size 没变且游标已在行尾 → 直接空增量（最常见路径，不碰盘）；
+ *   · 变大且上次读在整行边界 → 只读新增字节段整行切；
+ *   · 变小（截断/重写）→ 全量重读并重置游标缓存；
+ *   · 上次读停在半行（撕裂写）/ fromIndex 落在缓存行数之前（校准/探针路）→ 全量重读，行号口径不漂。
+ * 返回契约 {events, nextIndex, blocked} 语义零变化（R1C-03 的校准旗依赖它）：
+ * nextIndex 恒等于「文件当前非空行总数」，moodEventsConsumed 仍是行号口径；
+ * blocked 仍是「文件在但读不动」。进程内 IO 优化，重启后全量重读一次可接受。
  */
+const moodCursorCache = new Map() // file -> { size, lineCount, endsClean }
+
 export function readMoodEvents(file, fromIndex = 0) {
-  const text = readTextSafe(file)
-  if (text == null) {
+  let stat = null
+  try { stat = statSync(file) } catch { stat = null }
+  if (!stat) {
     // R1（R1C-03）：文件在但读不动（blocked）≠ 文件不在（合法空）—— 游标拨号据此决定
     // 要不要挂校准旗（无脑拨 0 会在恢复后全量重放几周情绪）。
+    let blocked = false
+    try { blocked = existsSync(file) } catch { blocked = false }
+    moodCursorCache.delete(file)
+    return { events: [], nextIndex: fromIndex, blocked }
+  }
+  const start = Number.isFinite(fromIndex) && fromIndex > 0 ? fromIndex : 0
+  const cached = moodCursorCache.get(file)
+
+  // 快路：尺寸没变 + 上次停在整行边界 + 游标不落后于缓存行数。空增量，nextIndex 仍报真实行数。
+  if (cached && cached.endsClean && stat.size === cached.size && start >= cached.lineCount) {
+    return { events: [], nextIndex: cached.lineCount, blocked: false }
+  }
+
+  // 增量路：变大 + 上次读在整行边界（\n 是单字节，边界必然在字符中间之外）+ 非从零起读。
+  if (
+    cached && cached.endsClean && cached.size > 0 &&
+    stat.size > cached.size && start >= cached.lineCount
+  ) {
+    let segment = null
+    try {
+      const fd = openSync(file, 'r')
+      try {
+        const len = stat.size - cached.size
+        const buf = Buffer.alloc(len)
+        const n = readSync(fd, buf, 0, len, cached.size)
+        segment = buf.toString('utf8', 0, n)
+      } finally {
+        closeSync(fd)
+      }
+    } catch {
+      segment = null // 读不动：落回 blocked 判定（与全量路同口径）
+    }
+    if (segment != null) {
+      const endsClean = segment.endsWith('\n')
+      const pieces = segment.split(/\r?\n/)
+      if (!endsClean && pieces[pieces.length - 1] === '') pieces.pop()
+      const newLines = pieces.filter((l) => l.trim())
+      const events = []
+      const offsetInSeg = start - cached.lineCount // 游标领先缓存时（手改 state），跳过段内已消费的行
+      newLines.forEach((line, i) => {
+        if (i < offsetInSeg) return
+        try {
+          const j = JSON.parse(line)
+          if (j && typeof j === 'object') events.push(j)
+        } catch {
+          /* 坏行跳过，不算崩（与全量路同口径） */
+        }
+      })
+      moodCursorCache.set(file, { size: stat.size, lineCount: cached.lineCount + newLines.length, endsClean })
+      return { events, nextIndex: cached.lineCount + newLines.length, blocked: false }
+    }
+  }
+
+  // 全量路：冷启动 / 截断变小 / 撕裂半行 / 游标落后（校准旗、load 探针）。
+  const text = readTextSafe(file)
+  if (text == null) {
     let blocked = false
     try { blocked = existsSync(file) } catch { blocked = false }
     return { events: [], nextIndex: fromIndex, blocked }
   }
   const lines = text.split(/\r?\n/).filter((l) => l.trim())
-  const start = Number.isFinite(fromIndex) && fromIndex > 0 ? fromIndex : 0
   const events = []
   for (const line of lines.slice(start)) {
     try {
@@ -174,6 +254,7 @@ export function readMoodEvents(file, fromIndex = 0) {
       /* 坏行跳过，不算崩 */
     }
   }
+  moodCursorCache.set(file, { size: stat.size, lineCount: lines.length, endsClean: text.endsWith('\n') })
   return { events, nextIndex: lines.length, blocked: false }
 }
 

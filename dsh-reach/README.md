@@ -91,6 +91,12 @@
 | `checkInWindowStart` / `checkInWindowEnd` | `09:00` / `23:00` | 允许叫的时段（起点 > 终点 = 跨夜） |
 | `maxWakePerDay` | `3` | 主动唤醒一天上限（空手＋心事灯**共享一道池**），`0` = 不叫 |
 | `checkInMinQuietMinutes` | `90` | 他刚说过话的这段时间里不叫 |
+| `urgeEnabled` | `true` | 心事灯总开关：认家里的 urge.mjs 灯，亮灯时空手叫醒 |
+| `urgeFile` | `''` | 心事灯的账（`state/urge.json` 路径）；**留空 = 不认灯** |
+| `urgeCooldownMinutes` | `30` | 心事灯两次叫醒的最小间隔（1–1440） |
+| `urgeFreshMs` | `1800000` | 灯的保质期（毫秒）：超过说明这盏灯旧了，不再叫醒 |
+| `greetFile` | `''` | 问候灯的账（拆灯方案 §三）：家里的问候灯文件路径；**留空 = 不认问候灯**（R2（R1C-21，2026-11-29）补记） |
+| `lampWindowStart` / `lampWindowEnd` | `07:30` / `23:30` | 灯的时段双保险独立窗（对齐家里安静段，支持跨夜） |
 | `idleMinutes` | `30` | `when:'idle'` 时，安静多久算他走开了 |
 | `maxTextLength` | `600` | 一句话最长多少字 |
 | `maxPending` | `20` | 最多同时留几条没说的 |

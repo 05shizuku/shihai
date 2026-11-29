@@ -107,7 +107,7 @@ export function classifyIntent(text) {
   // 强度：基础 2；夸奖/冲突/批评/告别的底子重一点（3）；有加强词 +1；有感叹号 +1。
   let base = 2
   if (best === 'praise' || best === 'conflict' || best === 'criticize' || best === 'farewell') base = 3
-  if (best === 'ask' && /[?？]/.test(s)) base = 2
+  // ask 底子即 2，无需抬升（R1A-09 清理）
   let intensity = base
   if (BOOST_RE.test(s)) intensity += 1
   if (EXCLAIM_RE.test(s)) intensity += 1

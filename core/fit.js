@@ -66,10 +66,10 @@ export function extractPaths(text) {
   return out
 }
 
-/** 绝对路径：带盘符（`:\`）或者以 `/` 开头。 */
+/** 绝对路径：带盘符（盘符后两种分隔符都认，R2/R1A-11——`E:/foo` 不再被当相对路径）或者以 `/` 开头。 */
 function isAbsolutePath(p) {
   const s = asText(p)
-  return s.includes(':\\') || s.startsWith('/')
+  return /^[a-z]:[\\/]/i.test(s) || s.startsWith('/')
 }
 
 /**

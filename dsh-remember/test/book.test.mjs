@@ -293,3 +293,17 @@ test('R1 钉（R1A-13）：feel.json 读得动过一次后瞬间读不动 → st
     assert.equal(book3.feelTracker.silentUntil, good, 'R1A-13：坏读瞬间 sticky 保住静默期（非 sticky 会清零）')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('R2 钉（R1A-05）：pullFast 成功后 fastRaw 镜像同步追加，读取面不再依赖整读副本文件', () => {
+  const { dir, bookDir, book, cfg } = fastRig('book-fastraw-')
+  try {
+    const srcFile = join(dir, 'body-events.jsonl')
+    writeFileSync(srcFile, [fastRow(T0 + 1000, '吃了一口'), fastRow(T0 + 2000, '又添了饭')].join('\n') + '\n')
+    assert.equal(pullFast(book, T0 + 3000, cfg, srcFile), 2)
+    assert.equal(book.fastRaw.length, 2, '镜像两条裸行')
+    assert.equal(book.fastRaw[0].text, '吃了一口', '裸行与副本文件同构（未归一化，读取面现场归一）')
+    // 副本文件消失：镜像仍在——读取面改吃内存，不再每拍整读文件（IO 收口的证据）
+    rmSync(join(bookDir, 'fast.jsonl'), { force: true })
+    assert.equal(book.fastRaw.length, 2, '镜像不随副本文件消失（内存口径）')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

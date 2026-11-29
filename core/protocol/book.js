@@ -129,6 +129,12 @@ export function createBook({ dataDir, log, dshHome, bodyHome = '', rememberTag =
     emotionCursor: 0,
     emotionRowIds: new Set(), // 内存去重（批 D7）：写入点顺手 push 的行与 refresh 重读的行只算一份
 
+    // 快层/意图副本的内存镜像（R2 R1A-05）：存裸行（未归一化），随 pull* 成功追加、
+    // 随 keepTail 收口，与副本文件同构——读取面（fastAllEvents/intentAllEvents）改吃
+    // 内存不再每拍整读副本文件（快层≈每拍全读、意图副本默认 ≥2000 行）。
+    fastRaw: [],
+    intentRaw: [],
+
     // 游标（内存态；落盘 files.fastCursor / files.intentCursor，语义零变化）
     cursor: { fast: {}, intent: {} },
 
@@ -348,6 +354,7 @@ export function pullFast(book, now, cfg, source) {
     }
     book.fastAllIds.add(ev.id) // 写成功后再记（批 D12）：append 失败不留僵尸 id，下一拍重抄
     book.fastIndex = pushFastIndex(book.fastIndex, ev, cap)
+    book.fastRaw.push(raw) // R2（R1A-05）：副本内存镜像同步追加（读取面不再整读文件）
     added += 1
   }
   // R1（R1A-01/R1A-03）游标推进语义：
@@ -379,6 +386,7 @@ export function pullFast(book, now, cfg, source) {
   }
   if (added > 0) {
     keepTail(book, book.files.fast, cap, '快层副本') // 裁旧（见 keepTail）
+    if (book.fastRaw.length > cap) book.fastRaw = book.fastRaw.slice(-cap) // R2（R1A-05）：镜像随裁旧同步收口
     book.log(`快层抄了 ${added} 条（源 ${source}）`)
   }
   return added
@@ -460,6 +468,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
       }
       book.intentAllIds.add(ev.id) // 写成功后再记（批 D12）：append 失败不留僵尸 id，下一拍重抄
       book.intentIndex = pushIntentIndex(book.intentIndex, ev, cap)
+      book.intentRaw.push(rawRow) // R2（R1A-05）：副本内存镜像同步追加（读取面不再整读文件）
       added += 1
     }
     // R1（R1A-01/R1A-03）：失败源游标不前进（reset+失败落 0 重头重抄）；正常源照 got.next，
@@ -483,6 +492,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
       // 至少两千行 —— 源裁了之后，靠这份还能按词翻到旧事。0 = 不裁。
       const copyCap = cap > 0 ? Math.max(cap, 2000) : 0
       keepTail(book, book.files.intent, copyCap, '意图层副本')
+      if (copyCap > 0 && book.intentRaw.length > copyCap) book.intentRaw = book.intentRaw.slice(-copyCap) // R2（R1A-05）：镜像随裁旧同步收口
       book.log(`意图层抄了 ${total} 条（${perSource.join('，') || sources.length + ' 个源'}）`)
     }
   }
@@ -726,7 +736,13 @@ export function sproutToBody(book, list, emoState, now, cfg) {
   if (!cfg || cfg.sproutBodyEnabled === false || !emoState) return
   const cooldownMs = clamp(cfg.sproutBodyCooldownMinutes, 1, 120) * 60000
   const feelCooldownMs = clamp(cfg.sproutBodyFeelCooldownMinutes, 30, 720) * 60000
-  const dayKey = new Date(now).toISOString().slice(0, 10)
+  // R2（R1C-16）：日切改本地日——旧口径 toISOString 是 UTC 日，东八区的日界在早八点，
+  // 日帽要到早上八点才翻篇，与 body/reach 两包的本地日 dayKey 口径错位。中国无 DST，本地日即稳。
+  // 迁移注：feel.json 里旧 UTC 日串与新本地日串首次必不匹配 → 日计数清零一次（一次性代价，可接受）。
+  const dayKey = (() => {
+    const d = new Date(now)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })()
   const minLevel = clamp(cfg.sproutBodyMinLevel, 0.1, 1)
   const dailyCap = clamp(cfg.sproutBodyDailyCap, 1, 20)
   const totalCap = clamp(cfg.sproutBodyDailyTotalCap, 3, 50)

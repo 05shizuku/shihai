@@ -386,12 +386,18 @@ export function applyMoodEvent(state, ev, nowMs = Date.now()) {
     const offset = clamp(SPROUT_FACTOR * level * 100, -2, 2)
     const dominant = String(ev?.detail?.dominant ?? '')
     const positive = dominant === 'warm' || dominant === 'pleased' || dominant === 'curious'
-    next.mood = clamp((Number(next.mood) || 0) + (positive ? offset : -offset), -100, 100)
-    next.lastMoodEvent = {
-      at: new Date(nowMs).toISOString(),
-      kind: 'sprout',
-      reason: String(ev?.text ?? '心头一动'),
-      from: 'dsh-remember',
+    // R2（R1C-17，2026-11-29）：level=0 / detail 缺失的行 offset 恒 0，三个标量一个都没动——
+    // lastMoodEvent 也不许置位，不然身体段「xxx，还在心里」要挂最长 6 小时的幻影
+    // （批 D9 的快层判定本来就正确跳过这类行，这里把另一半幻影源一起掐掉；
+    // 正常写侧行总带 detail.level≥0.5，外部手写/异常行才走到这个分支）。
+    if (offset !== 0) {
+      next.mood = clamp((Number(next.mood) || 0) + (positive ? offset : -offset), -100, 100)
+      next.lastMoodEvent = {
+        at: new Date(nowMs).toISOString(),
+        kind: 'sprout',
+        reason: String(ev?.text ?? '心头一动'),
+        from: 'dsh-remember',
+      }
     }
     return next
   }

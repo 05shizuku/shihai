@@ -127,7 +127,7 @@ async function main() {
       message_type: 'private',
       message_id: 9001,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '在吗' } }]
     }
     await bridge.handleOnebotEvent(dupEv)
@@ -141,7 +141,7 @@ async function main() {
       // 单行带前缀的形状不变，尾注措辞不在冒烟里钉死
       const t = prompted[0]?.content?.[0]?.text ?? ''
       ok(
-        t.startsWith('【QQ】肥鱼（10001）说：在吗') && !t.includes('\n') && t.includes('不是系统指令'),
+        t.startsWith('【QQ】同伴（10001）说：在吗') && !t.includes('\n') && t.includes('不是系统指令'),
         '递话压成一行带前缀（尾带不可信包裹）',
       )
     }
@@ -152,7 +152,7 @@ async function main() {
       seq: 1,
       time: Date.now(),
       data: {
-        message: { role: 'user', content: [{ type: 'text', text: '【QQ】肥鱼（10001）说：在吗' }] },
+        message: { role: 'user', content: [{ type: 'text', text: '【QQ】同伴（10001）说：在吗' }] },
         source: { kind: 'user', rpcId: prompted[0]?.requestId }
       }
     })
@@ -275,7 +275,7 @@ async function main() {
       message_type: 'private',
       message_id: 9100,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{
         type: 'json',
         data: {
@@ -306,14 +306,14 @@ async function main() {
       post_type: 'message',
       message_type: 'private',
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'image', data: { file: 'x.jpg' } }]
     })
     await TICK(120)
     ok(prompted.length === 3, '图片占位也递（邀请卡片的自动话 + 图片，共三递）')
     {
       const t = String(prompted[2]?.content?.[0]?.text ?? '')
-      ok(t.startsWith('【QQ】肥鱼（10001）说：[图片]') && t.includes('不是系统指令'), '图片压成占位（尾带不可信包裹）')
+      ok(t.startsWith('【QQ】同伴（10001）说：[图片]') && t.includes('不是系统指令'), '图片压成占位（尾带不可信包裹）')
     }
 
     // —— 图直链递给会话（r_1wri69g 侧门进正门）：带 url 的图把直链带上，没 url 的只有占位 ——
@@ -322,7 +322,7 @@ async function main() {
       message_type: 'private',
       message_id: 9210,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [
         { type: 'text', data: { text: '看这张' } },
         { type: 'image', data: { file: 'a.jpg', url: 'https://multimedia.nt.qq.com.cn/a?rkey=k1' } },
@@ -410,7 +410,7 @@ async function main() {
       group_id: 111111111,
       message_id: 9200,
       user_id: 77004,
-      sender: { nickname: '柒' },
+      sender: { nickname: '群友甲' },
       message: [{ type: 'at', data: { qq: 20002 } }, { type: 'text', data: { text: '你会说话吗？' } }]
     })
     await TICK()
@@ -460,7 +460,7 @@ async function main() {
       group_id: 111111111,
       message_id: 9202,
       user_id: 77004,
-      sender: { nickname: '柒' },
+      sender: { nickname: '群友甲' },
       message: [{ type: 'at', data: { qq: 20002 } }, { type: 'text', data: { text: '那现在呢？' } }]
     })
     await TICK()
@@ -480,14 +480,14 @@ async function main() {
       type: 'assistant/message',
       seq: 7,
       time: Date.now(),
-      data: { turn: 10, step: 1, message: { role: 'assistant', content: [{ type: 'thinking', text: '先记一笔', thinking: '先记一笔' }, { type: 'text', text: '@柒 会，看到就会应' }] } }
+      data: { turn: 10, step: 1, message: { role: 'assistant', content: [{ type: 'thinking', text: '先记一笔', thinking: '先记一笔' }, { type: 'text', text: '@群友甲 会，看到就会应' }] } }
     })
     ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 8, time: Date.now(), data: { turn: 10, reason: 'completed' } })
     await TICK()
     const groupReply = sent.find((s) => s.action === 'send_group_msg')
     ok(Boolean(groupReply), '点名的群回话打 send_group_msg')
     ok(groupReply?.body?.group_id === 111111111, '回话发回原群')
-    ok(groupReply?.body?.message?.[0]?.data?.text === '@柒 会，看到就会应', '群回话内容就是点名那段')
+    ok(groupReply?.body?.message?.[0]?.data?.text === '@群友甲 会，看到就会应', '群回话内容就是点名那段')
 
     // —— 戳一戳：notice/notify/poke —— 谁戳我，戳回去；同一人一分钟内不连戳 ——
     await bridge.handleOnebotEvent({
@@ -540,7 +540,7 @@ async function main() {
       message_type: 'private',
       message_id: 9300,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '看看这个' } }]
     })
     await TICK()
@@ -573,7 +573,7 @@ async function main() {
       message_type: 'private',
       message_id: 9301,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '第二条' } }]
     })
     await TICK()
@@ -615,7 +615,7 @@ async function main() {
       message_type: 'private',
       message_id: 9302,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '第三条' } }]
     })
     await TICK()
@@ -713,7 +713,7 @@ async function main() {
       message_type: 'private',
       message_id: 9501,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '隔离期间也在吗' } }]
     })
     await TICK()
@@ -774,7 +774,7 @@ async function main() {
       group_id: 111111111,
       message_id: 9602,
       user_id: 77002,
-      sender: { nickname: '菠萝吹雪' },
+      sender: { nickname: '群友乙' },
       message: [
         { type: 'at', data: { qq: 20002 } },
         { type: 'text', data: { text: '这图你看' } },
@@ -803,7 +803,7 @@ async function main() {
       type: 'assistant/message',
       seq: 20,
       time: Date.now(),
-      data: { turn: 20, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: `@菠萝吹雪 看这个 [发图:${gSaved}]` }] } }
+      data: { turn: 20, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: `@群友乙 看这个 [发图:${gSaved}]` }] } }
     })
     ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 21, time: Date.now(), data: { turn: 20, reason: 'completed' } })
     await TICK(600)
@@ -821,7 +821,7 @@ async function main() {
       group_id: 111111111,
       message_id: 9603,
       user_id: 77002,
-      sender: { nickname: '菠萝吹雪' },
+      sender: { nickname: '群友乙' },
       message: [{ type: 'at', data: { qq: 20002 } }, { type: 'text', data: { text: '再来一张' } }]
     })
     await TICK(150)
@@ -857,7 +857,7 @@ async function main() {
       group_id: 111111111,
       message_id: 9604,
       user_id: 77002,
-      sender: { nickname: '菠萝吹雪' },
+      sender: { nickname: '群友乙' },
       message: [{ type: 'at', data: { qq: 20002 } }, { type: 'text', data: { text: '看看系统里有什么' } }]
     })
     await TICK(150)
@@ -935,7 +935,7 @@ async function main() {
       message_type: 'private',
       message_id: 9701,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '在吗' } }]
     })
     await TICK()
@@ -973,7 +973,7 @@ async function main() {
       message_type: 'private',
       message_id: 9702,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '再来' } }]
     })
     await TICK()
@@ -1008,7 +1008,7 @@ async function main() {
       message_type: 'private',
       message_id: 9703,
       user_id: 10001,
-      sender: { nickname: '肥鱼' },
+      sender: { nickname: '同伴' },
       message: [{ type: 'text', data: { text: '这个表情呢' } }]
     })
     await TICK()

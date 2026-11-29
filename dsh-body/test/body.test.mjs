@@ -338,3 +338,29 @@ test('加饭这事儿过了三小时就不再挂在嘴上', () => {
   assert.ok(renderBody(st, at(14, 30).getTime()).includes('锅里'))
   assert.ok(!renderBody(st, at(18, 0).getTime()).includes('锅里'))
 })
+
+// R2 钉（R1C-17，2026-11-29）：level=0 / detail 缺失的 sprout 行，三标量一个都没动，
+// lastMoodEvent 也不许置位 —— 否则身体段「xxx，还在心里」挂最长 6 小时的幻影。
+// 对照组：带 level 的正常行照旧折 mood、照旧置位。
+test('R2 钉（R1C-17）：sprout level=0 不写 lastMoodEvent；带 level 的照旧写', () => {
+  const base = defaultState(at(9, 0).getTime())
+  const t = at(9, 0).getTime()
+  // detail 缺失
+  const noDetail = applyMoodEvent(base, { kind: 'sprout', text: '心头一动' }, t)
+  assert.equal(noDetail.mood, base.mood, 'mood 不动')
+  assert.equal(noDetail.anger, base.anger, 'anger 不动')
+  assert.equal(noDetail.sadness, base.sadness, 'sadness 不动')
+  assert.equal(noDetail.lastMoodEvent, base.lastMoodEvent, 'lastMoodEvent 幻影不置位（detail 缺失）')
+  // level=0
+  const zero = applyMoodEvent(base, { kind: 'sprout', text: '心头一动', detail: { level: 0, dominant: 'warm' } }, t)
+  assert.equal(zero.mood, base.mood, 'mood 不动')
+  assert.equal(zero.lastMoodEvent, base.lastMoodEvent, 'lastMoodEvent 幻影不置位（level=0）')
+  // 正常行（level>0）：mood 折算 + lastMoodEvent 置位，别把正常路修坏
+  const live = applyMoodEvent(base, { kind: 'sprout', text: '画完了', detail: { level: 0.8, dominant: 'pleased' } }, t)
+  assert.notEqual(live.mood, base.mood, '正常行 mood 照折')
+  assert.equal(live.lastMoodEvent.kind, 'sprout', '正常行 lastMoodEvent 照置位')
+  assert.equal(live.lastMoodEvent.reason, '画完了')
+  // 渲染面：幻影行不产「还在心里」
+  const phantomText = renderBody(zero, at(9, 30).getTime())
+  assert.ok(!phantomText.includes('还在心里'), phantomText)
+})

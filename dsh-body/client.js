@@ -41,6 +41,10 @@ window.__ModuleLoader__.load({
       btn: { fontSize: 13, padding: '4px 12px', borderRadius: 7, border: '.5px solid var(--dsw-alias-border-l2)', background: 'transparent', color: 'inherit', cursor: 'pointer' },
       err: { color: 'var(--dsw-alias-label-error, #c0392b)', fontSize: 12.5, lineHeight: '19px', margin: 0 },
       ok: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, margin: 0 },
+      // R2（R1C-25，2026-11-29）：meta/text 此前未定义 —— 四处 style: C.meta / {...C.text}
+      // 传 undefined，元素裸奔。对齐 dsh-reach client 的 C.sub / C.text 同款风格补齐。
+      meta: { margin: 0, color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, lineHeight: '19px' },
+      text: { fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
     }
 
     function fmtWhen(iso) {

@@ -912,7 +912,9 @@
     if (sel.kind === 'skill') {
       w += kv('手艺', esc(sel.context))
       var cs = (sel.contexts || []).filter(function (c) { return c && c.where })
-      if (cs.length) w += kv('成于', esc(cs.map(function (c) { var s = String(c.where); return s.length > 48 ? '…' + s.slice(-46) : s }).join('<br>')))
+      /* R2（R1D-13）：原写法整段 join('<br>') 后才过 esc——<br> 被转义成字面「&lt;br&gt;」。
+       * 改先逐段 esc 再 join，换行是真的 <br>，正文转义不缺。 */
+      if (cs.length) w += kv('成于', cs.map(function (c) { var s = String(c.where); return esc(s.length > 48 ? '…' + s.slice(-46) : s) }).join('<br>'))
     }
     if (sel.kind === 'self') {
       w += kv('槽位', esc(SLOT_LABEL[sel.slot] || sel.slot || '—'))
@@ -1035,7 +1037,12 @@
     $('mode-note').textContent = MODE_NAME[viewMode] || ''
   }
 
+  /* R2（R1D-07）：在飞闸——Promise.all 三路并行（remember 30s / body·bridge 8s）+ 5 秒
+   * interval，上一拍没飞完就再发就是叠轮（最多三份 /status 拉取在飞）。加旗跳过本拍。 */
+  var uiPollInFlight = false
   function poll() {
+    if (uiPollInFlight) return
+    uiPollInFlight = true
     /* 网络诊断（2026-11-29）：失败之前被静默吞成 null，三盏灯齐「没起来」却看不出
      * 是 403 栅栏还是超时。现在每路把 HTTP 码/异常摘要记进 S.net，pills 上直接显示。
      * 超时分档（2026-11-29 二修）：remember 的 /status 在账本大了之后要几百毫秒到秒级
@@ -1076,7 +1083,8 @@
       S.prev = merged
       refreshName()
       renderAll()
-    })
+      uiPollInFlight = false
+    }).catch(function () { uiPollInFlight = false })
   }
 
   $('resetview').addEventListener('click', resetView)

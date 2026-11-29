@@ -39,6 +39,10 @@ window.__ModuleLoader__.load({
       ok: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 12, margin: 0 },
       label: { fontSize: 12.5, color: 'var(--dsw-alias-label-tertiary)' },
     }
+    // R2（R1B-08）：C 原无 meta 键，四处 style: C.meta 传 undefined（:59 折叠区提示 /
+    // :297 会话空态 / :318 token 配置状态 / :335 自测提示，全裸样式）——补齐，对齐
+    // label 的灰字风格再小一号。
+    C.meta = { ...C.label, fontSize: 12 }
 
     function card(title, ...children) {
       return h('div', { style: C.card }, h('h3', { style: C.cardTitle }, title), ...children.filter(Boolean))

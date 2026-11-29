@@ -389,6 +389,16 @@ await reachApi.runTick()
 const tickLog = readFileSync(join(dir, 'dsh-reach.log'), 'utf8')
 ok(!tickLog.includes('心跳出错'), 'tick 零错：runTick 的 catch 不许替代码错误瞒灾')
 
+// R2（R1C-18）钉：/checkin 折算中再点一次 → 不排队直接拒（409），首发在后台照常完成
+{
+  const inFlight = routes.get('/dsh-reach/checkin').handler(makeReq({ method: 'POST' }), makeRes()) // 不 await——在飞
+  const busyRes = makeRes()
+  await routes.get('/dsh-reach/checkin').handler(makeReq({ method: 'POST' }), busyRes)
+  const busyJson = readJson(busyRes)
+  ok(busyRes.statusCode === 409 && busyJson.ok === false, '折算中再点：不排队直接拒（互斥生效）', JSON.stringify(busyJson))
+  await inFlight
+}
+
 // ---------------------------------------------------------------- 收尾
 
 rmSync(dir, { recursive: true, force: true })

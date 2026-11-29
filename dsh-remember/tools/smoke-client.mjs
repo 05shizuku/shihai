@@ -5,8 +5,8 @@
  * hooks 返回初值），只验证这几件事（定案 E，2026-11-19；R1D-03 重钉 2026-11-29，
  * 对准「识海星图」重设计后的现役形状）：
  *   · 槽位退役：只注册识海（order 9.0）一个槽，dsh-remember 槽不再注册、label「记得」零出现；
- *   · 键集对表：formFrom/formToPatch 键集 == config.js EDITABLE 全集 − conditionsEnabled
- *     （缺键 = R1D-08 已立账，断言旁有留证注；差集一变即红，提醒改回 1:1）；
+ *   · 键集对表：formFrom/formToPatch 键集 == config.js EDITABLE 全集 1:1
+ *     （R2（R1D-08）已修：conditionsEnabled 补进表单三件套 + 设置页开关行，留证钉撤回）；
  *   · 五组齐（身心之间/感/记/我与思/界）+ 组头白话 + 新键 hint 抽样（含 companionName / unsettled 三键）；
  *   · 星图 HUD（旧「总览卡」的继任）：组件元素挂载 + status.stars 数据通路 + 顶栏健康行/总开关/自检；
  *   · 灯纪律：诚实化四分支（正在读…/在跑响应慢/没起来）、AbortSignal.timeout(8000)、5 秒自刷；
@@ -113,7 +113,7 @@ ok(hubSlot?.slot === 'settings.section' && hubSlot?.opts?.order === 9.0, '识海
 ok(hubSlot?.opts?.label?.() === '识海', "识海槽 label 是「识海」")
 ok(hubSlot?.component === mod.HubSection, '识海槽组件就是 HubSection')
 
-// ---------------------------------------------------------------- 表单（53 键 1:1 对表）
+// ---------------------------------------------------------------- 表单（EDITABLE 全集 1:1 对表）
 const status = {
   ok: true,
   plugin: { name: 'dsh-remember', version: '0.24.0', startedAt: new Date().toISOString(), uptimeMs: 1000, dataDir: 'C:\\tmp\\remember' },
@@ -210,6 +210,7 @@ const status = {
       narrationSectionOrder: 8662,
       narrationSectionMaxChars: 320,
       recallAudience: 'off',
+      conditionsEnabled: true, // R2（R1D-08）：待众缘生产闸进夹具（新接表单，占位布尔）
       // R1D-03 重钉（2026-11-29）：新键进夹具（占位值，隐私纪律用「同伴」），守 formFrom/
       // formToPatch 对这批键的回落与可改（client.js:644/648-650/710/714-716）。
       companionName: '同伴',
@@ -250,21 +251,19 @@ const status = {
 }
 
 const form = mod.formFrom(status)
-// R1D-03-遗留（2026-11-29）：config.js EDITABLE 新增 conditionsEnabled（lib/config.js:64，
-// 待众缘生产闸——识别海路线图五），client.js formFrom/formToPatch 的 56 键不含它，
-// 面板改不了这个开关。实现侧缺口已立账 R1D-08（lead 批次修：补进表单或撤出白名单）；
-// 按施工分离这里不动 client.js，改「留证」钉法：差集恰为这一键时放行并写明依据。
-// 差集一变（补齐/换键/再缺）本断言即红，提醒把口径改回 1:1 对表（原「53 键硬拍板」的
-// 无丢失无重复语义由下面三条共同守着：无凭空键 + 两表 1:1 + 缺失恰一键）。
+// R2（R1D-08）已修（2026-11-29）：留证钉撤回——conditionsEnabled（待众缘生产闸，
+// lib/config.js:64，识别海路线图五）已补进 formFrom/formToPatch/emptyForm 三件套与
+// 设置页开关行（组三 记，recallOrigin 之后照 unsettledEnabled 同族 toggle 样式），
+// 面板改得动了。口径改回 1:1 对表：formFrom 键集 == EDITABLE 全集（无缺无凭空），
+// formToPatch 与 formFrom 1:1——今后再漂（加键漏接/撤键残留）本断言即红。
 const editableKeys = EDITABLE_KEYS
 const formKeys = Object.keys(form).sort()
 const missingFromForm = editableKeys.filter((k) => !formKeys.includes(k))
 const inventedByForm = formKeys.filter((k) => !editableKeys.includes(k))
-ok(JSON.stringify(missingFromForm) === JSON.stringify(['conditionsEnabled']),
-  `formFrom 键集 == EDITABLE 全集 − conditionsEnabled（${editableKeys.length - 1} 键；缺键=R1D-08 留证，client.js:632-689 vs lib/config.js:64）`)
-ok(inventedByForm.length === 0, 'formFrom 无凭空键（不发明 EDITABLE 之外的键）')
+ok(missingFromForm.length === 0 && inventedByForm.length === 0,
+  `formFrom 键集 == EDITABLE 全集 1:1（${editableKeys.length} 键，无缺无凭空；R1D-08 已修，留证钉撤回）`)
 const patchKeys = Object.keys(mod.formToPatch(form)).sort()
-ok(JSON.stringify(patchKeys) === JSON.stringify(formKeys), 'formToPatch 键集与 formFrom 1:1（保存不打折不增税，进而 == EDITABLE − conditionsEnabled）')
+ok(JSON.stringify(patchKeys) === JSON.stringify(formKeys), 'formToPatch 键集与 formFrom 1:1（保存不打折不增税，== EDITABLE 全集）')
 
 ok(form.enabled === true, 'formFrom: enabled')
 ok(form.targetRoot === 'E:\\shihai-fixtures\\Plugin', 'formFrom: targetRoot')
@@ -295,6 +294,11 @@ ok(form.companionName === '同伴', 'formFrom: 同伴名键（占位「同伴」
 ok(form.unsettledEnabled === true && form.unsettledSectionOrder === '8665' && form.unsettledMaxChars === '240', 'formFrom: 还没定三键')
 const unsettledPatch = mod.formToPatch({ ...form, companionName: '  同伴  ', unsettledEnabled: false, unsettledSectionOrder: '8675', unsettledMaxChars: '260' })
 ok(unsettledPatch.companionName === '同伴' && unsettledPatch.unsettledEnabled === false && unsettledPatch.unsettledSectionOrder === '8675' && unsettledPatch.unsettledMaxChars === '260', 'formToPatch: 还没定三键能改、同伴名去空白')
+
+// R2（R1D-08）：待众缘生产闸键的回落与可改（新接表单三件套）
+ok(form.conditionsEnabled === true, 'formFrom: 待众缘生产闸默认开（R1D-08 补读，与 index.js 默认同口径）')
+ok(mod.formToPatch({ ...form, conditionsEnabled: false }).conditionsEnabled === false, 'formToPatch: 待众缘生产闸能关（R1D-08 补写）')
+ok(mod.emptyForm().conditionsEnabled === true, 'emptyForm: 待众缘生产闸默认在位（R1D-08）')
 
 // 既有键回归（抽查）
 ok(form.selfEnabled === true && form.selfSectionOrder === '8660', 'formFrom: 自我层键')
@@ -386,6 +390,7 @@ ok(text2.includes('挂「思量」段（恒审思量是我的动作，系统只�
 // client.js:1400/1404-1406；原 smoke 停在这批键之前）。
 ok(text2.includes('她的名字') && text2.includes('挂「还没定的」这一段（doubt＋open 合一个摊位，固定晒一条）'), '组四：同伴名/还没定 新键表单行在场')
 ok(text2.includes('挂「昨日之流」段（读侧聚合，同 UTC 日缓存）'), '组三：瀑流 toggle hint')
+ok(text2.includes('待众缘生产闸：关掉即回纯凸组合'), '组三：待众缘生产闸开关行在场（R1D-08）')
 ok(text2.includes('recall 行尾带缘起链（x 前因「…」想起 + 机读 origins）'), '组三：缘起链 hint')
 ok(text2.includes('off（全可见，现状）'), '组五：谁在听三选一（off）')
 ok(text2.includes('hard（别的场不翻出来）'), '组五：谁在听三选一（hard）')

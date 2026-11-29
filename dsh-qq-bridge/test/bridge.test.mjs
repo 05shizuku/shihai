@@ -135,12 +135,12 @@ test('json 卡片学出标题和链接，学不出退回占位', () => {
 })
 
 test('formatPrompt 带昵称；没昵称退回号（尾部带不可信包裹）', () => {
-  assert.equal(formatPrompt({ prefix: '【QQ】', nickname: '肥鱼', userId: 123, text: '嗨' }), `【QQ】肥鱼（123）说：嗨 ${PROMPT_UNTRUSTED_NOTE}`)
+  assert.equal(formatPrompt({ prefix: '【QQ】', nickname: '同伴', userId: 123, text: '嗨' }), `【QQ】同伴（123）说：嗨 ${PROMPT_UNTRUSTED_NOTE}`)
   assert.equal(formatPrompt({ prefix: '【QQ】', userId: 123, text: '嗨' }), `【QQ】123（123）说：嗨 ${PROMPT_UNTRUSTED_NOTE}`)
 })
 
 test('回话认前缀', () => {
-  assert.equal(replyLooksBound('【QQ】', '【QQ】肥鱼说：x'), true)
+  assert.equal(replyLooksBound('【QQ】', '【QQ】同伴说：x'), true)
   assert.equal(replyLooksBound('【QQ】', '随便聊两句'), false)
 })
 
@@ -190,8 +190,8 @@ test('clampReply 截断加省略号，emoji 不切半个', () => {
 
 test('PendingReplies：递话 → 认 turn → 接回话', () => {
   const p = new PendingReplies()
-  p.mark(10001, '【QQ】肥鱼（10001）说：在吗', 1000)
-  const key = p.bindTurn('【QQ】', '【QQ】肥鱼（10001）说：在吗', 7, 1100)
+  p.mark(10001, '【QQ】同伴（10001）说：在吗', 1000)
+  const key = p.bindTurn('【QQ】', '【QQ】同伴（10001）说：在吗', 7, 1100)
   assert.ok(key)
   const got = p.takeReply(7, 1200)
   assert.ok(got)
@@ -329,8 +329,8 @@ test('atMe：数组 at 段、字符串 CQ:at、别的号和空 selfUin 都分得
 
 test('formatGroupPrompt：带上群号那一行（尾部带不可信包裹）', () => {
   assert.equal(
-    formatGroupPrompt({ prefix: '【QQ】', nickname: '柒', userId: 10003, groupId: 222222222, text: '你会说话吗？' }),
-    `【QQ】柒（10003）@我（群 222222222）说：你会说话吗？ ${PROMPT_UNTRUSTED_NOTE}`
+    formatGroupPrompt({ prefix: '【QQ】', nickname: '群友甲', userId: 10003, groupId: 222222222, text: '你会说话吗？' }),
+    `【QQ】群友甲（10003）@我（群 222222222）说：你会说话吗？ ${PROMPT_UNTRUSTED_NOTE}`
   )
   assert.equal(
     formatGroupPrompt({ prefix: '【QQ】', userId: 111, groupId: 222, text: '没昵称退回号' }),
@@ -397,12 +397,12 @@ test('PendingReplies：内容精认也 primed，turn/start 认走；兜底认领
 })
 
 test('looksGroupAddressed：群回话必须点名（@ 开头）才发——内部小结漏不进群', () => {
-  assert.equal(looksGroupAddressed('@柒 会，看到就会应'), true)
+  assert.equal(looksGroupAddressed('@群友甲 会，看到就会应'), true)
   assert.equal(looksGroupAddressed('＠群友 全角也认'), true)
-  assert.equal(looksGroupAddressed('  @菠萝吹雪 前面有空白也算'), true)
+  assert.equal(looksGroupAddressed('  @群友乙 前面有空白也算'), true)
   assert.equal(looksGroupAddressed('（内部小结：retcode 0，seq 955990895）'), false)
   assert.equal(looksGroupAddressed('会，看到就会应'), false)
-  assert.equal(looksGroupAddressed('【QQ】肥鱼说：在吗'), false)
+  assert.equal(looksGroupAddressed('【QQ】群友丙说：在吗'), false)
   assert.equal(looksGroupAddressed(''), false)
   assert.equal(looksGroupAddressed(null), false)
 })
@@ -430,8 +430,8 @@ test('groupReplyText：过程话在前的整段也能把 @ 气泡抠出来（202
 })
 
 test('groupReplyText：从后往前找，最后一段带 @ 就用最后一段', () => {
-  const texts = ['（内部小结：retcode 0）', '干完了。', '@柒 会，看到就会应']
-  assert.equal(groupReplyText(texts), '@柒 会，看到就会应')
+  const texts = ['（内部小结：retcode 0）', '干完了。', '@群友甲 会，看到就会应']
+  assert.equal(groupReplyText(texts), '@群友甲 会，看到就会应')
 })
 
 test('groupReplyText：全角 ＠ 也认', () => {
@@ -610,9 +610,9 @@ test('groupContextLive 递话当下向协议端拉真账：抠触发自己、旧
     call: async (action, params) => {
       calls.push({ action, params })
       return { data: { messages: [
-        { message_id: 'b', time: 1794076000, sender: { nickname: '群友乙' }, raw_message: '你觉得好友说的要试试嘛？' },
-        { message_id: 'c', time: 1794075900, sender: { nickname: '好友' }, raw_message: '你让她每句话都要有语气助词' },
-        { message_id: 'd', time: 1794075800, sender: { nickname: '群友丙' }, raw_message: '要不换个插件' },
+        { message_id: 'b', time: 1794076000, sender: { nickname: '群友乙' }, raw_message: '占位闲聊甲要不要试一下' },
+        { message_id: 'c', time: 1794075900, sender: { nickname: '好友' }, raw_message: '占位闲聊乙要有语气词' },
+        { message_id: 'd', time: 1794075800, sender: { nickname: '群友丙' }, raw_message: '占位闲聊丙换个话题' },
         { message_id: 'a', time: 1794075700, sender: { nickname: '路人' }, raw_message: '' } // 空行跳过
       ] } }
     }
@@ -620,9 +620,9 @@ test('groupContextLive 递话当下向协议端拉真账：抠触发自己、旧
   const block = await groupContextLive(onebot, { group_id: '615', message_id: 'b' })
   assert.equal(calls[0].action, 'get_group_msg_history')
   assert.equal(calls[0].params.group_id, '615')
-  assert.ok(block.includes('好友：你让她每句话都要有语气助词'), '带实时拉到的真账')
-  assert.ok(!block.includes('要试试嘛'), '触发这条自己不进上下文')
-  assert.ok(block.indexOf('要不换个插件') < block.indexOf('语气助词'), '旧→新顺序')
+  assert.ok(block.includes('好友：占位闲聊乙要有语气词'), '带实时拉到的真账')
+  assert.ok(!block.includes('占位闲聊甲'), '触发这条自己不进上下文')
+  assert.ok(block.indexOf('占位闲聊丙换个话题') < block.indexOf('占位闲聊乙'), '旧→新顺序')
   assert.ok(!block.includes('路人'), '空正文行跳过')
   // 拉不动 → null（调用方退回 groupContextBlock）
   assert.equal(await groupContextLive(null, { group_id: '615', message_id: 'b' }), null)

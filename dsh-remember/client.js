@@ -600,6 +600,7 @@ window.__ModuleLoader__.load({
       narrationSectionOrder: '8662',
       narrationSectionMaxChars: '320',
       recallAudience: 'off',
+      conditionsEnabled: true, // R2（R1D-08）：EDITABLE 白名单里的待众缘生产闸补进表单三件套
       debug: false,
     })
 
@@ -685,6 +686,9 @@ window.__ModuleLoader__.load({
         narrationSectionOrder: String(cfg.narrationSectionOrder ?? '8662'),
         narrationSectionMaxChars: String(cfg.narrationSectionMaxChars ?? '320'),
         recallAudience: String(cfg.recallAudience ?? 'off'),
+        // R2（R1D-08）：conditionsEnabled（待众缘生产闸，lib/config.js:64）在 EDITABLE 里但
+        // 表单 56 键不含它——面板改不了这个开关。补读（默认开，与 index.js:278 同口径）。
+        conditionsEnabled: cfg.conditionsEnabled !== false,
         debug: Boolean(cfg.debug),
       }
     }
@@ -751,6 +755,7 @@ window.__ModuleLoader__.load({
         narrationSectionOrder: numOrClear(form?.narrationSectionOrder),
         narrationSectionMaxChars: numOrClear(form?.narrationSectionMaxChars),
         recallAudience: String(form?.recallAudience ?? 'off'),
+        conditionsEnabled: Boolean(form?.conditionsEnabled), // R2（R1D-08）：补写（保存不打折）
         debug: Boolean(form?.debug),
       }
     }
@@ -1392,6 +1397,9 @@ window.__ModuleLoader__.load({
         field('streamSectionOrder', '瀑流段顺序', '（8715，习惯之后、账本之前）', 78),
         field('streamSectionMaxChars', '瀑流段最多', '字（80–2000）', 72),
         toggle('recallOrigin', form?.recallOrigin !== false, 'recall 行尾带缘起链（x 前因「…」想起 + 机读 origins）'),
+        // R2（R1D-08）：待众缘生产闸的开关行（同族键照 unsettledEnabled 的 toggle 样式；
+        // 关掉即回纯凸组合，识别海路线图五——philosophy.md「生产闸」口径）。
+        toggle('conditionsEnabled', form?.conditionsEnabled !== false, '待众缘生产闸：关掉即回纯凸组合（识别海路线图五的跃升是加项不是地基）'),
         toggle('debug', !!form?.debug, '把每次挂载写进日志'),
       ]
 
@@ -1485,6 +1493,11 @@ window.__ModuleLoader__.load({
      * 首拍回来前灯全显示「没起来（无响应详情）」——用户看到的就是「一会有一会无」。
      * 模块级 lastHubRes 让重开面板的瞬间就显示上一次的数据（带「数据 X 秒前」），不再闪灰。 */
     let lastHubRes = null
+    // R2（R1D-07）：在飞闸——串行三路最坏 3×8s，而 setInterval 5 秒不看上一拍完没完，
+    // 宿主一慢就叠轮（灯闪、服务端排队加长、8 秒闸成片超时）。模块级旗跨 HMR/重开面板也稳。
+    let hubPollInFlight = false
+    // R2（R1D-14）：各路成败形状的签名（J=读到 / E=失败 / ?=空）——poll 降噪用。
+    let lastHubPollSig = ''
     const HUB_TARGETS = [
       { key: 'remember', label: '识海记忆', api: '/dsh-remember' },
       { key: 'bridge', label: 'QQ 桥', api: '/dsh-qq-bridge' },
@@ -1592,50 +1605,64 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState({})
 
       const poll = useCallback(async () => {
-        const out = {}
-        // 串行错峰（2026-11-29 热修）：三个 /status 并行发出会在宿主单线程里排成一队，
-        // 队尾的经常过闸（旧 4 秒超时，日志里成片 signal timed out）——状态灯于是成片
-        // 「没起来」，其实插件都在跑。改串行 + 闸放宽到 8 秒；服务端另有 300ms 微缓存
-        // 兜住同一拍的重复构建。
-        for (const t of HUB_TARGETS) {
-          const s0 = Date.now()
-          try {
-            const r = await fetch(`${t.api}/status`, {
-              headers: { accept: 'application/json' },
-              signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(8000) : undefined,
-            })
-            const raw = await r.text()
-            let j = null
-            try { j = JSON.parse(raw) } catch { j = null }
-            const ctype = (r.headers && r.headers.get) ? (r.headers.get('content-type') ?? '') : ''
-            out[t.key] = r.ok
-              ? { j, diag: `HTTP ${r.status} ${ctype.slice(0, 24) || '无类型'} ${raw.length}B ${Date.now() - s0}ms` }
-              : { error: `${(j && j.error) || `HTTP ${r.status}`}（${ctype.slice(0, 24) || '无类型'} ${String(raw).slice(0, 60) || '空体'}）` }
-          } catch (err) {
-            out[t.key] = { error: `${String(err?.message ?? err).slice(0, 60)}（${Date.now() - s0}ms）` }
-          }
-        }
-        try { console.error('[dsh-remember:hub] poll', JSON.stringify(out).slice(0, 500)) } catch { /* 忽略 */ }
-        // 状态灯粘性（2026-11-29 热修）：/status 响应时间波动（宿主忙时某拍超时），
-        // 直接 setRes 会让灯「一会有一会无」。某拍失败时保留 15 秒内的上一拍数据，
-        // 标记 stale（灯不灭，显示「数据 X 秒前」）；下一拍成功自动回到实时。
-        setRes((prev) => {
-          const merged = {}
-          const now = Date.now()
+        // R2（R1D-07）：在飞闸——上一拍没飞完就跳过本拍（串行错峰热修想避免的「叠轮」形状）。
+        if (hubPollInFlight) return
+        hubPollInFlight = true
+        try {
+          const out = {}
+          // 串行错峰（2026-11-29 热修）：三个 /status 并行发出会在宿主单线程里排成一队，
+          // 队尾的经常过闸（旧 4 秒超时，日志里成片 signal timed out）——状态灯于是成片
+          // 「没起来」，其实插件都在跑。改串行 + 闸放宽到 8 秒；服务端另有 300ms 微缓存
+          // 兜住同一拍的重复构建。
           for (const t of HUB_TARGETS) {
-            const cur = out[t.key]
-            const old = prev?.[t.key]
-            if (cur?.error && old?.j && typeof old.at === 'number' && now - old.at < 15000) {
-              merged[t.key] = { ...old, staleMs: now - old.at, diag: cur.error }
-            } else if (cur?.j) {
-              merged[t.key] = { ...cur, at: now, staleMs: null }
-            } else {
-              merged[t.key] = cur
+            const s0 = Date.now()
+            try {
+              const r = await fetch(`${t.api}/status`, {
+                headers: { accept: 'application/json' },
+                signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(8000) : undefined,
+              })
+              const raw = await r.text()
+              let j = null
+              try { j = JSON.parse(raw) } catch { j = null }
+              const ctype = (r.headers && r.headers.get) ? (r.headers.get('content-type') ?? '') : ''
+              out[t.key] = r.ok
+                ? { j, diag: `HTTP ${r.status} ${ctype.slice(0, 24) || '无类型'} ${raw.length}B ${Date.now() - s0}ms` }
+                : { error: `${(j && j.error) || `HTTP ${r.status}`}（${ctype.slice(0, 24) || '无类型'} ${String(raw).slice(0, 60) || '空体'}）` }
+            } catch (err) {
+              out[t.key] = { error: `${String(err?.message ?? err).slice(0, 60)}（${Date.now() - s0}ms）` }
             }
           }
-          lastHubRes = merged
-          return merged
-        })
+          // R2（R1D-14）：原来每拍 console.error 一行（5 秒一条，控制台被灌满、真错误被淹没）。
+          // 改成只在「这一拍有失败」或「各路成败形状变化（含首拍）」时打一次；diag 里的耗时
+          // 每拍都变，不能直接当签名，按成败形状（J/E/?）比。
+          const hubSig = HUB_TARGETS.map((t) => (out[t.key]?.error ? 'E' : out[t.key]?.j ? 'J' : '?')).join('')
+          if (hubSig.includes('E') || hubSig !== lastHubPollSig) {
+            lastHubPollSig = hubSig
+            try { console.error('[dsh-remember:hub] poll', JSON.stringify(out).slice(0, 500)) } catch { /* 忽略 */ }
+          }
+          // 状态灯粘性（2026-11-29 热修）：/status 响应时间波动（宿主忙时某拍超时），
+          // 直接 setRes 会让灯「一会有一会无」。某拍失败时保留 15 秒内的上一拍数据，
+          // 标记 stale（灯不灭，显示「数据 X 秒前」）；下一拍成功自动回到实时。
+          setRes((prev) => {
+            const merged = {}
+            const now = Date.now()
+            for (const t of HUB_TARGETS) {
+              const cur = out[t.key]
+              const old = prev?.[t.key]
+              if (cur?.error && old?.j && typeof old.at === 'number' && now - old.at < 15000) {
+                merged[t.key] = { ...old, staleMs: now - old.at, diag: cur.error }
+              } else if (cur?.j) {
+                merged[t.key] = { ...cur, at: now, staleMs: null }
+              } else {
+                merged[t.key] = cur
+              }
+            }
+            lastHubRes = merged
+            return merged
+          })
+        } finally {
+          hubPollInFlight = false
+        }
       }, [])
 
       const loadCfg = useCallback(async (key, force) => {

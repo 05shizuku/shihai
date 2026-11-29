@@ -124,7 +124,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
       delta: d.delta,
       halfLife: Number(table[d.emotion]?.halfLife) || 0,
       intensity: Number(hit.intensity) || 0,
-      text: String(text ?? '').slice(0, 120),
+      text: cutByCodePoints(text, 120), // R2（R1D-11）：按码点截，emoji/扩展区字符不劈半
     }
     try {
       appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重
@@ -432,7 +432,7 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
       echoId,
       // 按码点截：长句的 will_do 不劈代理对，超了补 …（2026-11-16 复核建议）
       expected: `${cutByCodePoints(willDoAll, 200)}${Array.from(willDoAll).length > 200 ? '…' : ''}`,
-      actual: String(args?.actual ?? '').slice(0, 200),
+      actual: cutByCodePoints(args?.actual, 200), // R2（R1D-11）：同上，码点安全
       reason,
       sessionId: ctx.sessionId,
       cwd: ctx.cwd,
@@ -448,7 +448,8 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
         id: seedId,
         at: t,
         kind: node.kind,
-        text: `违熏：${reason}${args?.actual ? ` —— ${String(args.actual).slice(0, 80)}` : ''}`,
+        // R2（R1D-11）：原话层留痕行同样按码点截（原 slice(0, 80) 会劈代理对）
+        text: `违熏：${reason}${args?.actual ? ` —— ${cutByCodePoints(args.actual, 80)}` : ''}`,
         note: 'vikarma',
         sessionId: ctx.sessionId,
         cwd: ctx.cwd,

@@ -215,11 +215,11 @@ test('intentSourcePaths：自定义源优先，否则扫桥家分册（批 A 特
   const custom = commands.intentSourcePaths({ intentSource: 'C:\\somewhere\\feed.jsonl' })
   assert.deepEqual(custom, ['C:\\somewhere\\feed.jsonl'], '自定义源原样（绝对路径）')
   mkdirSync(bridgeDir, { recursive: true })
-  writeFileSync(join(bridgeDir, 'messages-private-2316650553.jsonl'), '')
-  writeFileSync(join(bridgeDir, 'messages-group-615628177.jsonl'), '')
+  writeFileSync(join(bridgeDir, 'messages-private-10001.jsonl'), '')
+  writeFileSync(join(bridgeDir, 'messages-group-222222222.jsonl'), '')
   writeFileSync(join(bridgeDir, 'messages.jsonl'), '')
   const auto = commands.intentSourcePaths({ intentSource: '' })
-  assert.deepEqual(auto, [join(bridgeDir, 'messages.jsonl'), join(bridgeDir, 'messages-group-615628177.jsonl'), join(bridgeDir, 'messages-private-2316650553.jsonl')], '旧合订本在前 + 分册排序')
+  assert.deepEqual(auto, [join(bridgeDir, 'messages.jsonl'), join(bridgeDir, 'messages-group-222222222.jsonl'), join(bridgeDir, 'messages-private-10001.jsonl')], '旧合订本在前 + 分册排序')
 })
 
 // ------------------------------------------------- 情绪流索引（D7 语义复钉：命令层同款）

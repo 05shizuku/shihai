@@ -404,14 +404,23 @@ export function sanitize(text) {
     .replace(/\}\}/g, '｝｝')
 }
 
-/** 一条新记录 */
+/**
+ * 一条新记录。
+ * R2（R1C-22，2026-11-29）：text/note 此前无长度上限 —— 外部直灌（恢复的旧账/异常输入）
+ * 单条能把 state.json 和 system prompt 段撑大。上限对齐 maxTextLength 默认档
+ * （dsh-reach/index.js DEFAULTS.maxTextLength = 600，mergeConfig 夹 50–4000）；
+ * 这里用同一数值的独立常数（reach.js 是纯逻辑层，不读配置），出处注明如上。
+ * 按码点截断，不劈半个 emoji（同 bridge clampReply 家法）。
+ */
+export const ENTRY_TEXT_MAX = 600
+
 export function makeEntry({ text, note = '', sessionId = '', cwd = '', timing, now = Date.now() }) {
   const rawDue = timing?.dueAt
   const dueAt = rawDue == null || rawDue === '' ? null : Number.isFinite(Number(rawDue)) ? Number(rawDue) : null
   return {
     id: `r_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`,
-    text: String(text ?? '').trim(),
-    note: String(note ?? '').trim(),
+    text: Array.from(String(text ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
+    note: Array.from(String(note ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
     sessionId: String(sessionId ?? ''),
     cwd: String(cwd ?? ''),
     mode: timing?.mode ?? 'now',
@@ -463,6 +472,8 @@ export const EDITABLE = {
   /** 心事灯（amikar urge.mjs，2026-11-16）：认家里的灯、由心事触发叫醒 */
   urgeEnabled: 'bool',
   urgeFile: 'path',
+  /** 问候灯（拆灯方案 §三）：家里的问候灯账，留空 = 不认（R2（R1C-21，2026-11-29）补配置入口） */
+  greetFile: 'path',
   urgeCooldownMinutes: [1, 1440, 'int'],
   urgeFreshMs: [30000, 3600000, 'int'],
   idleMinutes: [1, 720, 'int'],

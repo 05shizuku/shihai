@@ -131,8 +131,9 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
         sessionId: ctx.sessionId,
         cwd: ctx.cwd,
       })
-    } catch {
-      /* 原话层写不进去不影响节点已改 */
+    } catch (err) {
+      // R2（R1D-10）：失败可见，与同族 narrate/transform 同口径——「节点已记、溯源缺一行」正是要出声的事
+      log(`原话层写不进去：${String(err?.message ?? err).slice(0, 200)}`)
     }
     const sealBit = sealKind === 'until' ? ` until=${next.sealUntil}` : sealKind === 'cond' ? ` cond=${next.sealCond}` : ''
     log(`forget ${mode}${sealKind ? `:${sealKind}` : ''} ${next.id}${sealBit} → 分量 ${next.weight.toFixed(2)} sealed=${next.sealed}`)

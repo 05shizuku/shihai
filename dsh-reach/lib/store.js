@@ -7,7 +7,6 @@
 
 import {
   appendFileSync,
-  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -98,7 +97,7 @@ export function removeFileSafe(file) {
 
 /**
  * 原子写 JSON：先写 .tmp 再 rename。
- * 权限 0600 —— 这个目录里放的是"还没说出口的话"，不该给别人看。
+ * 权限 0600 —— POSIX 上收紧属主可读写；Windows（NTFS）忽略 POSIX mode，靠目录 ACL（R2（R1C-24，2026-11-29）注）。
  */
 export function atomicWriteJson(file, data, mode = 0o600) {
   ensureDir(dirname(file))
@@ -114,7 +113,18 @@ export function atomicWriteJson(file, data, mode = 0o600) {
   } finally {
     closeSync(fd)
   }
-  renameSync(tmp, file)
+  try {
+    renameSync(tmp, file)
+  } catch (err) {
+    // R2（R1C-23，2026-11-29）：rename 抛错（Windows 目标被杀软/索引器占用）时 tmp 残留且
+    // 幂等重试会换新 tmp 名，旧残骸永留 —— best-effort 清掉再抛，不吞错。
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      /* 清不掉就算了，下一拍重试 */
+    }
+    throw err
+  }
 }
 
 /** 统一成小写、正斜杠、无尾斜杠，用来比较"是不是同一棵树下面" */

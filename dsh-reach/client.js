@@ -217,7 +217,7 @@ window.__ModuleLoader__.load({
         'enabled', 'checkInEnabled', 'urgeEnabled', 'debug',
         'checkInWindowStart', 'checkInWindowEnd', 'checkInEveryMinutes', 'maxWakePerDay',
         'checkInMinQuietMinutes', 'idleMinutes', 'maxTextLength',
-        'urgeCooldownMinutes', 'urgeFile',
+        'urgeCooldownMinutes', 'urgeFile', 'greetFile', // R2（R1C-21，2026-11-29）：问候灯文件进表单
         'allowRoots', 'targetRoot', 'denyRoots',
       ]
       const pickEditable = (obj) => {
@@ -417,6 +417,17 @@ window.__ModuleLoader__.load({
               style: { ...C.input, flex: 1, minWidth: 220 },
               value: cur.urgeFile ?? '',
               onChange: (ev) => setField('urgeFile', ev.target.value),
+            }),
+          ),
+          // R2（R1C-21，2026-11-29）：问候灯文件 —— 拆灯方案 §三 的显式仪式，此前没有配置入口
+          h(
+            'div',
+            { style: C.row },
+            h('span', { style: C.sub }, '问候灯文件（留空 = 不认问候灯）'),
+            h('input', {
+              style: { ...C.input, flex: 1, minWidth: 220 },
+              value: cur.greetFile ?? '',
+              onChange: (ev) => setField('greetFile', ev.target.value),
             }),
           ),
           h(

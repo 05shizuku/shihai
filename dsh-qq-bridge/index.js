@@ -137,41 +137,69 @@ export function resolveDshHome() {
 const SEEN_MS = 10 * 60 * 1000
 /** 盘上的账多久重读一次：热重载双实例窗口里，另一个实例记下的重复消息也要认得 */
 const SEEN_RELOAD_MS = 5000
-export function makeSeenFile(homeDir, scoped = null) {
+export function makeSeenFile(homeDir, scoped = null, opts = {}) {
   const file = join(homeDir, 'seen.json')
+  // R2（R1B-05）节流档位：flushMs=500ms（首写立即、窗内攒着、窗满尾写一次）、
+  // reloadMs 沿用 5 秒重读窗。测试传小值把时序钉死；生产默认不动。
+  const flushMs = Number.isFinite(Number(opts.flushMs)) ? Math.max(0, Number(opts.flushMs)) : 500
+  const reloadMs = Number.isFinite(Number(opts.reloadMs)) ? Math.max(0, Number(opts.reloadMs)) : SEEN_RELOAD_MS
+  /**
+   * R2（R1B-05）行为权衡（写清）：节流窗内未落盘的 seen，进程崩溃/被杀后会丢——
+   * 这些 mid 重启后会重读一遍（重新递进会话一次）。代价上限 = 一个节流窗（500ms）
+   * 内的消息量，方向是幂等无害的（seen 只管防重复递话，重读 = 至多多递一次，
+   * 不丢数据、不损账本）；换来的：热路径从「每条消息全量读盘+并账+写盘+全键清扫」
+   * 降到「每窗至多两次写、清扫跨 SEEN_MS 边界才做一次」。unsee（删除路径）不走节流：
+   * 摘账必须立刻对双实例/重启生效，不然「重发让路」的语义在窗内是坏的。
+   * 双实例读-并-账语义不变（2026-11-28 修复）：save 仍先读盘把另一实例刚记的 key
+   * 并进来再落盘；load 重读（整盘替换）前先把未落盘的账冲到盘上，替换不丢账。
+   */
   let cache = null
   let loadedAt = 0
+  let unflushed = false // cache 有盘上还没有的改动（记账/清扫/摘账置位，写盘成功清零）
+  let flushTimer = null
+  let lastWriteAt = 0
+  let writes = 0 // 实际落盘次数（_writes 测试探针用）
   /** 本实例摘过的账（unsee）：合并写时不许把盘上的旧账并回来——摘掉 = 摘掉。
    *  值是摘的时刻；盘上该 key 的 seen 时刻不会比它新（除非重发后又真的见过）。 */
   const deletedAt = new Map()
-  const load = () => {
-    // 每 5 秒重读一次盘 —— 只在首次读的话，运行中另一实例记的重复消息
-    // 这边永远看不见，「几个实例一起认」是半吊子（2026-11-16 重新接回）。
-    // 每次标记都会立刻 save（合并写），盘上始终是全量的账。
-    if (cache && Date.now() - loadedAt < SEEN_RELOAD_MS) return cache
-    if (scoped && !scoped(file)) return (cache = {})
-    const raw = readJson(file, {})
-    cache = raw && typeof raw === 'object' ? raw : {}
-    loadedAt = Date.now()
-    return cache
+  /** cache 里最旧记账时刻的下界：只拿它判「有没有 key 可能刚过期」——删账只会抬高
+   *  真最小值，用旧下界判不会漏扫（R1B-05 清扫降频的尺子，见 seenRecently）。 */
+  let oldestAt = Infinity
+  const oldestOf = (m) => {
+    let mn = Infinity
+    for (const v of Object.values(m)) {
+      const n = Number(v)
+      if (Number.isFinite(n) && n < mn) mn = n
+    }
+    return mn
   }
-  const save = () => {
+  const doSave = () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer)
+      flushTimer = null
+    }
     try {
       if (scoped && !scoped(file)) return
-      // 双实例不丢账（2026-11-28 审核修复）：先读盘，把另一实例在这边 5 秒重读窗内
+      // 双实例不丢账（2026-11-28 审核修复）：先读盘，把另一实例在这边重读窗内
       // 刚记的 key 并进来再落盘。以前整盘写回本实例缓存——A 记 mA → B 记 mB →
       // A 在重读窗内记 mC，mB 被抹掉，两个实例都会把同一条消息递进会话。
       try {
         const disk = readJson(file, {})
         if (disk && typeof disk === 'object' && !Array.isArray(disk)) {
+          const nowMs = Date.now()
           for (const [k, v] of Object.entries(disk)) {
+            // R2（R1B-05）：盘上已过期的键不再并回（过期键对去重本来不生效）——
+            // 以前清扫删掉的过期键会被这步并账复活，盘账只增不减；现在清扫真能缩盘。
+            if (nowMs - Number(v) > SEEN_MS) continue
             if (k in cache) {
               if (Number(v) > Number(cache[k])) cache[k] = v
+              oldestAt = Math.min(oldestAt, Number(cache[k]))
               continue
             }
             // 摘过的账不让旧盘账复活（unsee 批 D8① 的语义保住）
             if (deletedAt.has(k) && Number(disk[k]) <= Number(deletedAt.get(k))) continue
             cache[k] = v
+            oldestAt = Math.min(oldestAt, Number(v))
           }
         }
       } catch {
@@ -181,25 +209,72 @@ export function makeSeenFile(homeDir, scoped = null) {
       const tmp = `${file}.${process.pid}.tmp`
       writeFileSync(tmp, JSON.stringify(cache))
       renameSync(tmp, file)
+      unflushed = false
+      lastWriteAt = Date.now()
+      writes += 1
     } catch {
-      /* 写不进去就退化为只认本实例的账 */
+      /* 写不进去就退化为只认本实例的账；unflushed 保持 true，下个 save/load 再试冲盘 */
     }
+  }
+  const save = () => {
+    if (flushTimer) return // 尾写已在排：攒着
+    const since = Date.now() - lastWriteAt
+    if (lastWriteAt > 0 && since < flushMs) {
+      // 节流窗内：不落盘，排一个窗满时的尾写（窗内再来的记账全由它带上）
+      flushTimer = setTimeout(() => {
+        flushTimer = null
+        doSave()
+      }, flushMs - since)
+      flushTimer.unref?.()
+      return
+    }
+    doSave() // 首写立即
+  }
+  const load = () => {
+    // 每 reloadMs 重读一次盘 —— 只在首次读的话，运行中另一实例记的重复消息
+    // 这边永远看不见，「几个实例一起认」是半吊子（2026-11-16 重新接回）。
+    if (cache && Date.now() - loadedAt < reloadMs) return cache
+    // R2（R1B-05）：重读是「整盘替换」——先把节流窗里没落盘的账冲到盘上再替换，
+    // 不然这些 mid（盘上还没有）会被替换冲掉 = 窗内记账静默丢失。冲盘自带读盘并账。
+    if (unflushed) {
+      doSave()
+      if (unflushed) {
+        // 盘写不动：宁可不重读（保住内存账），下一窗再试
+        loadedAt = Date.now()
+        return cache
+      }
+    }
+    if (scoped && !scoped(file)) return (cache = {})
+    const raw = readJson(file, {})
+    cache = raw && typeof raw === 'object' ? raw : {}
+    loadedAt = Date.now()
+    oldestAt = oldestOf(cache)
+    return cache
   }
   const seenFn = function seenRecently(mid, now) {
     const map = load()
-    // 顺手清过期
-    let dirty = false
-    for (const k of Object.keys(map)) {
-      if (now - Number(map[k]) > SEEN_MS) {
-        delete map[k]
-        dirty = true
+    // R2（R1B-05）：清扫降频 —— 只有最旧账可能刚跨过 SEEN_MS 边界才做 O(n) 全键扫
+    //（原来每条消息都扫一遍：群越活跃 n 越大，白扫得越勤）。
+    let swept = false
+    if (now - oldestAt > SEEN_MS) {
+      for (const k of Object.keys(map)) {
+        if (now - Number(map[k]) > SEEN_MS) {
+          delete map[k]
+          swept = true
+        }
       }
+      oldestAt = oldestOf(map)
     }
     if (map[mid] !== undefined && now - Number(map[mid]) <= SEEN_MS) {
-      if (dirty) save()
+      if (swept) {
+        unflushed = true
+        save()
+      }
       return true
     }
     map[mid] = now
+    oldestAt = Math.min(oldestAt, now)
+    unflushed = true
     deletedAt.delete(mid) // 重发让路之后真的又见了：正常记账
     save()
     return false
@@ -215,9 +290,13 @@ export function makeSeenFile(homeDir, scoped = null) {
     for (const [k, t] of deletedAt) {
       if (Date.now() - t > SEEN_MS * 2) deletedAt.delete(k)
     }
-    save()
+    // R2（R1B-05）：摘账立即落盘（删除路径不走节流）——重发让路要立刻对双实例/重启生效。
+    unflushed = true
+    doSave()
     return true
   }
+  /** 测试探针（R1B-05）：实际落盘次数 —— 钉「连发多条写盘次数受控」用，生产别依赖。 */
+  seenFn._writes = () => writes
   return seenFn
 }
 
@@ -985,6 +1064,24 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     topicFlowCache.set(gid, cache.slice(-GROUP_FLOW_CACHE_MAX))
     log(`群流缓存：群 ${gid} 现 ${cache.length} 条`)
   }
+  // R2（R1B-11，2026-11-29）：结算失败留证 —— 窗内容落 flow-failed-<ts>.json 到桥 home，
+  // 日志点名路径。不重试（放回缓存下一窗重发会撞上同样的失败源，风暴式刷盘只此一次）。
+  // 留证的是本地运行数据（与消息流同级的私域），不进 git。
+  function dumpFailedFlow(groupId, cache, reason) {
+    if (!homeDir || !cache || cache.length === 0) return
+    const file = join(homeDir, `flow-failed-${Date.now()}.json`)
+    try {
+      atomicWriteJson(file, {
+        groupId: String(groupId),
+        reason: String(reason ?? ''),
+        at: Date.now(),
+        entries: cache
+      })
+      log(`群流结算失败留证：${cache.length} 条 → ${file}`)
+    } catch (dumpErr) {
+      log(`群流结算失败且留证也失败（群 ${groupId}）：${dumpErr?.message ?? dumpErr}`)
+    }
+  }
   async function flushTopicFlow(groupId, now = Date.now()) {
     const cache = topicFlowCache.get(String(groupId))
     topicFlowCache.delete(String(groupId))
@@ -993,6 +1090,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     const sid = await targetSessionId()
     if (!sid) {
       log(`群流递送跳过：无目标会话（群 ${groupId}，${cache.length} 条缓存丢弃）`)
+      dumpFailedFlow(groupId, cache, 'no-target-session')
       return
     }
     const lines = cache.map((c) => `- ${c.nickname}: ${c.text}${c.media}`)
@@ -1015,6 +1113,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     } catch (err) {
       pending.fail(key)
       log(`群流递送失败（群 ${groupId}）：${err?.message ?? err}`)
+      dumpFailedFlow(groupId, cache, err?.message ?? String(err ?? 'prompt-failed'))
     }
   }
   function flushExpiredFlows(now = Date.now()) {
@@ -1549,15 +1648,17 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     }
 
     if (isAllowedGroup(ev, cfg.allowGroups)) {
-      log(formatGroupLog(ev, text))
       // 查重提前（2026-11-16 重新接回的顺序）：同一条消息（协议端重发/双实例）连消息流
       // 都不重复记 —— 原来先记流后查重，重复的 @ 消息在流里出现两遍。
       // seen 是「查过即记」：首见返回 false 并记下，所以 @ 递话不受影响。
+      // R2（R1B-10，2026-11-29）：群日志也挪到查重之后 —— 协议端重发/双实例时
+      // 同一条群消息的「群 · 用户：原文」只打一遍，不再两遍。
       const midG = String(ev.message_id ?? '')
       if (midG && seenRecently(midG, Date.now())) {
         log(`重复事件跳过（message_id=${midG}）`)
         return
       }
+      log(formatGroupLog(ev, text))
       // 消息流：允许的群里每条消息都记一条（群生态也是事件源；不是记忆）。
       // 媒体行也拼进来 —— 群里的图和文件大多不 @ 我，直链进消息流我翻得到、下载得了。
       const mediaG = extractMedia(ev.message)

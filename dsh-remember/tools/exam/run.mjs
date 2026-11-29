@@ -11,20 +11,21 @@
 // exam-v1.1 修靶记录：#24 原靶 r_z46voe 已 superseded（她重写过同一句「自由」，
 // 现役 r_132dgv4），靶改 r_132dgv4/r_14qykt3——冻结集只做版本化修正，不悄悄改。
 // 纪律：--frozen 的题集已冻结（exam-v1），任何调参不许据它做——调参只许在 draft 上。
-// 语义分叉注意（2026-11-28）：本跑分器读裸账（memory.json 全量节点，不滤 private、
-// 不带 conditions/跃升）——它量的是检索相关性本身。生产 recall 的深观层过滤、
-// 待众缘跃升若语义变化，须同步评估这里要不要 mirror（对齐「跑分必须 mirror 生产」
-// 的负题纪律）；目前 rankByQuery 与两条新机制无交集——R@5 与基线一致，MRR 门内波动
-//（0.739→0.733，2026-11-29 复跑，账本增长所致；R1E-05 勘正措辞，见 ADR-0007 追记）。
+// 语义分叉注意（2026-11-28 立记；R2 R1D-06 更新 2026-11-29）：本跑分器读裸账
+// （memory.json 全量节点，不滤 private、不带 conditions/跃升）。正题自 exam-v1.2 起
+// 过 searchNodes 本体（生产闸 MIN_RELEVANCE + score×0.25+relevance 混合排序）——
+// 「跑分必须 mirror 生产」的正题半边补齐；残余 gap：生产 recall 传四路激活 scoreOf
+// （echo 轴在裸账不可复算），此处走 fallback rank，差距记 ADR-0007。负题维持
+// NEG_FLOOR=0.5 的产品口径（标定见下头注，版本化不悄悄改）。
 import { homedir } from 'node:os'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rankByQuery, MIN_RELEVANCE } from '../../../core/search.js'
 
 /** 负题假命中线（2026-11-22 标定，见头注）：修后负题 top 全落 0.30–0.49，修前全 ≥0.6。 */
 const NEG_FLOOR = 0.5
-import { isSealed } from '../../../core/memory.js'
+import { isSealed, searchNodes } from '../../../core/memory.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const dshHome = process.env.SHIHAI_HOME || process.env.DSH_HOME || join(process.env.USERPROFILE || homedir(), '.dsh')
@@ -37,6 +38,11 @@ const asJson = process.argv.includes('--json')
 const gate = process.argv.includes('--gate')
 
 const casesFile = join(HERE, pub ? 'frozen-public.jsonl' : draft ? 'draft.jsonl' : 'frozen.jsonl')
+// R2（R1D-16）：草稿卷不存在给真话，不裸抛 ENOENT
+if (!existsSync(casesFile)) {
+  console.error(`考卷文件不在：${casesFile}${draft ? ' —— --draft 需要先建草稿卷 tools/exam/draft.jsonl（调参只许在草稿卷上做）' : ''}`)
+  process.exit(1)
+}
 const cases = readFileSync(casesFile, 'utf8')
   .split(/\r?\n/)
   .filter((l) => l.trim())
@@ -56,10 +62,12 @@ let mrrSum = 0
 const rows = []
 const byCat = new Map()
 for (const c of pos) {
-  const ranked = [...rankByQuery(nodes, c.q).entries()]
-    .sort((a, b) => b[1].relevance - a[1].relevance)
-  const top5 = ranked.slice(0, 5).map(([n, r]) => `${n.id}(${r.relevance.toFixed(3)})`)
-  const hitIdx = ranked.slice(0, 5).findIndex(([n]) => (c.expect ?? []).some((e) => n.id.startsWith(e)))
+  // R2（R1D-06）：正题过 searchNodes 本体——生产闸（MIN_RELEVANCE 全量剔除）+ 生产排序
+  // （score×0.25 + relevance 混合）。残余 gap 如实记：生产 recall 传四路激活 scoreOf，
+  // 其 echo 轴在裸账不可复算，此处走 searchNodes 的 fallback rank——差距记 ADR-0007 追记。
+  const hits5 = searchNodes(nodes, c.q, { limit: 5, now: Date.now() })
+  const top5 = hits5.map((h) => `${h.node.id}(${h.relevance.toFixed(3)})`)
+  const hitIdx = hits5.findIndex((h) => (c.expect ?? []).some((e) => h.node.id.startsWith(e)))
   const hit = hitIdx >= 0
   if (hit) { hits += 1; mrrSum += 1 / (hitIdx + 1) }
   const cat = byCat.get(c.cat) ?? { total: 0, hit: 0 }
@@ -93,14 +101,16 @@ const summary = {
 }
 
 if (gate) {
-  // 双门账（批 pii 拆分，ADR-0007）：本地全卷按 B−0.05，公开卷按 B′−0.05——两本门账分记、互不漂移
+  // 双门账（批 pii 拆分，ADR-0007）：本地全卷按 B″−0.05，公开卷按 B″′−0.05——两本门账分记、互不漂移。
+  // R2（R1D-06，2026-11-29）：runner 升 exam-v1.2（正题 mirror 生产 searchNodes），基线按新口径重立
+  // （旧 exam-v1.1 口径的 B/B′ 进 ADR-0007 历史行，不再可比）。
   const GATES = {
-    frozen: { r5: 0.888, mrr: 0.689, why: 'B − 0.05（53 题全卷，2026-11-22 立碑）' },
-    'frozen-public': { r5: 0.877, mrr: 0.663, why: 'B′ − 0.05（B′ = 0.927/0.713/负题 0，46 题公开卷口径，立数 2026-11-26）' },
+    frozen: { r5: 0.825, mrr: 0.596, why: 'B″ − 0.05（B″ = 0.875/0.646/负题 0，53 题全卷，exam-v1.2 mirror 口径 2026-11-29 立数；旧 exam-v1.1 口径 B=0.938/0.739 不可比，见 ADR-0007）' },
+    'frozen-public': { r5: 0.804, mrr: 0.576, why: 'B″′ − 0.05（B″′ = 0.854/0.626/负题 0，46 题公开卷，exam-v1.2 mirror 口径 2026-11-29 立数）' },
   }
   const g = GATES[summary.suite] ?? GATES.frozen
   const pass = summary.recallAt5 >= g.r5 && summary.mrrAt5 >= g.mrr && summary.negativeHits === 0
-  console.log(`[门·${summary.suite}] R@5 ≥ ${g.r5} && MRR@5 ≥ ${g.mrr} && 负题 0 → ${pass ? 'PASS' : 'FAIL'}（${g.why}）`)
+  console.log(`[门·${summary.suite}] R@5 ≥ ${g.r5} && MRR@5 ≥ ${g.mrr} && 负题 0 → ${pass ? 'PASS' : 'FAIL'}（账本 ${summary.ledger} 条；${g.why}）`)
   process.exitCode = pass ? 0 : 1
 }
 

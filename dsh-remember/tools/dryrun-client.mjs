@@ -85,6 +85,18 @@ function walk(el, depth, path, report) {
   for (const k of kidsFlat) walk(k, depth + 1, path, report)
 }
 
+// ---- 元素树摊平成文本（R2（R1D-04）锚点断言用；叶子只认 kids 里的字符串/数字）----
+function flatText(el, out = []) {
+  if (el == null) return out.join('')
+  if (Array.isArray(el)) { el.forEach((x) => flatText(x, out)); return out.join('') }
+  if (typeof el !== 'object' || !el.__el) {
+    if (typeof el === 'string' || typeof el === 'number') out.push(String(el))
+    return out.join('')
+  }
+  for (const k of el.kids ?? []) flatText(k, out)
+  return out.join('')
+}
+
 // ---- 装载 client.js：假 window + 假 module loader ----
 let loaded = null
 const windowStub = {
@@ -152,13 +164,21 @@ const fakeStatus = {
 }
 
 // 用第一遍留下的 setState 把 status 塞进去——假钩子的 setter 闭包直接改 store。
-// 钩子布局（定案 E：RememberSection 以函数直调并入 HubSection，钩子续挂同一作用域）：
-//   HubSection 自身：0=res 1=flip 2=cfgs 3=open 4=poll 5=loadCfg 6/7=effect 8=save 9=flipMaster
-//   RememberSection 续挂：10=status 11=error 12=form 13=busy 14=note 15=selectedId
-//     16=showPrivate 17=load 18/19=effect 20=save 21=folds 22=toggleFold 23=test 24=testBusy 25=runSelfTest
-// 2026-11-29 修钉：旧版注入 0/2 是并入前「RememberSection 独立挂槽」的旧布局——假数据
-// 从来没到过 RememberSection 的 status，「数据到位全量渲染」这条路径失照，星图重设计的
-// TDZ 雷（fasts/intents/emotions）由此漏网，真机白屏。这里喂 10/12，独立三遍在文末另钉。
+// 钩子布局（定案 E：RememberSection 以函数直调并入 HubSection，钩子续挂同一作用域；
+// 干跑假 React 里 useState/useRef/useCallback/useEffect 都占位）：
+//   HubSection 自身：0=res 1=skyOpen 2=flip 3=cfgs 4=open 5=poll 6=loadCfg 7/8=effect
+//     9=save 10=flipMaster
+//   RememberSection 续挂：11=status 12=error 13=form 14=busy 15=note 16=selectedId
+//     17=showPrivate 18=load 19/20=effect 21=save 22=folds 23=toggleFold 24=test
+//     25=testBusy 26=runSelfTest
+// R2（R1D-04）修钉（2026-11-29）：skyOpen（client.js:1589，插在第 1 位）把旧布局表整体
+// 顶后一位——旧注入 10/12 实际命中 flipMaster 与 error 槽：status 恒 null、error 被表单
+// 对象污染，内嵌 RememberSection 走「连不上」早退，「数据到位全量渲染」（两次空白页事故
+// 那条路径）恰好没被照到，闸假绿（钩子数恒定所以红灯不亮）。修法两半：
+//   ① 注入改按现役布局对位（0=三插件 /status 假响应、11=status、13=form），并在 pass2
+//     后加锚点机械断言（星图 HUD + 五组 + 顶栏健康行在场、不在早退分支）——布局再漂，
+//     早退会被锚点当场抓住，不再依赖钩子数（钩子数对早退不敏感）；
+//   ② 布局表注释带 skyOpen 补全，下一个改钩子的人照表对位。
 const hubStates = store.get('HubSection')
 const hubForm = {
   enabled: true, targetRoot: '', allowRoots: '', denyRoots: '', injectLimit: '3', openLimit: '2',
@@ -172,15 +192,40 @@ const hubForm = {
   streamSectionMaxChars: '360', recallOrigin: true, sproutBodyEnabled: true, sproutBodyMinLevel: '0.5',
   sproutBodyCooldownMinutes: '10', sproutBodyDailyCap: '3', sproutBodyFeelCooldownMinutes: '30',
   sproutBodyDailyTotalCap: '12', narrationEnabled: true, narrationIntervalDays: '7', narrationSectionOrder: '8662',
-  narrationSectionMaxChars: '320', recallAudience: 'off', debug: false,
+  narrationSectionMaxChars: '320', recallAudience: 'off', conditionsEnabled: true, debug: false,
 }
-hubStates[10] = fakeStatus
-hubStates[12] = hubForm
+// R2（R1D-04）：三插件 /status 假响应（HubSection 顶部的三盏灯、桥/身总控块、总开关都吃它）
+const hubRes = {
+  remember: { j: { ok: true, plugin: { version: 'test' }, summary: { total: 42 }, config: { effective: { enabled: true } } }, diag: 'HTTP 200 application/json 10B 1ms', at: NOW, staleMs: null },
+  bridge: { j: { ok: true, plugin: { version: 'test' }, running: true, pendingSize: 0, messageLog: { enabled: false, stats: [] }, config: { effective: { enabled: true } } }, diag: 'HTTP 200 application/json 10B 1ms', at: NOW, staleMs: null },
+  body: { j: { ok: true, plugin: { version: 'test' }, heartbeat: { lastError: null, ageMs: 60000, tickMs: 300000 }, readings: { hunger: 42, energy: 80, mood: 10 }, config: { effective: { topUpEnabled: true } } }, diag: 'HTTP 200 application/json 10B 1ms', at: NOW, staleMs: null },
+}
+hubStates[0] = hubRes
+hubStates[11] = fakeStatus
+hubStates[13] = hubForm
 
 const r2 = renderComp(loaded.HubSection, {}, 'HubSection')
 report.hookCounts['HubSection#pass2'] = r2.used
 if (r2.renderErr) report.crashes.push({ path: 'HubSection pass2', err: r2.renderErr })
 walk(r2.out, 0, 'HubSection#pass2', report)
+
+// R2（R1D-04）：合并渲染「数据到位全量」的机械锚点——注入错位时内嵌 RememberSection 会
+// 静默早退（「正在读…/连不上」），钩子数却恒定、闸照样绿。锚点抓这个：
+// 星图 HUD + 五组 + 顶栏健康行必须同时在场，且不在任何早退分支。
+const hub2Text = flatText(r2.out)
+for (const [name, anchor] of [
+  ['星图 HUD 锚（星档案）', '星档案'],
+  ['观测台五组锚（组一）', '组一 身心之间'],
+  ['顶栏健康行锚', '识海开着，一切正常'],
+  ['桥/身总控块锚（饭钱到线自动添饭）', '饭钱到线自动添饭'],
+]) {
+  if (!hub2Text.includes(anchor)) {
+    report.crashes.push({ path: 'HubSection pass2 锚点', err: `合并渲染缺「${name}」——内嵌 RememberSection 早退或数据没喂到（R1D-04 的形状）` })
+  }
+}
+if (hub2Text.includes('正在读') || hub2Text.includes('连不上')) {
+  report.crashes.push({ path: 'HubSection pass2 早退', err: '合并渲染落在「正在读…/连不上」早退分支——status/error 槽注入错位（R1D-04 的形状）' })
+}
 
 // 第三遍：再来一次（翻折叠等交互后重渲染——钩子序必须恒定）
 const r3 = renderComp(loaded.HubSection, {}, 'HubSection')
@@ -199,13 +244,22 @@ const BODY_J = { readings: { hunger: 42, energy: 80, mood: 10 } }
 const rp1 = renderComp(loaded.RememberSection, { bodyJ: BODY_J }, RS_KEY)
 report.hookCounts['RememberSection#pass1'] = rp1.used
 if (rp1.renderErr) report.crashes.push({ path: 'RememberSection pass1（首屏早退）', err: rp1.renderErr })
+// 独立作用域布局（0 起）：0=status 1=error 2=form 3=busy 4=note 5=selectedId 6=showPrivate
+// 7=load 8/9=effect 10=save 11=folds 12=toggleFold 13=test 14=testBusy 15=runSelfTest。
+// R2（R1D-04）修钉：旧版把 form 喂到 12（toggleFold 槽，且当时 form 实际在 2）——form 从来
+// 没到过位，solo 的「数据到位全量渲染」也是半照。改喂 0/2 对位。
 const rsStates = store.get(RS_KEY)
 rsStates[0] = fakeStatus
-rsStates[12] = hubForm
+rsStates[2] = hubForm
 const rp2 = renderComp(loaded.RememberSection, { bodyJ: BODY_J }, RS_KEY)
 report.hookCounts['RememberSection#pass2'] = rp2.used
 if (rp2.renderErr) report.crashes.push({ path: 'RememberSection pass2（数据到位全量）', err: rp2.renderErr })
 walk(rp2.out, 0, 'RememberSection#pass2', report)
+// R2（R1D-04）：solo 全量渲染同款锚点（独立作用域，早退也抓得住）
+const rs2Text = flatText(rp2.out)
+if (!rs2Text.includes('组一 身心之间') || !rs2Text.includes('星档案')) {
+  report.crashes.push({ path: 'RememberSection pass2 锚点', err: 'solo 全量渲染缺五组/星图锚——早退或数据没喂到（R1D-04 的形状）' })
+}
 const rp3s = renderComp(loaded.RememberSection, { bodyJ: BODY_J }, RS_KEY)
 report.hookCounts['RememberSection#pass3'] = rp3s.used
 if (rp3s.renderErr) report.crashes.push({ path: 'RememberSection pass3（重渲染）', err: rp3s.renderErr })
@@ -213,7 +267,8 @@ walk(rp3s.out, 0, 'RememberSection#pass3', report)
 
 console.log('钩子数：', JSON.stringify(report.hookCounts))
 // 钩子序恒定按组件分组比：HubSection 与 RememberSection 各三遍一组——两组的钩子数
-// 本就不同（26 vs 16），混在一组比会永远红（2026-11-29 补独立干跑时一并改）。
+// 本就不同（27 vs 16，R2（R1D-04）按 skyOpen 在位的现役布局勘正），混在一组比会永远红
+// （2026-11-29 补独立干跑时一并改）。
 for (const [comp, prefix] of [['HubSection', 'HubSection#'], ['RememberSection', 'RememberSection#']]) {
   const group = Object.entries(report.hookCounts).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v)
   if (group.length && new Set(group).size !== 1) {
