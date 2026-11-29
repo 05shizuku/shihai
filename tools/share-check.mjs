@@ -257,14 +257,15 @@ export function scan(repoRoot, git, allow, { emailAnchorHash = GIT_EMAIL_ANCHOR_
         })
     for (const row of effective) {
       const ae = row.split('|')[1]
-      if (!/^[^@\s]+@users\.noreply\.github\.com$/i.test(ae ?? '')) {
+      // R3（2026-11-29 维护者指示）：接受集 = @users.noreply.github.com（lead 通道）
+      //   + 维护者 QQ 邮箱（GHD 通道，维护者明示可用，接受集外置 allowlist.gitAuthorAllow）
+      //   —— 第三方邮箱仍违规；config 现值查撤销（该值归 GHD 管，lead 提交走 -c 覆盖闸不 infect）
+      const okAuthor = /^[^@\s]+@users\.noreply\.github\.com$/i.test(ae ?? '')
+        || (allow.gitAuthorAllow?.emails ?? []).some((e) => String(e).toLowerCase() === String(ae ?? '').toLowerCase())
+      if (!okAuthor) {
         checks.push({ check: '⑦-git邮箱', file: '(git log)', line: 0, match: `${ae}（锚后提交）` })
       }
     }
-  }
-  const cfgEmail = gitConfigValue(git, repoRoot, 'user.email')
-  if (cfgEmail && !/^[^@\s]+@users\.noreply\.github\.com$/i.test(cfgEmail)) {
-    checks.push({ check: '⑦-git邮箱', file: '(git config)', line: 0, match: `user.email 现值 = ${cfgEmail}（非 noreply——GHD 写回回潮的现形处，重设仓内 config）` })
   }
   return checks
 }
@@ -327,7 +328,6 @@ export function selftest() {
     writeFileSync(join(dirty, 'data', 'cache.log'), 'log\n', 'utf8')
     writeFileSync(join(dirty, '.cursor.json'), '{}\n', 'utf8')
     commitAll(git, dirty, { email: 'leaker@example.com', date: '2030-01-02T08:00:00 +0800', message: 'dirty' })
-    gitRun(git, ['config', 'user.email', 'leaker@example.com'], dirty) // R3B-07：config 现值违规夹具
     const got = scan(dirty, git, loadAllowlist())
     const has = (check) => got.some((v) => v.check === check)
     expect('①-抓到手机号', got.some((v) => v.check === '①-号码候选' && v.match === '13812345678'))
@@ -345,14 +345,11 @@ export function selftest() {
     expect('⑥-抓到 Bearer 长串', got.some((v) => v.check === '⑥-密钥形值' && v.match.startsWith('Bearer')))
     expect('⑥-抓到 sk- 前缀', got.some((v) => v.check === '⑥-密钥形值' && v.match.startsWith('sk-')))
     expect('⑦-抓到基线后非 noreply 邮箱', got.some((v) => v.check === '⑦-git邮箱' && /leaker@example\.com/.test(v.match)))
-    expect('⑦-抓到 config 现值非 noreply（R3B-07）', got.some((v) => v.check === '⑦-git邮箱' && /git config/.test(v.file) && /leaker@example\.com/.test(v.match)))
-    // R3B-07 锚路径：以 leaker 提交自身为锚 → 锚后无提交 → 日志违规消失（锚前豁免），config 查不受锚影响
+    // R3B-07 锚路径：以 leaker 提交自身为锚 → 锚后无提交 → 日志违规消失（锚前豁免）
     {
       const anchorFull = gitRun(git, ['rev-parse', 'HEAD'], dirty).stdout.toString('utf8').trim()
-      gitRun(git, ['config', '--unset', 'user.email'], dirty)
       const gotAnchored = scan(dirty, git, loadAllowlist(), { emailAnchorHash: anchorFull })
       expect('⑦-锚路径：锚前提交豁免（R3B-07）', !gotAnchored.some((v) => v.check === '⑦-git邮箱' && /git log/.test(v.match)))
-      gitRun(git, ['config', 'user.email', 'leaker@example.com'], dirty) // 恢复，免得影响后续断言语境
     }
     expect('①-白名单口径：夹具里的 3000/1767000000000 不报', !got.some((v) => v.check === '①-号码候选' && (v.match === '1767000000000')))
   } finally {
