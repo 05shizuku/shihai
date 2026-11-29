@@ -364,7 +364,7 @@ export class PendingReplies {
           boundAt: Number.isFinite(item.boundAt) ? item.boundAt : null,
           meta: item.meta && typeof item.meta === 'object' ? item.meta : {}
         })
-        const n = Number(String(item.key).split('-')[1])
+        const n = Number(String(item.key).split('-')[2]) // R2（R1B-07）：key 形 q-<now>-<seq>——[1] 是时间戳，[2] 才是 seq（旧写法把 seq 顶成 13 位时间戳，唯一性未破但 key 膨胀）
         if (Number.isFinite(n) && n > this.seq) this.seq = n
       }
     }
@@ -405,8 +405,9 @@ export class PendingReplies {
   /** 我们递进去的话以 user/message 流回来时，把 turn 认给没主的 pending。
    *  宿主保证：prompt 的 requestId 会作为 source.rpcId 回显在 user/message 上（app.asar :364116）
    *  —— 先按 rpcId 精确认；没带 rpcId 的再看原文是不是当时递进去的那行；
-   *  turn 参数宿主常常不给（user/message 事件里没有 turn），那就先记 primedAt，
-   *  等同一条线的 turn/start 来认（bindTurnStart），绝不认错主。
+   *  turn 参数宿主常常不给（user/message 事件里没有 turn），那就先记 primedAt
+   *  等正主（bindTurnStart 机制已退役——turn 认领现走 assistant 首步 claimOwed /
+   *  turn/end 的 turnPendingMap，R1B-09 勘正），绝不认错主。
    *
    *  2026-11-28 审核修复（发送闸冒名洞）：兜底认领（内容对不上、也没 rpcId）不再写
    *  turn/primedAt/boundAt——以前它连 turn 都认，GUI 打字以【QQ】开头就能把挂起

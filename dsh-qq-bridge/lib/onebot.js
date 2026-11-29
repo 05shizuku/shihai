@@ -179,12 +179,12 @@ export class OnebotClient {
     return out
   }
 
-  /** 把回话发回私聊。 */
+  /** 把回话发回私聊。（R1B-09：生产零调用、仅测试存活——退役候选） */
   async sendPrivate(userId, text) {
     return this.sendPrivateSegments(userId, [{ type: 'text', data: { text } }])
   }
 
-  /** 群里 @ 我的，回进群里。 */
+  /** 群里 @ 我的，回进群里。（R1B-09：生产零调用、仅测试存活——退役候选） */
   async sendGroup(groupId, text) {
     return this.sendGroupSegments(groupId, [{ type: 'text', data: { text } }])
   }

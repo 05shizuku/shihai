@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
     function fmtAge(ms) {
       const n = Number(ms)
       if (!Number.isFinite(n) || n <= 0) return '—'
+      if (n > 10 * 365 * 24 * 3600e3) return '—' // R2（R1C-19）：epoch 0/坏时间戳的差值（≈56 年）不显示怪值
       const s = Math.floor(n / 1000)
       if (s < 60) return `${s} 秒`
       const m = Math.floor(s / 60)

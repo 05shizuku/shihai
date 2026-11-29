@@ -18,6 +18,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
   writeSync,
@@ -117,7 +118,12 @@ export function atomicWriteJson(file, data, mode = 0o600) {
   } finally {
     closeSync(fd)
   }
-  renameSync(tmp, file)
+  try {
+    renameSync(tmp, file)
+  } catch (err) {
+    try { rmSync(tmp, { force: true }) } catch { /* 尽力清残骸 */ } // R2（R1C-23 同族）：rename 失败不留 tmp 残骸
+    throw err
+  }
 }
 
 /** 原话层：一行一条 JSON，只加不改 */
@@ -229,7 +235,12 @@ export function keepTailLines(file, maxLines) {
     const kept = lines.slice(-n)
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
     writeFileSync(tmp, `${kept.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 })
-    renameSync(tmp, file)
+    try {
+      renameSync(tmp, file)
+    } catch (err) {
+      try { rmSync(tmp, { force: true }) } catch { /* 尽力清残骸 */ } // R2（R1C-23 同族）：rename 失败不留 tmp 残骸
+      throw err
+    }
     return kept.length
   } catch {
     return -1

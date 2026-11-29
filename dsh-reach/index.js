@@ -92,6 +92,8 @@ const TICK_MS = 30000
 const WAKE_QUIET_MS = 2 * 60 * 60 * 1000
 /** 并轨冷却：reach 递送在别的声音响过这段时间内顺延到下一拍（条不丢，只是晚点） */
 const DELIVER_COOLDOWN_MS = 30 * 60 * 1000
+// R2（R1C-27）：挂段/挂灯的兜底清理窗（四处 setTimeout 重复的同款魔法数收拢，出处=R1C-27）
+const PENDING_CLEANUP_MS = 2 * 60 * 1000
 /** 空手回合的失败退避：一次尝试之后多久才许再试（不然他一直在线时每拍重试刷屏）。
  *  2026-11-19 体检补：这刀在 v1.1.7 的编辑重试里丢了，常量未定义让心跳每 30 秒报错——
  *  教训：冒烟要钉「tick 零错」，runTick 的 catch 不该替代码错误瞒灾。 */
@@ -504,7 +506,7 @@ export function apply(ctx, baseConfig = {}) {
     pendingSections.set(entry.sessionId, pendArr)
     const live = liveAgents.get(entry.sessionId)
     if (live) attachDelivery(live, entry)
-    const cleanup = setTimeout(() => pendingSections.delete(entry.sessionId), 2 * 60 * 1000)
+    const cleanup = setTimeout(() => pendingSections.delete(entry.sessionId), PENDING_CLEANUP_MS)
     cleanup.unref?.()
 
     const running = await isRunning(entry.sessionId)
@@ -571,7 +573,7 @@ export function apply(ctx, baseConfig = {}) {
     pendingWakes.set(target.sessionId, { kind: 'checkin', stamp: now })
     const live = liveAgents.get(target.sessionId)
     if (live) attachCheckIn(live, now)
-    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), 2 * 60 * 1000)
+    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), PENDING_CLEANUP_MS)
     cleanup.unref?.()
 
     try {
@@ -624,7 +626,7 @@ export function apply(ctx, baseConfig = {}) {
     pendingWakes.set(target.sessionId, { kind: 'urge', urge })
     const live = liveAgents.get(target.sessionId)
     if (live) attachUrge(live, urge, now)
-    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), 2 * 60 * 1000)
+    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), PENDING_CLEANUP_MS)
     cleanup.unref?.()
 
     try {
@@ -676,7 +678,7 @@ export function apply(ctx, baseConfig = {}) {
     pendingWakes.set(target.sessionId, { kind: 'greet', urge: greet })
     const live = liveAgents.get(target.sessionId)
     if (live) attachGreet(live, greet, now)
-    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), 2 * 60 * 1000)
+    const cleanup = setTimeout(() => pendingWakes.delete(target.sessionId), PENDING_CLEANUP_MS)
     cleanup.unref?.()
 
     try {

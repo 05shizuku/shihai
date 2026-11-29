@@ -612,11 +612,13 @@ export function apply(ctx, baseConfig = {}) {
           /* 已经拆了 */
         }
       })
-      attachedSessions.set(sessionIdOf(agent) || `anon-${attachedSessions.size + 1}`, {
+      const attachKey = sessionIdOf(agent) || `anon-${attachedSessions.size + 1}` // R2（R1C-26）：anon 键随 agent 记入 WeakMap，dispose 按原键回收
+      attachedSessions.set(attachKey, {
         sessionId: sessionIdOf(agent) || '(无 id)',
         cwd: cwdOf(agent) || '',
         attachedAt: new Date().toISOString(),
       })
+      anonAttachKeys.set(agent, attachKey)
       try {
         agent.ctx.effect?.(() => dispose)
       } catch {
@@ -634,6 +636,11 @@ export function apply(ctx, baseConfig = {}) {
     attached.delete(agent)
     const sid = sessionIdOf(agent)
     if (sid) attachedSessions.delete(sid)
+    else {
+      const k = anonAttachKeys.get(agent) // R2（R1C-26）：anon 键按原键回收，不再永久泄漏（含 cwd 的一行）
+      if (k) attachedSessions.delete(k)
+      anonAttachKeys.delete(agent)
+    }
   })
   if (typeof offCreated !== 'function') log('ctx.on 不可用，身体段不会自动挂载')
 

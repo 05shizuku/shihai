@@ -136,6 +136,7 @@ export function parseStickerMarkers(text, index) {
 /**
  * 表情 → OneBot 图片段（本地路径）。
  * 形状直接借 lib/photos.js 的 toSegments（不另写一套）。
+ * R1B-09：生产零调用、仅测试存活——退役候选。
  */
 export function stickerSegments(stickers) {
   const paths = (stickers ?? []).map((s) => String(s?.path ?? '')).filter(Boolean)

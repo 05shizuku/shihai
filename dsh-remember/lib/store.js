@@ -5,7 +5,7 @@
  * 原话层是 append-only，一行一条，坏了也只坏一行。
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize, resolve, sep } from 'node:path'
@@ -92,7 +92,12 @@ export function atomicWriteJson(file, data, mode = 0o600) {
   } finally {
     closeSync(fd)
   }
-  renameSync(tmp, file)
+  try {
+    renameSync(tmp, file)
+  } catch (err) {
+    try { rmSync(tmp, { force: true }) } catch { /* 尽力清残骸 */ } // R2（R1C-23 同族）：rename 失败不留 tmp 残骸
+    throw err
+  }
 }
 
 /**
@@ -135,7 +140,12 @@ export function keepTailLines(file, maxLines) {
     const kept = lines.slice(-n)
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
     writeFileSync(tmp, `${kept.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 })
-    renameSync(tmp, file)
+    try {
+      renameSync(tmp, file)
+    } catch (err) {
+      try { rmSync(tmp, { force: true }) } catch { /* 尽力清残骸 */ } // R2（R1C-23 同族）：rename 失败不留 tmp 残骸
+      throw err
+    }
     return kept.length
   } catch {
     return -1
