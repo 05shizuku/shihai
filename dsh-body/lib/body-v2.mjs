@@ -1097,3 +1097,233 @@ export function tick(prevState, input) {
 
   return { state: s, utterances, shocks }
 }
+
+// ════════════════════════ 身体 v2 V2-2 · 配置兼容层（§9.4 / C0-9） ════════════════════════
+//
+// 目标：现役 v1 config.json（dsh-body/index.js DEFAULTS 形状——meals/tiers 数组、sleep、
+// missedGraceMinutes、maxCatchUpHours、tickMs/fastSectionName/denyRoots 等宿主键）**不改一字**
+// 喂进 v2 核照常生效。V2-1 的 mergeCfg 是裸深合并：v1 的 meals/tiers 是数组，会把 v2 的
+// 同名对象（meals {breakfast…}/tiers {meal:{…}}）整替换掉——三餐锚与饭钱档位全部失明。
+// 本层把 v1 键「消化」成 v2 形状（digestV1Cfg），再叠 cfg.v2 子对象覆盖（§9.4：
+// 配置基座不换，只加一层过程参数），优先级三层：DEFAULTS_V2 ← v1 键消化 ← cfg.v2.*。
+//
+// 消化规则（键 → 落点）：
+//   meals（数组 [{id,label,at,windowMinutes}]）→ meals.{breakfast,lunch,dinner}（按 id 认槽，
+//     at 用 parseHHMM 验合法才收）+ windowMinutes 取三餐最大值（v2 核统一一个窗；取最大
+//     最保守——漏餐手术的 deadline 按最宽窗算，不会把还开着窗的餐记成错过）；
+//   missedGraceMinutes → meals.graceMinutes（同一把尺：窗关后再等几分钟才算漏）；
+//   tiers（数组 [{min,key,label,fill,mood}]）→ tiers.meal.{[key]:{fill,mood}}——**键名照抄
+//     v1 key**（full/seven/three/sip）：v2 核按 ev.tier 查表，键是数据不是代码契约，照抄
+//     才能让现役事件流里的 v1 tierKey 查到 v1 的 fill/mood（v1 full=40，不是 v2 默认 full=30）；
+//   sleep {start,end} → 同形状透传（只收 parseHHMM 合法字段）；
+//   maxCatchUpHours（小时）→ maxTickMinutes（分钟）：12h 回看钳语义对位（×60 取整）；
+//   其余 v1 宿主键（tickMs/dataDir/fast*/denyRoots/targetRoot/rates/initial/…）v2 核不认识，
+//     静默搁置——喂与不喂核输出逐位相同（钉在 test/body-v2-config.test.mjs）。
+//     rates/initial 不消化是刻意的：v1 固定斜率参数与 v2 OU 过程参数语义不同构，强映射无依据；
+//     v1 状态迁移走 migrateStateV1toV2，不借 initial。
+//
+// 纯函数：不改入参（digest 全只读；cfg.v2 层对象可能与新配置共享嵌套引用——承 mergeCfg
+// 同族行为，调用方要改配置请整体重建，不要 mutate 出口嵌套对象）。
+
+/** v2 覆盖层深合并：与 mergeCfg 内部 deep 同构（对象深并、数组/标量整替换、undefined 跳过），独立定义、V2-1 区块零改动 */
+function deepInto(b, v) {
+  if (v && typeof v === 'object' && !Array.isArray(v) && b && typeof b === 'object' && !Array.isArray(b)) {
+    const out = { ...b }
+    for (const k of Object.keys(v)) out[k] = deepInto(b[k], v[k])
+    return out
+  }
+  return v === undefined ? b : v
+}
+
+/** v1 键消化：只产 v2 认识的顶层键；认不出的槽/档/字段跳过（走 DEFAULTS_V2 默认），不炸不猜 */
+function digestV1Cfg(raw) {
+  const out = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  if (Array.isArray(raw.meals)) {
+    const meals = {}
+    let winMax = 0
+    for (const id of ['breakfast', 'lunch', 'dinner']) {
+      const m = raw.meals.find((x) => x && typeof x === 'object' && String(x.id) === id)
+      if (!m) continue
+      const at = String(m.at ?? '').trim()
+      if (parseHHMM(at) == null) continue
+      meals[id] = at
+      const w = Number(m.windowMinutes)
+      if (Number.isFinite(w) && w > 0) winMax = Math.max(winMax, w)
+    }
+    if (meals.breakfast != null || meals.lunch != null || meals.dinner != null) {
+      const box = { ...meals }
+      if (winMax > 0) box.windowMinutes = winMax
+      out.meals = box
+    }
+  }
+  const grace = Number(raw.missedGraceMinutes)
+  if (Number.isFinite(grace) && grace >= 0) {
+    if (out.meals) out.meals.graceMinutes = grace
+    else out.meals = { graceMinutes: grace }
+  }
+  if (Array.isArray(raw.tiers)) {
+    const meal = {}
+    for (const t of raw.tiers) {
+      if (!t || typeof t !== 'object') continue
+      const key = String(t.key ?? '').trim()
+      if (!key) continue
+      const row = {}
+      const fill = Number(t.fill)
+      const mood = Number(t.mood)
+      if (Number.isFinite(fill)) row.fill = fill
+      if (Number.isFinite(mood)) row.mood = mood
+      if ('fill' in row || 'mood' in row) meal[key] = row
+    }
+    if (Object.keys(meal).length) out.tiers = { meal }
+  }
+  if (raw.sleep && typeof raw.sleep === 'object' && !Array.isArray(raw.sleep)) {
+    const sleep = {}
+    for (const k of ['start', 'end']) {
+      const v = String(raw.sleep[k] ?? '').trim()
+      if (parseHHMM(v) != null) sleep[k] = v
+    }
+    if (sleep.start != null || sleep.end != null) out.sleep = sleep
+  }
+  const catchUp = Number(raw.maxCatchUpHours)
+  if (Number.isFinite(catchUp) && catchUp > 0) out.maxTickMinutes = Math.round(catchUp * 60)
+  return out
+}
+
+/**
+ * mergeV2Cfg(cfgRaw) —— 兼容入口（§9.4）：现役 v1 config 原样喂入，出口是纯 v2 形状。
+ *   三层优先级：DEFAULTS_V2 ← v1 键消化（digestV1Cfg）← cfg.v2.* 覆盖（§9.4 cfg.v2 子对象面）。
+ *   cfg.v2.X 与顶层 v2 形状 X 等价（别名钉）；cfgRaw 为空/非对象 → 纯默认。
+ *   本批（V2-2）只落消化与覆盖：标量区间校验是设置页 EDITABLE 白名单的职责（report.js 范式），
+ *   核内坏值兜底靠 clamp（C0-3）——坏数字喂进来不炸、五驱力不出界（钉在 config 测试）。
+ */
+export function mergeV2Cfg(cfgRaw) {
+  const raw = cfgRaw && typeof cfgRaw === 'object' && !Array.isArray(cfgRaw) ? cfgRaw : {}
+  const v2 = raw.v2 && typeof raw.v2 === 'object' && !Array.isArray(raw.v2) ? raw.v2 : {}
+  let out = mergeCfg(digestV1Cfg(raw)) // 第一层：DEFAULTS_V2 ← v1 消化（复用 V2-1 深合并，其 base=DEFAULTS_V2）
+  for (const k of Object.keys(v2)) {
+    if (v2[k] === undefined) continue
+    out[k] = deepInto(out[k], v2[k])
+  }
+  return out
+}
+
+// ════════════════════════ 身体 v2 V2-2 · state v1→v2 迁移（C0-9 后半） ════════════════════════
+//
+// migrateStateV1toV2(v1State, nowMs, daySeed) —— v1 state.json（body.js defaultState 形状，
+// 时刻全是 ISO 字符串）→ 纯 v2 状态形状。字段逐项映射 + 坏值钳位兜底 + **迁移零跳变**：
+//
+//   零跳变的机制：v1.mood 直入 moodSpring、moodV=0、echoPos=echoNeg=0 → 迁移后显示读数
+//   mood = spring + echoPos − echoNeg ≡ v1.mood（逐位）；五大驱力标量原值钳位搬运，弹簧/记忆库
+//   从零出发不引入额外偏置——首拍位移只剩 OU 一拍的自然动力学（回归 + σ√dt 噪声），容差内。
+//
+//   seq 的迁移相位 = daySeed >>> 0：v1 没有随机消费序，迁移给它一个由日种子决定的确定初值——
+//   同 (v1State, nowMs, daySeed) 两次迁移逐位相同（重放四元组自洽，§8.5），跨日迁移相位不同。
+//
+//   阈值句武装（armed）按「读数不在核内回臂带内则不武装」推导：armedHunger70 = hunger<60、
+//   armedHunger75 = hunger<65（rearmBelow）、armedEnergy25 = energy>35——精确对齐 v1「越过线
+//   那拍才记一句」的语义，迁移拍不会把 v1 时代已经报过的饿/困再喊一遍。
+//
+//   丢弃面（v1 有、v2 核无、且不归核管的键）：lastSeenBalance（余额是适配层输入）、
+//   moodEventsConsumed（mood-events 游标，接线批随适配层走）、missedKeys/lastMissedLabels
+//   （v2 漏餐走 missed 事件流带 labels）、mealsToday 之外的宿主信号。迁移输出是纯 v2 形状。
+//
+//   坏 v1 兜底：整体非对象 → 纯默认；单字段缺失/非数字 → 该字段走默认初值（与 DEFAULT_INITIAL
+//   同值）；超界 → clamp 进域；时刻解析失败 → 该时刻字段置 null（不谎报），atMs 兜迁移时刻。
+export function migrateStateV1toV2(v1State, nowMs, daySeed) {
+  const base = defaultStateV2(nowMs)
+  const nowN = Number(nowMs)
+  const nowT = Number.isFinite(nowN) && nowN > 0 ? Math.floor(nowN) : 0
+  if (!v1State || typeof v1State !== 'object') return base
+  const num = (v, d) => {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : d
+  }
+  const msOf = (iso) => {
+    if (typeof iso === 'number') return Number.isFinite(iso) && iso > 0 ? Math.floor(iso) : null
+    if (typeof iso !== 'string') return null
+    const t = Date.parse(iso)
+    return Number.isFinite(t) ? t : null
+  }
+  // 五驱力：有效则钳位搬运，缺失/null/空串/非数字则默认（hunger 25 / energy 78 / mood 0 / anger 0 / sadness 0）
+  // （Number(null)=0 的 JS 陷阱在这里要挡掉：null 是「缺失」不是「饿瘪」，兜默认不兜 0）
+  const drive = (v, d, lo, hi) => (v != null && v !== '' && Number.isFinite(Number(v)) ? clamp(v, lo, hi) : d)
+  const hunger = drive(v1State.hunger, base.hunger, 0, 100)
+  const energy = drive(v1State.energy, base.energy, 0, 100)
+  const mood = drive(v1State.mood, base.mood, -100, 100)
+  const anger = drive(v1State.anger, base.anger, 0, 100)
+  const sadness = drive(v1State.sadness, base.sadness, 0, 100)
+  const atMs = msOf(v1State.lastTick) ?? nowT
+  // v1.missed 是「已错过未补的餐名数组」→ v2 missedCountToday（当日错过计数）；老版本存过数字
+  const missedRaw = v1State.missed
+  const missedCount = Array.isArray(missedRaw)
+    ? missedRaw.length
+    : Number.isFinite(Number(missedRaw))
+      ? clamp(Math.floor(Number(missedRaw)), 0, 3)
+      : 0
+  // v1 lastMeal {at:ISO,id,label,tier,tierLabel,fill,balance,topUp} → v2 {atMs,id,label,tier,fill}
+  const convMeal = (lm) => {
+    if (!lm || typeof lm !== 'object') return null
+    const at = msOf(lm.at)
+    if (at == null) return null // 时刻认不出：整条丢弃（不谎报吃饭时刻）
+    return { atMs: at, id: String(lm.id ?? ''), label: stripDigits(lm.label ?? ''), tier: String(lm.tier ?? ''), fill: num(lm.fill, 0) }
+  }
+  // v1 lastTopUp {at:ISO,amount,fill,mood,tierLabel} → v2 {atMs,amount,fill,mood,tierLabel}
+  const convTopUp = (lt) => {
+    if (!lt || typeof lt !== 'object') return null
+    const at = msOf(lt.at)
+    if (at == null) return null
+    return { atMs: at, amount: num(lt.amount, 0), fill: num(lt.fill, 0), mood: num(lt.mood, 0), tierLabel: stripDigits(lt.tierLabel ?? '') }
+  }
+  // lastMoodEvent：时刻换轴（at→atMs），其余账面字段原样保留（渲染/排查用）
+  const convMoodEvent = (le) => {
+    if (!le || typeof le !== 'object') return null
+    const at = msOf(le.at)
+    if (at == null) return null
+    const rest = { ...le }
+    delete rest.at
+    return { ...rest, atMs: at }
+  }
+  const seedN = Number(daySeed)
+  return {
+    v: 2,
+    seq: Number.isFinite(seedN) ? seedN >>> 0 : 0, // 迁移随机相位（日种子派生，同输入逐位同）
+    atMs,
+    dayKey: '', // 首拍日滚转设置（不预读钟）
+    hunger,
+    energy,
+    moodSpring: mood, // 零跳变核心：v1.mood 直入弹簧
+    moodV: 0,
+    echoPos: 0,
+    echoNeg: 0,
+    mood, // 显示读数与弹簧同值（echo 全零），迁移瞬间读数逐位不变
+    anger,
+    sadness,
+    dayMoodEventSum: 0,
+    mealsEaten: Array.isArray(v1State.mealsToday)
+      ? v1State.mealsToday.filter((k) => typeof k === 'string' && k).slice(-64)
+      : [], // 槽键同形（`${dayKey}:${mealId}`，v1 mealSlotDayKey 与 v2 eatMeal 同构）
+    missedCountToday: missedCount,
+    lastMissedAtMs: msOf(v1State.lastMissedAt),
+    silenceCountToday: 0,
+    lastSilenceAtMs: null,
+    lastNegativeEventAtMs: null,
+    lastHostActiveAtMs: msOf(v1State.lastActiveAt),
+    pendingA: [],
+    pendingS: [],
+    armedHunger70: hunger < 60, // 回臂带推导：在带上/带内不武装（防迁移拍重复报）
+    armedHunger75: hunger < 65,
+    armedEnergy25: energy > 35,
+    dipArmed: true,
+    buckets: {}, // 词汇日账清零：状态生长句从迁移日重新起算（初值推导）
+    stateEmitCountToday: 0,
+    lastStateEmitMs: 0,
+    histH: [],
+    histE: [],
+    recentTexts: [],
+    topUpCount: Math.max(0, Math.floor(num(v1State.topUpCount, 0))),
+    lastTopUp: convTopUp(v1State.lastTopUp),
+    lastMeal: convMeal(v1State.lastMeal),
+    lastMoodEvent: convMoodEvent(v1State.lastMoodEvent),
+  }
+}

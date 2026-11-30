@@ -1072,15 +1072,19 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   // （「宁可旧一拍，不空一轮」说的是缓存落地后的稳态）。首拍要说真话：缓存未落地时
   // render 取到空串，宿主段自然缺席——预拉把「自起路径首轮必空」收窄成「仅当首拍渲染
   // 早于服务就绪」的启动竞态，其余窗口由写路径与 10s 轮询兜底。
-  const sectionCache = { at: 0, sections: null }
+  const sectionCache = { at: 0, sections: null, os: null }
   let refreshing = false
   async function refreshSections() {
     if (refreshing) return
     refreshing = true
     try {
-      const got = await svcJson('/sections', {})
+      // R6 批 B：os=1 同调（壳-施工稿 §4.2——同一编译器单实现住服务侧 commands/os.mjs，
+      // inline 外壳只当客户端把 os 编译账一起拉回缓存；段挂载列表不动，OS 段位是壳 prompt.mjs
+      // 的 §4.4 顺序钉。缺省零变化的另一面：带 os=1 是增量请求，响应多一个 os 键）。
+      const got = await svcJson('/sections', { query: { os: 1 } })
       if (got?.json?.ok && isObj(got.json.sections)) {
         sectionCache.sections = got.json.sections
+        if (isObj(got.json.os)) sectionCache.os = got.json.os
         sectionCache.at = Date.now()
       }
     } catch {

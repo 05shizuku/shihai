@@ -13,7 +13,8 @@
  *     锁有人占着 → 拒绝启动并打真话，绝不偷锁；EADDRINUSE 同理给真话。
  *   · 路由（全部过鉴权）：GET /health（三项自检 §0.4）· GET /status（buildStatus 全内存
  *     口径，深观层过滤经 commands 层自动继承 §0.10）· POST /remember /narrate /transform
- *     /vikarma /forget · GET /recall · GET /sections?audience=（§0.2）· GET /events?since=
+ *     /vikarma /forget · GET /recall · GET /sections?audience=（§0.2；R6 批 B 起 &os=1&topic=
+ *     可选增量——响应多一个 os 键，缺省不带参数响应字节级零变化，壳-施工稿 §4.2）· GET /events?since=
  *     （lines/echo/vikarma 读侧字节游标增量，事件对象带 v:1 §0.1）。
  *   · 性能纪律（ADR-0006）：/status 全内存读面（fast/intent 吃 fastRaw/intentRaw 内存镜像，
  *     R1A-05 同款纪律）；/events 尾读增量（readJsonLinesFrom 字节偏移）；循环内禁读全量文件。
@@ -52,6 +53,8 @@ import { createRecallCommands } from '../dsh-remember/commands/recall.mjs'
 import { createWriteCommands } from '../dsh-remember/commands/write.mjs'
 import { createRememberCommands } from '../dsh-remember/commands/remember.mjs'
 import { createStatusCommands } from '../dsh-remember/commands/status.mjs'
+// R6 批 B：OS 编译器（壳-施工稿 §4.2——规则是数据，编译器住服务侧，接口唯一 §0.2/L133）
+import { createOsCompiler } from '../dsh-remember/commands/os.mjs'
 // 批③起账本协议本体与 Book 工厂住 core/protocol（服务持有的就是同一个 Book）。
 import {
   createBook,
@@ -251,6 +254,15 @@ export async function startServer(opts = {}) {
       audienceOverride = null
     }
   }
+
+  // R6 批 B：OS 编译器（§4.2 单实现住命令层；规则住 <dataDir>/os-rules.jsonl，OS 层数据住服务
+  // dataDir §4.1；种子源 = 仓内 docs/os-rules-初稿.jsonl——dataDir 无此文件则从种子落户，
+  // append-only 从此开始；编译零模型调用 L132，时刻入参）。构造即落户，种子读不出 = 真话不挡服务。
+  const osCompiler = createOsCompiler({
+    rulesPath: join(dataDir, 'os-rules.jsonl'),
+    seedPath: join(HERE, '..', 'docs', 'os-rules-初稿.jsonl'),
+    log,
+  })
 
   /** audience 参数：solo / private / group:<id>；空 = 不覆盖（按账本现算）。 */
   function parseAudience(raw) {
@@ -613,7 +625,24 @@ export async function startServer(opts = {}) {
           emotion: statusCommands.currentEmotionSection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
-        send(res, 200, { v: 1, ok: true, audience: usedAud, at: new Date(t).toISOString(), sections })
+        // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。
+        // 缺省不带 os=1 → 不进这分支，响应对象与批 A 同一字面量（字节级零变化——批 A 的壳只读 os 键）。
+        // topic=：csv 关键词标签（§4.2 步骤 4——壳的 contains 提取在前，这里只做交集）。
+        let osOut = null
+        if (q.get('os') === '1' || q.get('os') === 'true') {
+          const topics = String(q.get('topic') ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+          osOut = osCompiler.compileOsSection(usedAud, topics, t)
+        }
+        send(
+          res,
+          200,
+          osOut
+            ? { v: 1, ok: true, audience: usedAud, at: new Date(t).toISOString(), sections, os: osOut }
+            : { v: 1, ok: true, audience: usedAud, at: new Date(t).toISOString(), sections },
+        )
         return
       }
       // 批 C（R4 批 C）：九工具完整双模式的服务面补全——memory_list / emotion_state / emotion_tune

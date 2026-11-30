@@ -351,3 +351,68 @@ test('批 C 三新路由：memory_list / emotion_state / emotion_tune（回执=�
   assert.ok(es2.body.v === 1)
   assert.equal(typeof es2.body.dominant, 'string')
 })
+
+/* ---------------- R6 批 B：/sections?os=1 增量（壳-施工稿 §4.2 五钉的服务面落点） ---------------- */
+
+test('/sections?os=1 增量键：响应多一个 os 键（text/used/dropped），前五键序与 sections 内容不变', async (t) => {
+  const home = tmpHome(t)
+  const svc = await boot(t, home)
+  await call(svc, '/remember', {
+    method: 'POST',
+    body: { text: 'OS 增量钉的主池条', weight: 0.8, changes: 'x', known: 'y' },
+  })
+  // 同一状态、同参数：缺省响应 vs os=1 响应
+  const plain = await fetch(base(svc) + '/sections', { headers: authed(svc) })
+  const plainRaw = await plain.text()
+  const plainBody = JSON.parse(plainRaw)
+  const withOs = await fetch(base(svc) + '/sections?os=1', { headers: authed(svc) })
+  const withOsRaw = await withOs.text()
+  const osBody = JSON.parse(withOsRaw)
+  // 缺省零变化钉：键序精确 = 批 A 字面量序，响应原文不带 "os"
+  assert.deepEqual(Object.keys(plainBody), ['v', 'ok', 'audience', 'at', 'sections'])
+  assert.ok(!plainRaw.includes('"os"'), '缺省响应零 os 键（字节级：raw 不含 "os"）')
+  assert.deepEqual(Object.keys(plainBody.sections), ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration', 'emotion'], '八段键集 = 批 A 形状')
+  // 增量响应：前五键序不变，os 键排最后（v:1 信封不动，请求驱动增量）
+  assert.deepEqual(Object.keys(osBody), ['v', 'ok', 'audience', 'at', 'sections', 'os'])
+  // 除 os 键外，增量响应与缺省响应同构（同状态同参数——at 各自取钟，去掉比）
+  const { at: at1, ...rest1 } = plainBody
+  const { at: at2, os: _os, ...rest2 } = osBody
+  assert.deepEqual(rest2, rest1, 'os=1 只是增量：sections/audience/ok/v 与缺省逐字段同')
+  // os 键形状（§4.2）：{ text, used, dropped }；used 首位 = persona 行
+  assert.deepEqual(Object.keys(osBody.os), ['text', 'used', 'dropped'])
+  assert.ok(typeof osBody.os.text === 'string' && osBody.os.text.length > 0, 'OS 段有正文（种子 19 条）')
+  assert.equal(osBody.os.used[0], 'os_0001', 'persona 段最前（§4.4 层位）')
+  assert.ok(osBody.os.used.includes('os_0002'), '恒选回话纪律行在段')
+  assert.ok(!osBody.os.used.includes('os_0005'), '休眠行不进段（enabled=false）')
+  assert.ok(osBody.os.dropped.includes('os_0005:enabled=false'), '停用行进 dropped 记因')
+  assert.ok(!osBody.os.text.includes('这是识海账本里的回忆'), 'OS 段不挂回忆包裹句（§4.2 钉⑤）')
+  // 编译日志落了账
+  const logRaw = readFileSync(join(home, '.dsh-remember', 'os-compile.log.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(logRaw.length, 1, 'os=1 一次编译一行账')
+  const row = JSON.parse(logRaw[0])
+  assert.deepEqual(Object.keys(row), ['at', 'audience', 'topic', 'used', 'dropped', 'rulesMtime'])
+  assert.equal(row.audience, osBody.audience)
+  // 种子落户：服务首启动把 19 条从仓内种子带进 dataDir
+  const rulesRaw = readFileSync(join(home, '.dsh-remember', 'os-rules.jsonl'), 'utf8')
+  assert.equal(rulesRaw.trim().split('\n').length, 19, 'os-rules.jsonl 种子落户 19 条')
+})
+
+test('/sections?os=1 受众差钉（服务面）：solo 与 group 的 os.text 差 = 群场行差；topic= 参数走交集', async (t) => {
+  const home = tmpHome(t)
+  const svc = await boot(t, home)
+  const solo = await (await fetch(base(svc) + '/sections?os=1&audience=solo', { headers: authed(svc) })).json()
+  const group = await (await fetch(base(svc) + '/sections?os=1&audience=' + encodeURIComponent('group:123456'), { headers: authed(svc) })).json()
+  const soloLines = new Set(solo.os.text.split('\n'))
+  const groupLines = group.os.text.split('\n')
+  const onlyInGroup = groupLines.filter((l) => !soloLines.has(l))
+  assert.equal(onlyInGroup.length, 3, '群场差 = 三条群场行（@ 开头/不抢话/模型账号不进群）')
+  assert.ok(onlyInGroup.some((l) => l.startsWith('群里回话以 @')), '@ 开头行进群场段')
+  assert.ok(!solo.os.used.includes('os_0004') && group.os.used.includes('os_0004'), 'used 差集互证')
+  assert.ok(!group.os.used.includes('os_0015') && !solo.os.used.includes('os_0015'), '私聊行两场都不进')
+  const priv = await (await fetch(base(svc) + '/sections?os=1&audience=private', { headers: authed(svc) })).json()
+  assert.ok(priv.os.used.includes('os_0015'), 'private 场挂私聊应声行')
+  // topic= 参数：种子全空词表（恒选），topic 过滤不改变本种子段——参数透传不炸且等价
+  const withTopic = await (await fetch(base(svc) + '/sections?os=1&topic=' + encodeURIComponent('游戏,天气'), { headers: authed(svc) })).json()
+  assert.equal(withTopic.os.text, solo.os.text, '种子无词表行：topic 参数下文本等价')
+  assert.deepEqual(Object.keys(withTopic), ['v', 'ok', 'audience', 'at', 'sections', 'os'])
+})
