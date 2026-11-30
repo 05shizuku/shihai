@@ -1,0 +1,471 @@
+/**
+ * shell/model-channel.mjs —— 模型通道（R6 批 A，施工稿 §3.2「模型通道」行 / §2.4 #18-22）。
+ *
+ * 双适配器（seam 泛化放弃——两适配器是全部分需求）：
+ *   ① deepseek-account：Messages 协议（POST {baseURL}/v1/messages，内容块形状；
+ *      `x-dsh-auth-token` 头无 Bearer——dsh-llm-deepseek README「账号凭据」原口径；
+ *      baseURL 缺省 https://api.deepseek.com/anthropic，严格 /v1 段复用规则照抄）；
+ *   ② openai-completions：POST {baseURL}/chat/completions + `Authorization: Bearer`（pi-ai 同款）。
+ * 非流式（stream:false）——v1 图不进载荷（#16），422 流内兜底顺延（#22 记因）；SSE 应答也能解析
+ * （兼容强制流式的网关，delta 拼装成同形结果）。
+ *
+ * retry 照抄 dsh-llm-retry normal mode：可重试码名单 EMPTY_RESPONSE/RATE_LIMIT/SERVER/TIMEOUT/
+ * TRANSPORT，最多 5 次，退避 500ms→10s 带 10% 对称抖动；Retry-After 有效且 ≤maxDelay 用它，
+ * 超上限 normal 语义 = 交给下游（failover 决定）。AUTH/QUOTA/INVALID_REQUEST 不重试直接交 failover。
+ *
+ * failover 收编 dsh-model-failover 确定性三件（README 行为细节）：
+ *   ① 显式链 = config.channels 顺序（同一条不重复用）；② 跨回合熔断：切失败歇 breakerMinutes
+ *   （providerRetryAfterMs 扩延，封顶 +30min）；全都歇着赌一把挑链首；③ 冷却回主：切走后
+ *   cooldownMinutes 内一直用备选，到点自动回主；切到上限放弃时松开备选（active 清空，下回合从主路由出发）。
+ * ignoreCodes（永不切换）：ABORTED / CONTEXT_WINDOW_EXCEEDED / INVALID_REQUEST / IMAGE_OFFLOAD_REQUIRED。
+ *
+ * 401 → 清凭 → outage 旗标（§0.6 / #19 / 十四⑥ 旗标位）：AUTH 时对该通道凭证调 clear()
+ * （credentials.json 0600 重写去键）+ onOutage 回调置旗；链上还有活通道就接着走（她的回话优先），
+ * 全死则抛 ChannelError(code='AUTH')，文案固定真话位（批 E 换文案）。
+ * describe 语义：错误只带 code + HTTP 状态 + 应答里的 error.message 截 140 字——零密钥（§0.6）。
+ */
+
+import { RETRY_DEFAULTS } from './config.mjs'
+
+const REQUEST_TIMEOUT_MS = 60_000
+const IGNORE_CODES = new Set(['ABORTED', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED'])
+const BREAKER_EXTEND_CAP_MS = 30 * 60_000
+
+export class ChannelError extends Error {
+  constructor(message, code, info = {}) {
+    super(message)
+    this.name = 'ChannelError'
+    this.code = code
+    this.info = info
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/* ---------------- 应答归一 ---------------- */
+
+/** Messages content 块 → {text, toolCalls}。 */
+function fromMessagesContent(content) {
+  const out = { text: '', toolCalls: [] }
+  for (const b of Array.isArray(content) ? content : []) {
+    if (b?.type === 'text' && typeof b.text === 'string') out.text += b.text
+    else if (b?.type === 'tool_use') out.toolCalls.push({ id: String(b.id ?? ''), name: String(b.name ?? ''), args: b.input && typeof b.input === 'object' ? b.input : {} })
+  }
+  return out
+}
+
+/** SSE data: 行 → 事件数组（兼容强制流式的应答）。 */
+function parseSse(text) {
+  const events = []
+  for (const line of String(text ?? '').split('\n')) {
+    const t = line.trim()
+    if (t.startsWith('data:')) {
+      const payload = t.slice(5).trim()
+      if (payload && payload !== '[DONE]') {
+        try {
+          events.push(JSON.parse(payload))
+        } catch { /* 坏帧跳过——归一化层不假装没看见，但也不断在半个帧上 */ }
+      }
+    }
+  }
+  return events
+}
+
+/** 归一失败码（Messages 侧非 2xx → 稳定 code，README「失败与恢复」同族）。 */
+function codeFromStatus(status, bodyText) {
+  if (status === 401 || status === 403) return 'AUTH'
+  if (status === 402) return 'QUOTA'
+  if (status === 429) return 'RATE_LIMIT'
+  if (status >= 500) return 'SERVER'
+  if (status === 400 && /context|length|token/i.test(String(bodyText ?? '').slice(0, 400))) return 'CONTEXT_WINDOW_EXCEEDED'
+  if (status === 400) return 'INVALID_REQUEST'
+  return `HTTP_${status}`
+}
+
+/** 应答体里的真话（error.message 截 140；零密钥——头与凭证永不进错误）。 */
+function bodyTruth(bodyText) {
+  try {
+    const j = JSON.parse(String(bodyText ?? ''))
+    const m = j?.error?.message ?? j?.message ?? ''
+    return String(m).slice(0, 140)
+  } catch {
+    return String(bodyText ?? '').slice(0, 140)
+  }
+}
+
+/* ---------------- 适配器 ---------------- */
+
+/**
+ * deepseek-account（Messages 协议）。cred = {kind:'token', value}。
+ * 返回 {ok, text, toolCalls, usage:{input,output}, stopReason} 或 {ok:false, code, truth, retryAfterMs?}。
+ */
+async function callMessages({ ch, cred, system, history, tools, signal, fetchImpl }) {
+  let base = String(ch.baseURL ?? '').trim() || 'https://api.deepseek.com/anthropic'
+  base = base.replace(/\/+$/, '')
+  const path = /\/v1$/.test(base) ? '/messages' : '/v1/messages' // 末尾严格匹配的 /v1 段直接复用（README 原口径）
+  const messages = history.map(rowToMessagesWire)
+  const body = {
+    model: ch.model,
+    max_tokens: ch.maxTokens,
+    stream: false,
+    system: system || undefined,
+    tools: tools.length ? tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) : undefined,
+    messages,
+  }
+  let res
+  try {
+    res = await fetchImpl(`${base}${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-dsh-auth-token': cred.value,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+  } catch (err) {
+    if (signal?.aborted) return { ok: false, code: 'ABORTED', truth: '调用被取消' }
+    return { ok: false, code: signal?.aborted ? 'TIMEOUT' : 'TRANSPORT', truth: String(err?.message ?? err).slice(0, 140) }
+  }
+  const text = await res.text().catch(() => '')
+  if (!res.ok) {
+    return { ok: false, code: codeFromStatus(res.status, text), status: res.status, truth: bodyTruth(text), retryAfterMs: retryAfterOf(res) }
+  }
+  const ct = String(res.headers?.get?.('content-type') ?? '')
+  if (ct.includes('text/event-stream')) {
+    const { text: t2, toolCalls, usage } = sseMessagesToResult(parseSse(text))
+    if (!t2 && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '流式应答没有内容块' }
+    return { ok: true, ...{ text: t2, toolCalls }, usage, stopReason: 'end_turn' }
+  }
+  let json
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答不是 JSON' }
+  }
+  const { text: t3, toolCalls } = fromMessagesContent(json?.content)
+  if (!t3 && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答没有内容块' }
+  return {
+    ok: true,
+    text: t3,
+    toolCalls,
+    usage: { input: Number(json?.usage?.input_tokens) || 0, output: Number(json?.usage?.output_tokens) || 0 },
+    stopReason: String(json?.stop_reason ?? ''),
+  }
+}
+
+function rowToMessagesWire(row) {
+  if (row.role === 'user') return { role: 'user', content: [{ type: 'text', text: String(row.content ?? '') }] }
+  if (row.role === 'assistant') {
+    const content = []
+    if (row.content) content.push({ type: 'text', text: String(row.content) })
+    for (const tc of row.toolCalls ?? []) content.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.args })
+    return { role: 'assistant', content }
+  }
+  if (row.role === 'tool_result') {
+    return { role: 'user', content: [{ type: 'tool_result', tool_use_id: row.toolCallId, content: [{ type: 'text', text: String(row.content ?? '') }] }] }
+  }
+  return { role: 'user', content: [{ type: 'text', text: JSON.stringify(row) }] }
+}
+
+function sseMessagesToResult(events) {
+  let text = ''
+  const toolCalls = []
+  const usage = { input: 0, output: 0 }
+  const jsonBuf = new Map()
+  for (const ev of events) {
+    if (ev?.type === 'content_block_delta') {
+      const d = ev.delta ?? {}
+      if (d.type === 'text_delta' && typeof d.text === 'string') text += d.text
+      else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
+        const i = Number(ev.index ?? 0)
+        jsonBuf.set(i, (jsonBuf.get(i) ?? '') + d.partial_json)
+      }
+    } else if (ev?.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+      toolCalls[Number(ev.index ?? toolCalls.length)] = { id: String(ev.content_block.id ?? ''), name: String(ev.content_block.name ?? ''), args: {} }
+    } else if (ev?.type === 'message_delta' && ev.usage) {
+      usage.output = Number(ev.usage.output_tokens) || usage.output
+    } else if (ev?.type === 'message_start' && ev.message?.usage) {
+      usage.input = Number(ev.message.usage.input_tokens) || usage.input
+    }
+  }
+  for (const [i, s] of jsonBuf) {
+    try {
+      if (toolCalls[i]) toolCalls[i].args = JSON.parse(s || '{}')
+    } catch {
+      if (toolCalls[i]) toolCalls[i].args = {}
+    }
+  }
+  return { text, toolCalls: toolCalls.filter(Boolean), usage }
+}
+
+/**
+ * openai-completions（pi-ai 同款）。cred = {kind:'apiKey', value}。baseURL 必配。
+ */
+async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl }) {
+  const base = String(ch.baseURL ?? '').replace(/\/+$/, '')
+  if (!base) return { ok: false, code: 'INVALID_REQUEST', truth: '通道缺 baseURL（openai-completions 必配）' }
+  const messages = []
+  if (system) messages.push({ role: 'system', content: system })
+  for (const row of history) {
+    if (row.role === 'user') messages.push({ role: 'user', content: String(row.content ?? '') })
+    else if (row.role === 'assistant') {
+      const m = { role: 'assistant', content: row.content ? String(row.content) : null }
+      if (row.toolCalls?.length) {
+        m.tool_calls = row.toolCalls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) } }))
+      }
+      messages.push(m)
+    } else if (row.role === 'tool_result') {
+      messages.push({ role: 'tool', tool_call_id: row.toolCallId, content: String(row.content ?? '') })
+    } else {
+      messages.push({ role: 'user', content: JSON.stringify(row) })
+    }
+  }
+  const body = {
+    model: ch.model,
+    max_tokens: ch.maxTokens,
+    stream: false,
+    messages,
+    ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), tool_choice: 'auto' } : {}),
+  }
+  let res
+  try {
+    res = await fetchImpl(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${cred.value}` },
+      body: JSON.stringify(body),
+      signal,
+    })
+  } catch (err) {
+    if (signal?.aborted) return { ok: false, code: 'ABORTED', truth: '调用被取消' }
+    return { ok: false, code: 'TRANSPORT', truth: String(err?.message ?? err).slice(0, 140) }
+  }
+  const text = await res.text().catch(() => '')
+  if (!res.ok) {
+    return { ok: false, code: codeFromStatus(res.status, text), status: res.status, truth: bodyTruth(text), retryAfterMs: retryAfterOf(res) }
+  }
+  const ct = String(res.headers?.get?.('content-type') ?? '')
+  if (ct.includes('text/event-stream')) {
+    let content = ''
+    const toolCalls = []
+    const usage = { input: 0, output: 0 }
+    for (const ev of parseSse(text)) {
+      const d = ev?.choices?.[0]?.delta
+      if (typeof d?.content === 'string') content += d.content
+      for (const tc of d?.tool_calls ?? []) {
+        const i = Number(tc.index ?? 0)
+        toolCalls[i] = toolCalls[i] ?? { id: '', name: '', args: '' }
+        if (tc.id) toolCalls[i].id = tc.id
+        if (tc.function?.name) toolCalls[i].name = tc.function.name
+        if (typeof tc.function?.arguments === 'string') toolCalls[i].args += tc.function.arguments
+      }
+      if (ev?.usage) {
+        usage.input = Number(ev.usage.prompt_tokens) || usage.input
+        usage.output = Number(ev.usage.completion_tokens) || usage.output
+      }
+    }
+    const norm = toolCalls.filter(Boolean).map((tc) => ({ id: tc.id, name: tc.name, args: safeJson(tc.args) }))
+    if (!content && !norm.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '流式应答没有内容' }
+    return { ok: true, text: content, toolCalls: norm, usage, stopReason: 'end_turn' }
+  }
+  let json
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答不是 JSON' }
+  }
+  const msg = json?.choices?.[0]?.message
+  const content = typeof msg?.content === 'string' ? msg.content : ''
+  const toolCalls = (msg?.tool_calls ?? []).map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.function?.name ?? ''), args: safeJson(tc.function?.arguments) }))
+  if (!content && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答没有内容' }
+  return {
+    ok: true,
+    text: content,
+    toolCalls,
+    usage: { input: Number(json?.usage?.prompt_tokens) || 0, output: Number(json?.usage?.completion_tokens) || 0 },
+    stopReason: String(json?.choices?.[0]?.finish_reason ?? ''),
+  }
+}
+
+function safeJson(s) {
+  try {
+    const v = JSON.parse(String(s ?? '') || '{}')
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {} // Messages 同款兜底：非法 JSON 工具参数发 {}，保留调用 id 与工具名（README 模型面口径）
+  }
+}
+
+function retryAfterOf(res) {
+  const ra = Number(res.headers?.get?.('retry-after'))
+  if (Number.isFinite(ra) && ra > 0) return Math.round(ra * 1000)
+  return undefined
+}
+
+/* ---------------- 通道（retry + failover + 清凭 + outage） ---------------- */
+
+/**
+ * createChannel({ cfg, credentials, log, onOutage, onRecover, fetchImpl, now })。
+ *   · cfg.channels：显式链（顺序用，不重复用）；cfg.breakerMinutes/cooldownMinutes/maxSwitches。
+ *   · onOutage(code, note) / onRecover()：outage 旗标回调（server 侧落 <shellDir>/outage.json）。
+ * 返回 { call({system, history, tools}), snapshot() }。call 归一返回 {text, toolCalls, usage, channel, model}。
+ */
+export function createChannel({ cfg, credentials, log = () => {}, onOutage = null, onRecover = null, fetchImpl = fetch, now = () => Date.now(), sleepImpl = sleep } = {}) {
+  const channels = cfg.channels
+  const breakerUntil = new Map()
+  let active = null // { name, until } —— 冷却回主的备选驻留
+  let outageOn = false
+
+  const primary = () => channels[0]
+
+  function adapterOf(ch) {
+    return ch.api === 'deepseek-account' ? callMessages : callOpenAi
+  }
+
+  function restChannel(ch, retryAfterMs) {
+    const base = Math.max(0, cfg.breakerMinutes) * 60_000
+    const extend = Math.min(Number(retryAfterMs) || 0, BREAKER_EXTEND_CAP_MS)
+    const until = now() + (base > 0 ? base + extend : extend)
+    if (base > 0 || extend > 0) breakerUntil.set(ch.name, until)
+  }
+
+  const resting = (ch) => (breakerUntil.get(ch.name) ?? 0) > now()
+
+  /** 候选序：冷却内的备选优先，其余按显式链顺序；全歇着 → 赌链首（README 原口径）。 */
+  function candidateOrder() {
+    const order = []
+    if (active && now() < active.until) {
+      const ac = channels.find((c) => c.name === active.name)
+      if (ac) order.push(ac)
+    }
+    for (const ch of channels) if (!order.includes(ch)) order.push(ch)
+    const live = order.filter((c) => !resting(c))
+    if (live.length) return live
+    return [order[0]] // 全都歇着——赌一把链首（端点可能自己好了）
+  }
+
+  /** 同模型重试（normal mode 照抄 dsh-llm-retry）。返回 {ok:true,result} 或 {ok:false,failure}。 */
+  async function attemptWithRetry(ch, input) {
+    const cred = credentials.channels[ch.credential]
+    if (!cred) {
+      return { ok: false, failure: { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` } }
+    }
+    const adapter = adapterOf(ch)
+    for (let attempt = 0; attempt <= RETRY_DEFAULTS.maxRetries; attempt++) {
+      const ac = new AbortController()
+      const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS)
+      let res
+      try {
+        res = await adapter({ ch, cred, ...input, signal: ac.signal, fetchImpl })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (res.ok) return { ok: true, result: res }
+      const failure = { code: res.code, status: res.status, truth: res.truth ?? '', retryAfterMs: res.retryAfterMs }
+      const retryable = RETRY_DEFAULTS.retryableCodes.includes(failure.code)
+      if (!retryable || attempt === RETRY_DEFAULTS.maxRetries) return { ok: false, failure }
+      // 退避：Retry-After 有效且 ≤maxDelay 用它；否则 500ms→10s 带 10% 对称抖动（llm-retry localDelay 同构）。
+      let delay
+      if (failure.retryAfterMs !== undefined && failure.retryAfterMs > 0 && failure.retryAfterMs <= RETRY_DEFAULTS.maxDelayMs) {
+        delay = failure.retryAfterMs
+      } else {
+        const exponent = Math.min(attempt, 1024)
+        const exponential = Math.min(RETRY_DEFAULTS.initialDelayMs * 2 ** exponent, RETRY_DEFAULTS.maxDelayMs)
+        const jitter = 1 - RETRY_DEFAULTS.jitterRatio + 2 * RETRY_DEFAULTS.jitterRatio * Math.random()
+        delay = Math.min(exponential * jitter, RETRY_DEFAULTS.maxDelayMs)
+      }
+      log(`模型重试（${ch.name}/${ch.model}）：${failure.code}${failure.status ? ` HTTP ${failure.status}` : ''}，第 ${attempt + 1} 次，等 ${Math.round(delay)}ms——真话：${failure.truth}`)
+      await sleepImpl(delay)
+    }
+    return { ok: false, failure: { code: 'EMPTY_RESPONSE', truth: '重试循环意外退出' } }
+  }
+
+  /**
+   * 一轮模型调用（retry→failover）。input = { system, history, tools }。
+   * 归一返回 { text, toolCalls, usage, channel, model, latencyMs }。
+   * 失败抛 ChannelError（code/truth 零密钥）。
+   */
+  async function call(input) {
+    const t0 = now()
+    let switched = 0
+    let lastFailure = null
+    const tried = new Set()
+    const order = candidateOrder()
+    for (const ch of order) {
+      while (true) {
+        if (tried.has(ch.name)) break
+        tried.add(ch.name)
+        const r = await attemptWithRetry(ch, input)
+        if (r.ok) {
+          if (outageOn) {
+            outageOn = false
+            try {
+              onRecover?.()
+            } catch { /* 恢复回调出错不挡回话 */ }
+          }
+          if (ch.name !== primary().name) {
+            active = { name: ch.name, until: now() + Math.max(0, cfg.cooldownMinutes) * 60_000 }
+            log(`failover：本轮起用备选 ${ch.name}（冷却 ${cfg.cooldownMinutes} 分钟，到点自动回主）`)
+          } else {
+            active = null
+          }
+          return {
+            text: r.result.text,
+            toolCalls: r.result.toolCalls,
+            usage: r.result.usage,
+            stopReason: r.result.stopReason,
+            channel: ch.name,
+            model: ch.model,
+            latencyMs: now() - t0,
+          }
+        }
+        lastFailure = r.failure
+        restChannel(ch, r.failure.retryAfterMs)
+        // 401 → 清凭 → outage 旗标（§0.6 / #19）：AUTH 且凭证还在时清一次，真话出声。
+        if (r.failure.code === 'AUTH' && ch.api === 'deepseek-account') {
+          if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401：凭证已清（credentials.json 去键，0600）——describe：缺。`)
+          outageOn = true
+          try {
+            onOutage?.('AUTH', `通道 ${ch.name} 凭证失效（401）——清凭完成，等补凭证。`)
+          } catch { /* 旗标回调出错不挡清凭 */ }
+        } else if (r.failure.code === 'AUTH') {
+          if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401/403：凭证已清——describe：缺。`)
+        }
+        if (IGNORE_CODES.has(r.failure.code)) {
+          // 永不切换的失败码：换模型救不了，原样上抛（README ignoreCodes 原口径）。
+          throw new ChannelError(`模型调用失败（${r.failure.code}）：${r.failure.truth}`, r.failure.code, { channel: ch.name })
+        }
+        switched++
+        if (switched > cfg.maxSwitches) {
+          active = null // 切到上限放弃：松开备选，下回合从主路由重新出发（README 原口径）
+          log(`failover：切到上限（${cfg.maxSwitches}）放弃——备选松开，下回合从主路由重新出发`)
+          throw new ChannelError(`模型调用失败（failover 上限）：最后失败 ${r.failure.code}：${r.failure.truth}`, r.failure.code, { channel: ch.name })
+        }
+        log(`failover：${ch.name} 失败（${r.failure.code}${r.failure.status ? `，HTTP ${r.failure.status}` : ''}），切下一条`)
+        break // 换下一个候选
+      }
+    }
+    throw new ChannelError(
+      `模型调用失败（链上无活通道）：最后失败 ${lastFailure?.code ?? 'UNKNOWN'}：${lastFailure?.truth ?? ''}——断供固定真话位（批 E 换文案）。`,
+      lastFailure?.code ?? 'UNKNOWN',
+      {},
+    )
+  }
+
+  /** /status 观测面：describe 语义（配没配、歇没歇）——零值。 */
+  function snapshot() {
+    return channels.map((ch) => ({
+      name: ch.name,
+      api: ch.api,
+      model: ch.model,
+      credential: ch.credential,
+      hasCredential: Boolean(credentials.channels[ch.credential]),
+      breakerResting: resting(ch),
+      breakerLeftMs: Math.max(0, (breakerUntil.get(ch.name) ?? 0) - now()),
+      isActiveBackup: Boolean(active && active.name === ch.name && now() < active.until),
+    }))
+  }
+
+  return { call, snapshot }
+}

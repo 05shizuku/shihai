@@ -1,0 +1,257 @@
+/**
+ * shell/agent-loop.mjs —— 对话循环（R6 批 A，施工稿 §3.2「对话循环」行 / §2.1 #1-4）。
+ *
+ * **确定性状态机**（收话→组装→调模型→工具循环→回话→落账；无随机、无时钟依赖的状态迁移）：
+ *   RECEIVE   事件对象 v:1 校验（kind/scene 值域冻结，说明书 §十一 L227-239）+ 会话内幂等
+ *             （同 event.id 的 user 行已在账 = 跳过，防重放双轮）。
+ *   ASSEMBLE  prompt.assemble（§0.2 唯一出口）+ sessions.deriveRows（折叠遮蔽后的派生历史）。
+ *   WATER     estimateTurn（万卷口径）→ 水位 ≥threshold 先压缩再发（§0.10：**不许裸发超窗请求**）。
+ *   CALL      channel.call（retry→failover 内建）；模型报 CONTEXT_WINDOW_EXCEEDED → 压缩后重试
+ *             一次（compaction-basic 同行为，#14）。
+ *   TOOLS     tool_use 块串行执行（#1 记因：九件快操作，并行无收益），每调用一超时（#23）；
+ *             九件之外的名字 → REJECTS 兜底（tools.runTool 内挡，同文案）。回执落 tool 行；
+ *             每轮工具后重新估水位，超线先压。
+ *   REPLY     assistant 行 + usage.jsonl 一行（批 A 搭车立对，§2.3 #5；水位字段进账——§七风险 2）。
+ *
+ * 失败真话：模型断供（ChannelError）→ system/note 行落账 + 返回 {ok:false, code, note}，
+ * 不假装回过话；下一步的恢复补告/规则应答器是批 E（outage 旗标位已在 model-channel 置位）。
+ * 工具轮上限 maxToolRounds=8（快操作语义，超限 = 最终一轮不带工具问直答，仍要工具 → 真话收轮）。
+ */
+
+import { ChannelError } from './model-channel.mjs'
+import { estimateTurn, shouldCompress } from './estimate.mjs'
+
+const MAX_TOOL_ROUNDS = 8
+const EVENT_KINDS = new Set(['message', 'group-stream'])
+const SUMMARY_PROMPT =
+  '把下面这段对话折叠成一份摘要：保留她说过的事、答应的事、没结的事、有用的细节；' +
+  '摘要是给下一个回合的她自己看的，用白话，不超过 300 字。只输出摘要正文。' // 摘要 prompt 进 OS 规则是批 B 迁移项（#14 记因）
+
+/** 事件对象 v:1 最小校验（值域冻结，L233-239；壳不发明第三种消息形状——§0.1 契约 1）。 */
+export function validateEvent(event) {
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return '事件不是对象'
+  if (event.v !== 1) return '事件缺 v:1 信封（§0.1 契约 1）'
+  if (!event.id) return '事件缺 id（幂等去重靠它）'
+  if (!EVENT_KINDS.has(event.kind)) return `kind 不在壳 v1 值域（message | group-stream），收到：${String(event.kind).slice(0, 30)}`
+  if (!event.channel) return '事件缺 channel'
+  const scene = String(event.scene ?? '')
+  if (scene !== 'solo' && !scene.startsWith('private') && !/^group:.+/.test(scene)) {
+    return `scene 不在冻结值域（solo | private:<id> | group:<id>），收到：${scene.slice(0, 40)}`
+  }
+  if (typeof event.text !== 'string' || !event.text.trim()) return '事件缺 text（extractText 后的占位文本）'
+  return ''
+}
+
+/** 会话账行 → 归一历史（model-channel 适配层吃这个形状再转线格式）。 */
+export function rowsToHistory(rows) {
+  const history = []
+  for (const row of rows) {
+    if (row.kind === 'user') history.push({ role: 'user', content: String(row.text ?? '') })
+    else if (row.kind === 'assistant') {
+      history.push({
+        role: 'assistant',
+        content: String(row.text ?? ''),
+        ...(Array.isArray(row.toolCalls) && row.toolCalls.length ? { toolCalls: row.toolCalls } : {}),
+      })
+    } else if (row.kind === 'tool') {
+      history.push({
+        role: 'tool_result',
+        toolCallId: String(row.toolCallId ?? ''),
+        name: String(row.name ?? ''),
+        content: typeof row.receipt === 'string' ? row.receipt : JSON.stringify(row.receipt ?? {}),
+      })
+    }
+    // system 行（收尾/折叠/note）不进模型历史——折叠摘要以 deriveRows 的 fold 合成行进
+  }
+  return history
+}
+
+/**
+ * createLoop({ sessions, prompt, channel, tools, cfg, log, now }) → { handleEvent(event) }。
+ * handleEvent 归一返回任务对象（§0.1 唯一接缝）：
+ *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
+ * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
+ */
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now() } = {}) {
+  if (!sessions || !prompt || !channel || !tools || !cfg) {
+    throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
+  }
+  const threshold = cfg.compaction.thresholdRatio
+  const keepTail = cfg.compaction.keepTail
+
+  /** 派生 + 估水位（折叠摘要合成首行——遮蔽不删除，摘要进上下文可追溯）。 */
+  function measure(sid, system, toolsSchema) {
+    const { rows, fold } = sessions.deriveRows(sid)
+    const history = rowsToHistory(rows)
+    if (fold?.summary) {
+      history.unshift({ role: 'user', content: `（早前对话已折叠，摘要：${fold.summary}）` })
+    }
+    const est = estimateTurn({ system, messages: history, tools: toolsSchema })
+    // 窗口取通道配置（channels[0] 的 contextWindow/maxTokens——chain 各条同族量级，取主通道口径）
+    const cfgCh = cfg.channels[0] ?? {}
+    const { ratio } = shouldCompress(est, cfgCh.contextWindow, cfgCh.maxTokens, threshold)
+    return { rows, fold, history, est, ratio, window: cfgCh.contextWindow, output: cfgCh.maxTokens }
+  }
+
+  /**
+   * 压缩（确定性第一版，#14）：折叠遮蔽 + 一次模型摘要（调主通道）；摘要失败 = 真话上抛，
+   * 不做无摘要折叠（那等于裸发超窗的变体）。
+   */
+  async function compress(sid, measurement) {
+    const { rows } = measurement
+    if (rows.length <= keepTail) {
+      throw new ChannelError(`上下文水位 ${Math.round(measurement.ratio * 100)}% 超线，但保尾窗内没有可折叠的历史——不裸发超窗请求（§0.10）。`, 'CONTEXT_WINDOW_EXCEEDED')
+    }
+    const covered = rows.slice(0, rows.length - keepTail)
+    const transcript = rows
+      .map((r) => {
+        if (r.kind === 'user') return `她收到：${r.text}`
+        if (r.kind === 'assistant') return `她说：${r.text || '（调了工具）'}`
+        if (r.kind === 'tool') return `工具 ${r.name}：${typeof r.receipt === 'string' ? r.receipt.slice(0, 200) : JSON.stringify(r.receipt ?? {}).slice(0, 200)}`
+        return ''
+      })
+      .filter(Boolean)
+      .join('\n')
+    const sum = await channel.call({ system: SUMMARY_PROMPT, history: [{ role: 'user', content: transcript }], tools: [] })
+    sessions.markFold(sid, { summary: sum.text, coversAt: covered[covered.length - 1]?.at ?? 0, keepTail })
+    log(`压缩（${sid}）：折叠 ${covered.length} 行，保尾 ${keepTail} 行，摘要 ${sum.text.length} 字落账（遮蔽不删除）。`)
+    return sum.text
+  }
+
+  async function handleEvent(event) {
+    const bad = validateEvent(event)
+    if (bad) {
+      return { v: 1, kind: 'reply', ok: false, code: 'INVALID_EVENT', at: now(), scene: event?.scene ?? '', payload: { text: '' }, originRefs: [], note: bad }
+    }
+    const sid = sessions.sidFor({ channel: event.channel, scene: event.scene })
+    // 会话内幂等：同 event.id 的 user 行已在账 = 这轮走过了（崩溃重放不双轮）。
+    const pre = sessions.deriveRows(sid)
+    if (pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
+      return { v: 1, kind: 'reply', ok: false, code: 'DUPLICATE_EVENT', at: now(), scene: event.scene, payload: { text: '' }, originRefs: [event.id], note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
+    }
+    sessions.open(sid) // 崩溃收尾在这一步（open 时账尾不完整 → 补 interrupted_turn 行）
+    sessions.append(sid, { kind: 'user', text: event.text, event: { id: event.id, channel: event.channel, scene: event.scene, from: event.from ?? '', origin: event.origin ?? '' } })
+
+    const usageTotal = { input: 0, output: 0 }
+    const calls = []
+    try {
+      // ---- ASSEMBLE（§0.2 唯一出口；失败上抛 → 真话回话面）----
+      const asm = await prompt.assemble({ scene: event.scene })
+      const toolsSchema = tools.listTools()
+
+      // ---- WATER：先量后发；超线先压（§0.10）----
+      let m = measure(sid, asm.system, toolsSchema)
+      if (m.ratio >= threshold) {
+        await compress(sid, m)
+        m = measure(sid, asm.system, toolsSchema)
+      }
+
+      // ---- CALL → TOOLS 状态机 ----
+      let finalText = ''
+      let toolRounds = 0
+      for (;;) {
+        let result
+        try {
+          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= MAX_TOOL_ROUNDS ? [] : toolsSchema })
+        } catch (err) {
+          if (err instanceof ChannelError && err.code === 'CONTEXT_WINDOW_EXCEEDED' && toolRounds === 0) {
+            // 溢出 → 压缩后重试一次（compaction-basic 同行为）
+            await compress(sid, m)
+            m = measure(sid, asm.system, toolsSchema)
+            result = await channel.call({ system: asm.system, history: m.history, tools: toolsSchema })
+          } else {
+            throw err
+          }
+        }
+        usageTotal.input += result.usage?.input ?? 0
+        usageTotal.output += result.usage?.output ?? 0
+        calls.push({ channel: result.channel, model: result.model, latencyMs: result.latencyMs, usage: result.usage })
+        sessions.appendUsage({
+          sid,
+          channel: result.channel,
+          model: result.model,
+          estTok: m.est,
+          water: Math.round(m.ratio * 1000) / 1000,
+          usageIn: result.usage?.input ?? 0,
+          usageOut: result.usage?.output ?? 0,
+          latencyMs: result.latencyMs ?? 0,
+          note: `round=${toolRounds}`,
+        })
+        finalText = result.text
+        if (!result.toolCalls?.length) break // REPLY 态
+        // ---- TOOLS 态：assistant 行（带 toolCalls）→ 串行执行 → tool 行 ----
+        sessions.append(sid, {
+          kind: 'assistant',
+          text: result.text,
+          toolCalls: result.toolCalls,
+          channel: result.channel,
+          model: result.model,
+        })
+        const toolRows = []
+        for (const tc of result.toolCalls) {
+          const receipt = await tools.runTool(tc.name, tc.args, { sessionId: sid, audience: asm.audience })
+          const row = sessions.append(sid, {
+            kind: 'tool',
+            name: tc.name,
+            toolCallId: tc.id,
+            args: tc.args,
+            receipt,
+          })
+          toolRows.push(row)
+        }
+        m = measure(sid, asm.system, toolsSchema)
+        if (m.ratio >= threshold) {
+          await compress(sid, m)
+          m = measure(sid, asm.system, toolsSchema)
+        }
+        toolRounds++
+        if (toolRounds > MAX_TOOL_ROUNDS) {
+          sessions.append(sid, { kind: 'system', sub: 'note', text: `工具轮到上限（${MAX_TOOL_ROUNDS}）——这轮先说到这，真话收轮。` })
+          break
+        }
+      }
+
+      // ---- REPLY 态：assistant 行 + 任务对象 ----
+      sessions.append(sid, {
+        kind: 'assistant',
+        text: finalText,
+        channel: calls[calls.length - 1]?.channel ?? '',
+        model: calls[calls.length - 1]?.model ?? '',
+      })
+      return {
+        v: 1,
+        kind: 'reply',
+        ok: true,
+        id: `reply-${event.id}`,
+        at: now(),
+        scene: event.scene,
+        target: event.from ?? '',
+        payload: { text: finalText },
+        originRefs: [event.id],
+        priority: 'qq 回话',
+        usage: usageTotal,
+        sid,
+      }
+    } catch (err) {
+      const code = err instanceof ChannelError ? err.code : 'LOOP_THREW'
+      const note = String(err?.message ?? err).slice(0, 200)
+      sessions.append(sid, { kind: 'system', sub: 'note', text: `这一轮没回上（${code}）：${note}` })
+      return {
+        v: 1,
+        kind: 'reply',
+        ok: false,
+        code,
+        id: `reply-${event.id}`,
+        at: now(),
+        scene: event.scene,
+        target: event.from ?? '',
+        payload: { text: '' },
+        originRefs: [event.id],
+        note,
+        sid,
+      }
+    }
+  }
+
+  return { handleEvent }
+}

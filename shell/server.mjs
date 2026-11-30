@@ -1,0 +1,399 @@
+/**
+ * shell/server.mjs —— 壳入口 + HTTP 面（R6 批 A，施工稿 §3.2「壳入口 + HTTP 面」行）。
+ *
+ * 启动序（§3.2 原顺序）：单实例锁 → 凭证（fail-closed）→ 配置 → 总线 → 会话 → 通道 → 监听。
+ *   · 锁：claimInstance(<shellDir>，非接管式，InstanceLockedError 真话拒启——store.js 单实现，
+ *     §0.5 契约 5；一场一 transport 的「一场」由 sid 承担，transport 桥接线是批 C）。
+ *   · 监听：只绑 loopback（127.0.0.1，§3.1）；壳 HTTP 面无 token——面只收事件对象回任务对象，
+ *     不持任何凭证、不碰账本文件（凭证住 0600 文件，工具面无 shell/fs 类工具——§七风险 1 的
+ *     闸「读凭证的执行路径不存在」）。
+ * 路由（全部 JSON）：
+ *   POST /hook/qq  桥递话（事件对象 v:1）→ 总线（id 幂等去重）→ 对话循环 → 同步回任务对象（§2.1 注）
+ *   POST /chat     Web 面最小口子（{text, scene?} → 合成事件对象走同一循环；批 D 换单页）
+ *   GET  /health   三项自检：进程在 / 锁在自家手 / 会话账可写（探针）+ 服务可达真话位
+ *   GET  /status   会话册清单 / 通道 describe 快照（零值） / outage 旗标 / 心跳时刻 / usage 尾行
+ * 心跳：每 60s 原子写 <shellDir>/shell-heartbeat.json（#32 看门狗器官的 healthCheck 输入；
+ * 壳进程进器官登记表是批 F 部署动作——本批把心跳文件先立对）。
+ * outage 旗标：<shellDir>/outage.json（model-channel 的 onOutage/onRecover 回调落盘；
+ * 规则应答器/恢复补告是批 E——批 A 只立旗标位与起止真话）。
+ *
+ * 直接运行：node shell/server.mjs（echo 起，Ctrl+C 摘锁退——run-shell.cmd 见 shell/run-shell.cmd，
+ * 宿主重启不连坐的启动方式同 service/deploy/OVERNIGHT.md 1.1 的 WMI/独立窗口两迭代）。
+ */
+
+import http from 'node:http'
+import { existsSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+import { claimInstance, instanceStillOwner, atomicWriteJson, makeFileLogger, readJsonSafe } from '../dsh-remember/lib/store.js'
+import { loadShellConfig, resolveShihaiHome, shellHome } from './config.mjs'
+import { createBus } from './bus.mjs'
+import { createSessions } from './sessions.mjs'
+import { createChannel } from './model-channel.mjs'
+import { createTools } from './tools.mjs'
+import { createPrompt } from './prompt.mjs'
+import { createLoop, validateEvent } from './agent-loop.mjs'
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+function send(res, code, obj) {
+  try {
+    res.statusCode = code
+    res.setHeader('content-type', 'application/json; charset=utf-8')
+    res.setHeader('cache-control', 'no-store')
+    res.end(JSON.stringify(obj ?? null))
+  } catch {
+    /* 连接断了就算了 */
+  }
+}
+
+function readBody(req, maxBytes = 262_144) {
+  return new Promise((resolvePromise) => {
+    const chunks = []
+    let size = 0
+    let done = false
+    const finish = (value) => {
+      if (done) return
+      done = true
+      resolvePromise(value)
+    }
+    req.on?.('data', (c) => {
+      size += c.length
+      if (size > maxBytes) {
+        finish('')
+        try {
+          req.destroy?.()
+        } catch { /* ignore */ }
+        return
+      }
+      chunks.push(c)
+    })
+    req.on?.('end', () => finish(Buffer.concat(chunks).toString('utf8')))
+    req.on?.('error', () => finish(''))
+  })
+}
+
+/**
+ * 起壳。返回 { port, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, log }。
+ * opts：{ home?, port?, host?, echo?, fetchImpl? }——home 缺省 resolveShihaiHome()；port 0 = 随机口（测试）。
+ * 失败真话：锁被占 → InstanceLockedError；凭证缺 → CredentialsError；端口被占 → EADDRINUSE 原样上抛。
+ */
+export async function startShell(opts = {}) {
+  const home = String(opts.home ?? '').trim() || resolveShihaiHome()
+  const shellDir = shellHome(home)
+  const baseLog = makeFileLogger(join(shellDir, 'shell.log'), { prefix: 'shihai-shell' })
+  const log = opts.echo
+    ? (line) => {
+        baseLog(line)
+        try {
+          console.log(`[shihai-shell] ${line}`)
+        } catch { /* 控制台不在就算了 */ }
+      }
+    : baseLog
+
+  // ---- 启动序 ①：单实例非接管锁（§0.5；锁有人占着 → 拒启打真话，绝不偷锁）----
+  const lock = claimInstance(shellDir, { takeover: false })
+  if (lock.stale) log(`单例闸：发现陈旧锁（持锁进程已死），按陈旧锁接管：${lock.lockFile}`)
+  // 启动序 ②③ 起任何一步失败 → 摘掉自己的锁再抛（失败不留残锁堵下一扇门——非接管 claim 的对称动作）
+  try {
+    return await startShellBody({ opts, home, shellDir, lock, log })
+  } catch (err) {
+    try {
+      if (instanceStillOwner(lock)) {
+        rmSync(lock.lockFile, { force: true })
+        log(`壳启动失败（${String(err?.message ?? err).slice(0, 120)}）：锁已摘，不留残锁。`)
+      }
+    } catch { /* 尽力 */ }
+    throw err
+  }
+}
+
+/** 启动序 ②之后的实体（锁已 claim；失败由 startShell 统一摘锁）。 */
+async function startShellBody({ opts, home, shellDir, lock, log }) {
+  // ---- 启动序 ②③：凭证（fail-closed）→ 配置（通道点名的凭证缺 → 拒启）----
+  const { cfg, credentials } = loadShellConfig(home)
+  for (const n of cfg._notes ?? []) log(n)
+  log(`配置就位：port=${cfg.port}，通道 ${cfg.channels.map((c) => `${c.name}(${c.api}/${c.model})`).join('、')}；凭证 describe：${cfg.channels.map((c) => `${c.credential}=${credentials.describe(c.credential)}`).join('、')}（零值）。`)
+
+  // 识海服务 token（index.js tokenFromFile 同款：0600 文件直读，删掉即轮换；不在 = 真话告警不拒启——
+  // 服务可以比壳晚起；没有 token 的每一轮工具/段调用都会被 401 拒，/status 打真话）
+  const serviceTokenFile = join(home, '.dsh-remember', 'service-token.json')
+  const serviceToken = String(readJsonSafe(serviceTokenFile, {})?.token ?? '')
+  if (!serviceToken) log(`识海服务 token 读不出（${serviceTokenFile}）——工具与八段调用会被 401 拒（fail-closed）；先起服务再说话。`)
+
+  // ---- outage 旗标（批 E 的起止两行账先立位；恢复补告批 E）----
+  const outageFile = join(shellDir, 'outage.json')
+  const writeOutage = (code, note) => {
+    try {
+      atomicWriteJson(outageFile, { since: new Date().toISOString(), code, note: String(note ?? '').slice(0, 200) }, 0o600)
+    } catch { /* 旗标写不动不挡回话（真话在日志） */ }
+  }
+  const clearOutage = () => {
+    try {
+      const prev = readJsonSafe(outageFile, null)
+      if (prev?.since) {
+        atomicWriteJson(outageFile, { recoveredAt: new Date().toISOString(), lastSince: prev.since, lastCode: prev.code ?? '' }, 0o600)
+      } else {
+        rmSync(outageFile, { force: true })
+      }
+    } catch { /* ignore */ }
+  }
+  const readOutage = () => readJsonSafe(outageFile, null)
+
+  // ---- 启动序 ④⑤⑥：总线 → 会话 → 通道 → 组装器/工具面 → 循环 ----
+  const bus = createBus({ log })
+  const sessions = createSessions({ shellDir, log, error: (m) => log(m) })
+  const channel = createChannel({ cfg, credentials, log, onOutage: writeOutage, onRecover: clearOutage, fetchImpl: opts.fetchImpl })
+  // 识海服务地址：缺省 12741（在役面）；测试经 opts.serviceUrl 指临时实例（startServer({home: 临时目录})）。
+  const serviceUrl = String(opts.serviceUrl ?? 'http://127.0.0.1:12741').replace(/\/+$/, '')
+  const tools = createTools({
+    serviceUrl,
+    token: serviceToken,
+    spill: sessions.spill,
+    toolTimeoutMs: cfg.toolTimeoutMs,
+    toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
+    log,
+  })
+  const prompt = createPrompt({ serviceUrl, token: serviceToken, fetchImpl: opts.fetchImpl })
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now() })
+
+  // 主乘客：message 事件 → 对话循环（同步应答制——任务对象经 bus.publish 的 value 交回 HTTP 面）。
+  bus.register({
+    name: 'shell:main-reply',
+    type: 'message',
+    action: (event) => loop.handleEvent(event),
+  })
+
+  /* ---------------- HTTP 面 ---------------- */
+
+  const startedAt = Date.now()
+
+  function health() {
+    const probe = join(shellDir, `.health-probe-${process.pid}.json`)
+    let sessionsWritable = false
+    let sessionsMs = 0
+    try {
+      const t0 = Date.now()
+      atomicWriteJson(probe, { at: t0, probe: true }, 0o600)
+      sessionsWritable = readJsonSafe(probe, null)?.at === t0
+      sessionsMs = Date.now() - t0
+      try {
+        rmSync(probe, { force: true })
+      } catch { /* 删不掉不算失败 */ }
+    } catch {
+      sessionsWritable = false
+    }
+    const lockOwned = instanceStillOwner(lock)
+    return {
+      ok: lockOwned && sessionsWritable,
+      at: new Date().toISOString(),
+      checks: {
+        process: { ok: true, pid: process.pid, uptimeMs: Date.now() - startedAt },
+        lock: { ok: lockOwned, lockFile: lock.lockFile },
+        sessionsWritable: { ok: sessionsWritable, ms: sessionsMs },
+        serviceToken: { ok: Boolean(serviceToken), note: serviceToken ? '在（describe 语义，零值）' : '读不出——工具与八段会被 401 拒' },
+      },
+    }
+  }
+
+  function status() {
+    let usageTail = null
+    try {
+      const raw = existsSync(join(shellDir, 'usage.jsonl')) ? String(statSync(join(shellDir, 'usage.jsonl')).size) : ''
+      usageTail = raw ? { bytes: Number(raw) } : null
+    } catch { /* ignore */ }
+    return {
+      ok: true,
+      at: new Date().toISOString(),
+      home,
+      shellDir,
+      lock: { lockFile: lock.lockFile, owned: instanceStillOwner(lock) },
+      bus: bus.snapshot(),
+      channels: channel.snapshot(),
+      outage: readOutage(),
+      sessions: sessions.list(),
+      heartbeatAt: lastHeartbeatAt,
+      usage: usageTail,
+      transport: cfg.transport, // 批 C 消费（桥 transport 指向），本批只存
+      urgeStatePath: cfg.urgeStatePath, // 批 C 消费，本批只存
+    }
+  }
+
+  /** 同步应答制：等任务对象，超 syncTimeoutMs 打真话（循环转完账照落——不假装超时=没发生）。 */
+  async function handleEventSync(event) {
+    const pending = bus.publish(event) // 失败可见在 results 里；publish 本身不 reject，后台继续走
+    const winner = await Promise.race([
+      pending.then((r) => ({ r })),
+      new Promise((resolve) => setTimeout(() => resolve(null), cfg.syncTimeoutMs)),
+    ])
+    if (!winner) {
+      return { v: 1, ok: false, code: 'SYNC_TIMEOUT', note: `同步等待超 ${cfg.syncTimeoutMs}ms——这轮还在后台走，回话以会话账为准（真话：现在还没回上）。` }
+    }
+    const r = winner.r
+    if (r.duplicate) return { v: 1, ok: false, code: 'DUPLICATE_EVENT', note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
+    const main = (r.results ?? []).find((x) => x.name === 'shell:main-reply')
+    if (!main) return { v: 1, ok: false, code: 'NO_HOOK', note: `没有钩子接住 kind=${event?.kind}（失败可见，L244）。` }
+    if (!main.ok) return { v: 1, ok: false, code: main.code ?? 'HOOK_THREW', note: main.error ?? '' }
+    return main.value
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+    const method = String(req.method ?? 'GET').toUpperCase()
+    try {
+      if (method === 'GET' && path === '/health') {
+        send(res, 200, health())
+        return
+      }
+      if (method === 'GET' && path === '/status') {
+        send(res, 200, status())
+        return
+      }
+      if (method === 'POST' && (path === '/hook/qq' || path === '/chat')) {
+        const raw = await readBody(req)
+        let body = {}
+        try {
+          body = raw ? JSON.parse(raw) : {}
+        } catch {
+          send(res, 400, { ok: false, error: '发过来的不是 JSON' })
+          return
+        }
+        if (path === '/chat') {
+          // Web 最小口子：合成事件对象走同一循环（批 D 换单页；solo 场、同伴亲口）。
+          body = {
+            v: 1,
+            id: `web-${Date.now()}-${randomBytes(4).toString('hex')}`,
+            at: Date.now(),
+            kind: 'message',
+            channel: 'web',
+            scene: isObj(body) && typeof body.scene === 'string' && body.scene ? body.scene : 'solo',
+            from: '维护者',
+            text: String(isObj(body) ? body.text ?? '' : ''),
+            origin: 'companion',
+          }
+        }
+        if (!isObj(body)) {
+          send(res, 400, { ok: false, error: '事件对象不是 JSON 对象' })
+          return
+        }
+        // 值域校验在总线分发之前（§0.1 契约 1：壳不发明第三种消息形状；kind 出值域 = 真话，不是 NO_HOOK）。
+        const bad = validateEvent(body)
+        if (bad) {
+          send(res, 200, { v: 1, kind: 'reply', ok: false, code: 'INVALID_EVENT', at: Date.now(), scene: String(body.scene ?? ''), payload: { text: '' }, originRefs: [], note: bad })
+          return
+        }
+        const reply = await handleEventSync(body)
+        send(res, 200, reply)
+        return
+      }
+      send(res, 404, { ok: false, error: `没有这条路：${path.slice(0, 80)}` })
+    } catch (err) {
+      log(`请求处理异常 ${method} ${path}：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
+      try {
+        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      } catch { /* 连接已断 */ }
+    }
+  }
+
+  const port = Number(opts.port ?? cfg.port ?? 12742)
+  const host = String(opts.host ?? '127.0.0.1')
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      log(`请求分发异常：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
+      try {
+        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      } catch { /* 连接已断 */ }
+    })
+  })
+  await new Promise((resolveListen, rejectListen) => {
+    const onError = (err) => rejectListen(err) // EADDRINUSE 等原样上抛——真话（§0.5）
+    server.once('error', onError)
+    server.listen(Number.isFinite(port) && port > 0 ? port : 0, host, () => {
+      server.off?.('error', onError)
+      resolveListen()
+    })
+  })
+  const actualPort = server.address()?.port ?? port
+  log(`壳起：http://${host}:${actualPort}（home=${home}，shellDir=${shellDir}）——单实例锁 ${lock.lockFile}（非接管式 claim${lock.stale ? '，接管了陈旧锁' : ''}）；凭证 fail-closed 在位（describe：${cfg.channels.map((c) => `${c.credential}=${credentials.describe(c.credential)}`).join('、')}）。`)
+
+  /* ---------------- 心跳（#32：看门狗 healthCheck 输入；每 60s 原子写） ---------------- */
+
+  let lastHeartbeatAt = null
+  let stopped = false
+  const beat = () => {
+    if (stopped) return
+    try {
+      lastHeartbeatAt = new Date().toISOString()
+      atomicWriteJson(join(shellDir, 'shell-heartbeat.json'), { at: lastHeartbeatAt, pid: process.pid, port: actualPort }, 0o600)
+    } catch { /* 心跳写不动不挡回话（真话在日志） */ }
+  }
+  beat()
+  const beatTimer = setInterval(beat, 60_000)
+  if (typeof beatTimer?.unref === 'function') beatTimer.unref()
+
+  async function close() {
+    stopped = true
+    try {
+      clearInterval(beatTimer)
+    } catch { /* ignore */ }
+    try {
+      server.closeIdleConnections?.()
+    } catch { /* 老版本 Node 没有就不理 */ }
+    await new Promise((resolveClose) => {
+      try {
+        server.close(() => resolveClose())
+      } catch {
+        resolveClose()
+      }
+    })
+    // 干净停机：锁是自己的就摘（非接管式 claim 的对称动作，同 service/server.mjs 收尾）。
+    try {
+      if (instanceStillOwner(lock)) {
+        rmSync(lock.lockFile, { force: true })
+        log('壳停：锁已摘')
+      } else {
+        log('壳停：锁已易主，不动它')
+      }
+    } catch (err) {
+      log(`壳停：摘锁失败（${String(err?.message ?? err).slice(0, 120)}）`)
+    }
+  }
+
+  return { port: actualPort, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, home, log }
+}
+
+/* ---------------------------------------------------------------- main（直接运行时） */
+
+async function main() {
+  const shell = await startShell({ echo: true })
+  const stop = async () => {
+    try {
+      await shell.close()
+    } finally {
+      process.exit(0)
+    }
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  console.log(`[shihai-shell] listening on http://${shell.host}:${shell.port}（壳数据：<home>/shihai-shell/；账本永远只在 12741——壳零触碰，§0.4）`)
+}
+
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
+const thisFile = (() => {
+  try {
+    return fileURLToPath(import.meta.url)
+  } catch {
+    return ''
+  }
+})()
+const invoked = process.argv[1] ? resolve(process.argv[1]) : ''
+const sameFile = (a, b) => (process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b)
+if (thisFile && invoked && sameFile(thisFile, invoked)) {
+  main().catch((err) => {
+    console.error(`[shihai-shell] 启动失败：${String(err?.message ?? err)}`)
+    process.exit(1)
+  })
+}

@@ -1,0 +1,121 @@
+/**
+ * shell/prompt.mjs —— OS 组装器（R6 批 A，施工稿 §3.2「OS 组装器」行 / §0.2 契约 2 / §0.3 契约 3 / §4.4）。
+ *
+ * **prompt 段唯一出口**（§0.2）：壳的 system prompt 组装只认识海服务 /sections——壳不发明、
+ * 不自带任何一段纪律文本。固定顺序（§4.4）：
+ *   [OS 段] → [情绪/身体段] → [账本段（七段）] → [工具纪律段]
+ *   · OS 段 / 工具纪律段 = **批 B 组装位**（本批留空位 + 接线注释；OS 编译器是批 B 的
+ *     /sections?os=1 增量——接口面见本文件 assemble 的 os 键形状，壳侧到时候只多传两个查询参数）。
+ *   · 情绪/身体段 = sections.emotion（/sections）+ 身体只读行（/dsh-body/status 的 readings 渲染——
+ *     数据行不是纪律文本；服务 503/无数据 = 不挂段，L124「无数据不挂段」）。
+ *   · 账本段 = main/self/unsettled/curiosity/habit/stream/narration 七段原样（空段跳过，契约 3）。
+ *
+ * 受众显式传参（§0.3）：scene → audience（solo / private / group:<id>），/sections 与 recall
+ * 同一值（A-0005：会话概念由适配器显式传参；壳不自己猜受众）。
+ *
+ * /sections 连不上 → PromptError（真话上抛，组装不出假空 prompt——没有段就没有轮）。
+ */
+
+export class PromptError extends Error {}
+
+/** scene → audience（值域冻结：solo | private:<id> | group:<id> → solo | private | group:<id>）。 */
+export function audienceOf(scene) {
+  const s = String(scene ?? '')
+  if (s === 'solo') return 'solo'
+  if (s.startsWith('private')) return 'private'
+  if (s.startsWith('group:')) return s // group:<id> 原样——服务 parseAudience 认这个形状
+  throw new PromptError(`scene 不在冻结值域（solo | private:<id> | group:<id>），收到：${s.slice(0, 40)}`)
+}
+
+async function fetchJson(url, headers, fetchImpl) {
+  let res
+  try {
+    res = await fetchImpl(url, { headers })
+  } catch (err) {
+    throw new PromptError(`识海服务连不上：${String(err?.message ?? err).slice(0, 140)}`)
+  }
+  let json = null
+  try {
+    json = await res.json()
+  } catch {
+    json = null
+  }
+  return { status: res.status, json }
+}
+
+/**
+ * createPrompt({ serviceUrl, token, fetchImpl }) → { assemble({ scene }) }。
+ * assemble 返回 { system, at, audience, used, os }：
+ *   · system = 拼好的 system prompt（段间 '\n\n'，全空段 = 报错而非空串——没有段就没有轮）；
+ *   · used = 实际挂上的段名（审计面）；
+ *   · os = 批 B 组装位接口形状：{ text:'', used:[], dropped:[], note }——批 B 把
+ *     GET /sections?audience=<aud>&os=1&topic=<csv> 的响应 os 键原样填进 text，
+ *     assemble 拼装时 os.text 排最前（§4.4 顺序钉）；批 A 恒空（缺省不带 os=1，
+ *     响应字节级零变化——§0.2 请求驱动的增量）。
+ */
+export function createPrompt({ serviceUrl, token, fetchImpl = fetch } = {}) {
+  if (!serviceUrl || !token) throw new Error('prompt：serviceUrl / token 缺——组装器只认识海服务出口（§0.2）。')
+  const base = String(serviceUrl).replace(/\/+$/, '')
+  const headers = { 'x-shihai-token': token }
+
+  /** 身体只读行（数据渲染，非纪律文本；503/无数据 = 不挂段）。 */
+  async function bodyLine() {
+    const { status, json } = await fetchJson(`${base}/dsh-body/status`, headers, fetchImpl)
+    if (status !== 200 || !json?.ok || !json?.readings) return ''
+    const r = json.readings
+    const fmt = (v) => (Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 10) / 10) : null)
+    const hunger = Number(r.hunger)
+    const parts = [
+      ['精力', fmt(r.energy)],
+      ['饱', Number.isFinite(hunger) ? fmt(5 - hunger) : null],
+      ['心情', fmt(r.mood)],
+    ].filter(([, v]) => v !== null)
+    if (!parts.length) return ''
+    return `身体（此刻）：${parts.map(([k, v]) => `${k} ${v}/5`).join(' · ')}`
+  }
+
+  async function assemble({ scene }) {
+    const audience = audienceOf(scene)
+    const { status, json } = await fetchJson(`${base}/sections?audience=${encodeURIComponent(audience)}`, headers, fetchImpl)
+    if (status !== 200 || !json?.ok || !json?.sections) {
+      throw new PromptError(`/sections 拿不到段（HTTP ${status}）——prompt 段唯一出口不可达就没有轮（§0.2）。`)
+    }
+    const s = json.sections
+    // ---- 固定顺序（§4.4）：OS 段 → 情绪/身体段 → 账本段 → 工具纪律段 ----
+    const used = []
+    const parts = []
+    // [OS 段] —— 批 B 组装位：GET /sections?audience=<aud>&os=1&topic=<csv> 的响应 os.text 填这里。
+    // 本批恒空（不挂空段，L124）；接口形状 = { text, used, dropped }（§4.2 编译账不进 prompt）。
+    const os = { text: '', used: [], dropped: [], note: 'OS 段组装位（批 B 接 /sections?os=1；本批留位不挂段）' }
+    if (os.text) {
+      parts.push(os.text)
+      used.push('os')
+    }
+    // [情绪/身体段]
+    const emotion = String(s.emotion ?? '').trim()
+    if (emotion) {
+      parts.push(emotion)
+      used.push('emotion')
+    }
+    const body = await bodyLine()
+    if (body) {
+      parts.push(body)
+      used.push('body')
+    }
+    // [账本段（七段）]
+    for (const key of ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration']) {
+      const text = String(s[key] ?? '').trim()
+      if (!text) continue // 空面不挂（契约 3）
+      parts.push(text)
+      used.push(key)
+    }
+    // [工具纪律段] —— 批 B 组装位：OS 规则 工具纪律 kind 的编译段随 os=1 一起到，
+    // 到时按 §4.2 定序排进 os.text（persona → 回话纪律 → … → 工具纪律 → 话题路由）。
+    // 本批留位不挂段。
+    // 全空 ≠ 拒发：账本刚醒（健康空）八段合法为空——无数据不挂段（L124），空 system 照走轮；
+    // 服务不可达在上面已真话上抛（那才是「没有段」）。
+    return { system: parts.join('\n\n'), at: json.at ?? new Date().toISOString(), audience, used, os }
+  }
+
+  return { assemble }
+}
