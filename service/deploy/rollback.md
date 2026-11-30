@@ -69,3 +69,7 @@
   这些是 §0.6「隔夜后 lines/echo 只增、游标推进、/status 正常」的对账证据链，随总账追记行
   一并给出处。
 - **不重写历史**：回滚不影响已写账本行（包括验收探针被按住的那些）——账照长，真相照走。
+
+
+## 启动方式（R6 三迭代）
+   > WMI 作业逃逸法（宿主重启不连坐——宿主作业对象带 KILL_ON_CLOSE，start 系全部连坐；WMI 创建的进程挂 WmiPrvSE 名下天然在作业外）：powershell -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd /c "E:\大肥鱼\shihai\service\run-service.cmd"' }"

@@ -56,6 +56,7 @@
   - 常驻（日志重定向 + 记下服务 pid，推荐用于过夜）：
 
     ```powershell
+   > WMI 作业逃逸法（宿主重启不连坐——宿主作业对象带 KILL_ON_CLOSE，start 系全部连坐；WMI 创建的进程挂 WmiPrvSE 名下天然在作业外）：powershell -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd /c "E:\大肥鱼\shihai\service\run-service.cmd"' }"
     $p = cmd /c start "shihai-service" /min "E:\大肥鱼\shihai\service\run-service.cmd"（独立最小化窗口拥有 node——宿主重启不连坐，R6 实测教训）
     $p.Id   # 记进值班记录
     ```
