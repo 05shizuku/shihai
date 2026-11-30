@@ -447,8 +447,40 @@ export async function startServer(opts = {}) {
         res.end('<!doctype html><meta charset="utf-8"><title>识海</title><p>需要令牌：在 URL 后带 <code>?token=…</code>（token 文件在 &lt;dataDir&gt;/service-token.json）。本服务 loopback-only，令牌不出本机。</p>')
         return
       }
+      // R6：验签后派发会话 cookie——ui.html 的同源 fetch 不带 token 头，靠 cookie 过后续路由的闸
+      res.setHeader('set-cookie', `shihai_token=${encodeURIComponent(auth.token)}; Path=/; HttpOnly; SameSite=Strict`)
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      res.end(readFileSync(join(HERE, 'web', 'status.html'), 'utf8'))
+      res.end(readFileSync(path === '/ui' ? join(HERE, '..', 'dsh-remember', 'ui.html') : join(HERE, 'web', 'status.html'), 'utf8'))
+      return
+    }
+    // R6：星图 HUD 的服务面驻留数据源——ui.html 的三个 fetch 的 service 侧翻译。
+    // 鉴权 = X-Shihai-Token 头或 /ui 派发的会话 cookie（浏览器页面的 fetch 自动带）。
+    if (path === '/dsh-remember/status' || path === '/dsh-body/status' || path === '/dsh-qq-bridge/status' || path === '/dsh-remember/selftest' || path === '/dsh-remember/config') {
+      if (!authOk) {
+        send(res, 503, { ok: false, error: '鉴权组件不可用（fail closed）' })
+        return
+      }
+      let cookieToken = ''
+      for (const part of String(req.headers.cookie ?? '').split(';')) {
+        const idx = part.indexOf('=')
+        if (idx > 0 && part.slice(0, idx).trim() === 'shihai_token') cookieToken = decodeURIComponent(part.slice(idx + 1).trim())
+      }
+      const presented = req.headers['x-shihai-token'] ?? (cookieToken || undefined)
+      if (Array.isArray(presented) || !tokenMatches(presented, auth.token)) {
+        send(res, 401, { ok: false, error: '令牌缺失或不正确（先开 /ui?token=… 拿会话）' })
+        return
+      }
+      if (path === '/dsh-remember/status') {
+        send(res, 200, statusCommands.buildStatus())
+        return
+      }
+      if (path === '/dsh-remember/selftest') {
+        send(res, 200, { ok: health().ok, ms: 0, note: '服务侧 /health 三项即自检（进程/账本可写/游标新鲜）', dataDir: '识海服务侧' })
+        return
+      }
+      // /dsh-body/status 与 /dsh-qq-bridge/status：那两个器官还在 DSH 侧（换跑道过渡期）——
+      // 真话 503，HUD 自己的灯纪律会如实显示「没起来」。
+      send(res, 503, { ok: false, error: '该器官在 DSH 侧（换跑道过渡期，此数据面未上服务）' })
       return
     }
     try {
