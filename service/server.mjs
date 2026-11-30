@@ -433,6 +433,40 @@ export async function startServer(opts = {}) {
 
   let yieldLogged = false
 
+  // R6：身体状态只读面（/dsh-body/status 的服务侧翻译）——身体器官本体在 DSH 侧 tick，
+  // 但状态落盘在 <bodyHome>/state.json；服务只读它 + 文件心跳（tick 落盘时刻），让星图 HUD
+  // 的身体条在换跑道后继续亮（只读别家写自己家，与快层读 body-events 同纪律）。
+  function buildBodyStatus() {
+    const stateFile = join(bodyHome, 'state.json')
+    const st = readJsonSafe(stateFile, null)
+    if (!st || typeof st !== 'object') return null
+    let mtimeMs = null
+    try {
+      mtimeMs = statSync(stateFile).mtimeMs
+    } catch {
+      mtimeMs = null
+    }
+    const now = Date.now()
+    const round1 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : null)
+    return {
+      ok: true,
+      mode: 'service-readonly',
+      now: new Date(now).toISOString(),
+      readings: {
+        hunger: round1(st.hunger),
+        energy: round1(st.energy),
+        mood: round1(st.mood),
+        anger: round1(st.anger),
+        sadness: round1(st.sadness),
+      },
+      heartbeat: {
+        lastAt: mtimeMs ? new Date(mtimeMs).toISOString() : null,
+        ageMs: mtimeMs ? now - mtimeMs : null,
+        note: '文件心跳（身体 tick 落盘时刻）——身体器官本体在 DSH 侧',
+      },
+    }
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const path = url.pathname.replace(/\/+$/, '') || '/'
@@ -478,8 +512,14 @@ export async function startServer(opts = {}) {
         send(res, 200, { ok: health().ok, ms: 0, note: '服务侧 /health 三项即自检（进程/账本可写/游标新鲜）', dataDir: '识海服务侧' })
         return
       }
-      // /dsh-body/status 与 /dsh-qq-bridge/status：那两个器官还在 DSH 侧（换跑道过渡期）——
-      // 真话 503，HUD 自己的灯纪律会如实显示「没起来」。
+      if (path === '/dsh-body/status') {
+        // R6：身体条的服务只读面——state.json 读得出就亮，读不出保持真话 503
+        const bs = buildBodyStatus()
+        if (bs) send(res, 200, bs)
+        else send(res, 503, { ok: false, error: `身体状态文件读不出（身体器官在 DSH 侧，state 文件不在 ${bodyHome}\\state.json）` })
+        return
+      }
+      // /dsh-qq-bridge/status：桥的器官在 DSH 侧（换跑道过渡期）——真话 503，HUD 的灯如实显示。
       send(res, 503, { ok: false, error: '该器官在 DSH 侧（换跑道过渡期，此数据面未上服务）' })
       return
     }
