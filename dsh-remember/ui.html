@@ -62,9 +62,9 @@
     padding:0 12px 12px; }
   #downstrip .panel { position:relative; max-height:200px; overflow:auto; }
   /* 星档案（右栏）：点星拉近后在这里摊开——上面档案可滚，下面时间线定高 */
-  #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 416px); overflow:auto; scrollbar-width:thin; }
-  /* 时间线钉右栏星档案之下、底部条（downstrip 最高 200+12）之上——原 bottom:14 与上次的笔记同区叠放（R6 修） */
-  #p-tl { right:14px; bottom:224px; width:330px; max-height:170px; overflow:auto; }
+  /* R6（维护者拍板）：时间线挪左栏（左边太空），右栏星档案独占放长——档案摊开更长更好读 */
+  #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 226px); overflow:auto; scrollbar-width:thin; }
+  #p-tl { left:14px; bottom:224px; width:330px; max-height:170px; overflow:auto; }
   .sd-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px; }
   .kindchip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11px;
     border:1px solid var(--line); background:rgba(108,92,231,.1); }
@@ -650,34 +650,36 @@
       p.r = Math.max(12, p.size + 9)
     }
     // 第二遍：标签排位——选中 > Amikar/悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）。
-    // R6 性能：布局降频到 1/3 帧（交互帧全跑）——文本按 id 进 labelCache，跳帧复用，位移照常跟手
-    var doLabels = frameNo % 3 === 0 || hasSel || !!hoveredId
-    if (doLabels) {
-      function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
-      var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
-      var placed = [], others = 0
-      for (var o = 0; o < order.length; o++) {
-        var p2 = order[o]
-        var r = rank(p2)
-        if (r === 3 && (hasSel || others >= 12)) continue
-        if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
-        var lines = wrapLabel(p2.star.text, r === 0 ? 18 : 14, r === 0 ? 3 : 1)
-        if (!lines.length) continue
-        var wide = r === 0
-        var lh = wide ? 17 : 15
-        var lw = p2.r + (wide ? 12 : 6) + Math.max.apply(null, lines.map(function (l) { return l.length })) * (wide ? 13 : 11)
-        var box = { x1: p2.sx, y1: p2.sy - lines.length * lh / 2 - 2, x2: p2.sx + lw, y2: p2.sy + lines.length * lh / 2 + 2 }
-        var clash = false
-        for (var b = 0; b < placed.length; b++) {
-          var q2 = placed[b]
-          if (box.x1 < q2.x2 && box.x2 > q2.x1 && box.y1 < q2.y2 && box.y2 > q2.y1) { clash = true; break }
-        }
-        if (clash && r !== 0) continue
-        placed.push(box)
-        if (r === 3) others++
-        p2.label = lines
-        labelCache[p2.star.id] = lines
+    // R6 性能二修：布局**每帧跑**（确定性→不闪；上版降频帧让位结果抖动=字一闪一闪，维护者实证），
+    // 贵的是文字测量不是布局——wrapLabel 结果按（星 id×档位）缓存，布局本身只剩排序+碰撞盒。
+    function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
+    var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
+    var placed = [], others = 0
+    for (var o = 0; o < order.length; o++) {
+      var p2 = order[o]
+      var r = rank(p2)
+      if (r === 3 && (hasSel || others >= 12)) continue
+      if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
+      var ck = p2.star.id + '|' + r
+      var lines = labelCache[ck]
+      if (!lines) {
+        lines = wrapLabel(p2.star.text, r === 0 ? 18 : 14, r === 0 ? 3 : 1)
+        labelCache[ck] = lines
       }
+      if (!lines.length) continue
+      var wide = r === 0
+      var lh = wide ? 17 : 15
+      var lw = p2.r + (wide ? 12 : 6) + Math.max.apply(null, lines.map(function (l) { return l.length })) * (wide ? 13 : 11)
+      var box = { x1: p2.sx, y1: p2.sy - lines.length * lh / 2 - 2, x2: p2.sx + lw, y2: p2.sy + lines.length * lh / 2 + 2 }
+      var clash = false
+      for (var b = 0; b < placed.length; b++) {
+        var q2 = placed[b]
+        if (box.x1 < q2.x2 && box.x2 > q2.x1 && box.y1 < q2.y2 && box.y2 > q2.y1) { clash = true; break }
+      }
+      if (clash && r !== 0) continue
+      placed.push(box)
+      if (r === 3) others++
+      p2.label = lines
     }
     // 第三遍：按深度画
     for (var k = 0; k < pts.length; k++) {
@@ -736,7 +738,6 @@
           ctx.globalAlpha = 1
         }
       }
-      if (!p3.label && !doLabels) p3.label = labelCache[p3.star.id] || null
       if (p3.label) {
         var wide2 = p3.isSel
         ctx.font = (wide2 ? '600 13px ' : '11px ') + '"Microsoft YaHei", "Segoe UI", sans-serif'
