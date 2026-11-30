@@ -180,7 +180,7 @@ const VERSION = String(PKG?.version ?? '0.0.0')
 // fastAllEvents/intentAllEvents 一起收进 lib/runtime-init.mjs（单实现，service/server.mjs 同调）。
 
 /**
- * 这本账的七个工具。范围外的会话不该碰得到：先 try restrict 把它们从工具表里遮掉
+ * 这本账的九个工具。范围外的会话不该碰得到：先 try restrict 把它们从工具表里遮掉
  * （只对全局注册的工具有效），遮不掉就挂 agent scope 的 guard，一律拒（见 isolateAgent）。
  */
 const TOOL_NAMES = ['remember', 'recall', 'forget', 'memory_list', 'emotion_state', 'emotion_tune', 'vikarma', 'narrate', 'transform']
@@ -197,7 +197,7 @@ export const DEFAULTS = {
   /** 只给这个目录下的会话挂开头那几行；留空 = 跟 allowRoots 一样宽 */
   targetRoot: '',
   /**
-   * 隔离目录：这些目录下的会话完全碰不到这本账 —— 看不到七个工具、不挂段、不许写。
+   * 隔离目录：这些目录下的会话完全碰不到这本账 —— 看不到九个工具、八段全不挂、不许写。
    * 优先于 allowRoots／targetRoot（先隔离、后放行）。她那边就该写在这儿。
    */
   denyRoots: [],
@@ -2012,11 +2012,11 @@ export function apply(ctx, baseConfig = {}) {
   /**
    * 把范围外的会话跟这本账隔开。三层：
    *
-   *   1. restrict —— 挂在这条 agent 自己那一层遮掉这七个名字。**只对全局注册的工具有效**；
+   *   1. restrict —— 挂在这条 agent 自己那一层遮掉这九个名字。**只对全局注册的工具有效**；
    *      我们这四个是插件 scope 里注册的（所以 agent 看得见），真机上 restrict 会报
    *      `unknown global tools "remember", ...; known global tools: absorb, acp_cache, ...`
-   *      —— 能用就用（别的部署下这七个名字可能真是全局的），不能用不影响下面这层。
-   *   2. guard —— 同样挂在这条 agent 自己那一层，匹配这七个名字就直接拒。这条是可靠的：
+   *      —— 能用就用（别的部署下这九个名字可能真是全局的），不能用不影响下面这层。
+   *   2. guard —— 同样挂在这条 agent 自己那一层，匹配这九个名字就直接拒。这条是可靠的：
    *      2026-11-01 16:18 那次真机日志证明 restrict 挡不住，她那边是靠这层拦下的。
    *   3. execute 里再查一次 scopeOk（防漏，见下面工具注册那段）。
    */
