@@ -86,6 +86,26 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     return 'solo'
   }
 
+  /**
+   * R5 批 P②-B（权限门 P0② 契约 7，施工稿 §2.2）：这一轮的话是谁的——origin 写时归属，单实现。
+   *
+   * 与 currentAudience **同窗同源**：判定本体就是 currentAudience 本身（同一本 intentIndex、
+   * 同一个 AUDIENCE_WINDOW_MS 十分钟窗、同一条扫描）——这里只做三档映射，不造第二份窗口扫描
+   * （说明书 L125 单实现纪律：第二个判定实现一律自我否决）。确定性映射 v1：
+   *   solo → 'self' · private → 'companion' · group:群号 → 'group'。
+   * `third` 枚举保留（说明书 L239 四档）、v1 永不产出——转述识别要语义判断，确定性第一版
+   * 不上模型，宁缺不编（与「翻不到的事我不编」同族）。
+   * origin 只答「这字是谁的」，**不参与 audienceVisible 过滤**——可见性归受众管
+   * （两个正交维度，两道 AND，philosophy.md:216-219 先例；§2.2）。
+   */
+  function originOfTurn(t = now()) {
+    const a = currentAudience(t)
+    if (a === 'solo') return 'self'
+    if (a === 'private') return 'companion'
+    if (a.startsWith('group')) return 'group'
+    return 'self'
+  }
+
   /** 意图事件的受众：事件行自带场（chatType/groupId），零回填 */
   const intentEventAudience = (ev) =>
     ev?.chatType === 'group' && ev.groupId ? `group:${ev.groupId}` : ev?.chatType === 'private' ? 'private' : 'any'
@@ -403,6 +423,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     memoryList,
     // 域助手（recall 山与 /sections 共用；activationCtx 全家在此单实现）
     currentAudience,
+    originOfTurn, // R5 批 P②-B（契约 7）：origin 写时归属单实现（与 currentAudience 同窗同源），remember 经注入取用
     intentEventAudience,
     weighedFastIds,
     weighedIntentIds,

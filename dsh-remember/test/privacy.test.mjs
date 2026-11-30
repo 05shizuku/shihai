@@ -250,3 +250,34 @@ test('transform/narrate 的回执为深观种子出声（出口不继承，2026-
     h.cleanup()
   }
 })
+
+// R5 批 P②-B（权限门 P0② 契约 7，施工稿 §2.2）privacy 延伸：origin 写时归属不改可见性——
+// 节点带上 origin 字段后，深观层的可见面逐字不变（private 照藏、deep 照见、注入段照空）；
+// origin 管「这字是谁的」，可见性归受众与深观旗管（两道 AND 不同义，§四红线 3）。
+test('origin 写时归属不改可见性：节点带 origin 后深观层可见面逐字不变（P②-B 延伸）', async () => {
+  const h = harness()
+  try {
+    const w = await h.tools.get('remember').execute(
+      { text: PRIVATE_TEXT, kind: 'fact', changes: 'x', private: true },
+      h.exec,
+    )
+    assert.equal(w.ok, true)
+    const mem = JSON.parse(readFileSync(join(h.dir, 'book', 'memory.json'), 'utf8'))
+    const node = (mem.nodes ?? []).find((n) => n.id === w.id)
+    assert.equal(node?.origin, 'self', 'solo 窗写下的账 origin=self（写时打标在 e2e 面在位）')
+    assert.equal(node?.private, true, 'private 旗原样（origin 与它两道 AND 不同义）')
+    const lineRow = readFileSync(join(h.dir, 'book', 'lines.jsonl'), 'utf8')
+      .split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
+      .find((r) => r.id === w.id)
+    assert.equal(lineRow?.origin, 'self', '原话层行同拍同值（写时打标）')
+    const normal = await h.tools.get('recall').execute({ query: '留给自己的那段话' }, h.exec)
+    assert.ok(!normal.items.some((x) => x.includes('留给自己的那段话')), '普通 recall 照藏（origin 不改可见性）')
+    const deep = await h.tools.get('recall').execute({ query: '留给自己的那段话', deep: true }, h.exec)
+    assert.ok(deep.items.some((x) => x.includes('留给自己的那段话')), 'deep 照见（origin 不改可见性）')
+    const st = await h.status()
+    assert.ok(!String(st.injection?.section ?? '').includes('留给自己的那段话'), '注入段照藏（origin 不改可见性）')
+    assert.ok(!String(st.injection?.section ?? '').includes('companion'), '注入段零 origin 字样（新字段不进任何回执/段面，§五风险表）')
+  } finally {
+    h.cleanup()
+  }
+})

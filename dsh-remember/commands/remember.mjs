@@ -8,6 +8,15 @@
  * 红线：回执逐字不变；ctx = { cwd, sessionId }；scope/enabled 检查留壳（原始顺序）；
  * currentAudience 由 ledger 注入（受众单实现）；emotionState 由 emo 注入（染色层单实现）；
  * import 白名单：core/* + 注入参数。
+ *
+ * R5 批 P②-B（权限门 P0② 契约 6/7，施工稿 §三批 P②-B 行）在本文件的两刀：
+ *   · 写侧剥标签（契约 6）：全部写路径的入参 text 在入库前经 stripUntrusted 剥统一包裹与
+ *     桥包裹（整句逐字才剥，trust.js 单实现）；剥动必出声（log 计数 + 回执 notes 提示，不记
+ *     原文）；剥后残留的外侧拼接符交给既有 cleanText 收掉（R5A-001 接线警示）。
+ *   · origin 写时归属（契约 7）：主路与三条重复路落账时经 originOfTurn（ledger 注入，与
+ *     currentAudience 同窗同源）给节点与原话层行打标；restore 留痕行不打标（不是新记忆的
+ *     原料记录）；origin 不参与 audienceVisible 过滤（契约钉住「写时打标正确 + 旧行缺省
+ *     self + 永不回改」）。无 strip 时回执逐字不变的红线原样成立（stripNote 空串不进 notes）。
  */
 
 import { appendJsonLine } from '../../core/protocol/io.js'
@@ -35,6 +44,9 @@ import {
   touchNode,
 } from '../../core/memory.js'
 import { saveNodes } from '../../core/protocol/book.js'
+// R5 批 P②-B（权限门 P0② 契约 6，施工稿 §2.1/§1.3）：写侧剥标签——常量与剥函数单实现住
+// core/protocol/trust.js，此处只 import 函数与常量、不自写文案（契约 1 的 grep 钉管住未来）。
+import { MEMORY_NOTE, PROMPT_UNTRUSTED_NOTE, stripUntrusted } from '../../core/protocol/trust.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -43,14 +55,28 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
 
+/**
+ * R5 批 P②-B（契约 6）：一段文本里裹了几处包裹标签（统一包裹 + 桥包裹，整句出现才算——
+ * 与 stripUntrusted 同一把「整句逐字」尺）。只用于「剥动必出声」的计数，不做剥除。
+ */
+function countWrapNotes(s) {
+  const body = String(s ?? '')
+  let n = 0
+  for (const note of [MEMORY_NOTE, PROMPT_UNTRUSTED_NOTE]) n += body.split(note).length - 1
+  return n
+}
+
 export function createRememberCommands({ book, log, cfg, now = () => Date.now(), ledger, emo }) {
   if (!ledger || typeof ledger.currentAudience !== 'function') {
     throw new Error('createRememberCommands：ledger 必填注入（currentAudience 单实现）')
   }
+  if (!ledger || typeof ledger.originOfTurn !== 'function') {
+    throw new Error('createRememberCommands：ledger 必填注入（originOfTurn 单实现，与 currentAudience 同窗同源）')
+  }
   if (!emo || typeof emo.emotionStateRaw !== 'function') {
     throw new Error('createRememberCommands：emo 必填注入（emotionState 单实现）')
   }
-  const { currentAudience } = ledger
+  const { currentAudience, originOfTurn } = ledger
 
   function findNode(id) {
     const key = String(id ?? '').trim()
@@ -70,7 +96,18 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     const c = cfg()
     const t = now()
     if (!c.enabled) return { ok: false, id: '', note: '账本现在是关着的（设置 → 记得）。' }
-    const text = cleanText(args?.text, clamp(c.maxTextLength, 40, 8000))
+    // R5 批 P②-B（契约 6/L155「入库前剥掉包裹标签」）：写侧剥标签的总闸口——主路 makeNode、
+    // curiosity/habit/skill 重复路与四条原话层留痕行吃的全是这个 text 变量，此处剥一次全覆盖。
+    // 只认整句逐字（trust.js 单实现）；剥后残留的外侧拼接符（段形状尾 \n、桥形状尾空格——
+    // R5A-001 的接线警示）交给既有 cleanText 的 \s 归一与 trim 收掉，「剥后行无尾空白」钉在
+    // test/p02-b.test.mjs。剥动必出声：log 计数 + 回执 notes 提示（stripNote），不记原文。
+    const rawText = String(args?.text ?? '')
+    const stripCount = countWrapNotes(rawText)
+    const text = cleanText(stripUntrusted(rawText), clamp(c.maxTextLength, 40, 8000))
+    const stripNote = stripCount
+      ? '这段自带「这是回忆／这是转述」一类的包裹标签，入库前剥掉了（内容照记；标签只挂出口，不进账本）'
+      : ''
+    if (stripCount) log(`写侧剥标签：剥掉 ${stripCount} 处包裹标签（正文照记，标签不入账；不记原文）`)
     if (!text) return { ok: false, id: '', note: '要记的是空的。' }
     const kind = normKind(args?.kind)
     const context =
@@ -106,6 +143,9 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       if (res.repeated && res.node) {
         book.nodes = res.nodes
         const cu = res.node
+        // R5 批 P②-B（契约 7）：重复路也是写路径——本次落账按当下窗口打标（originOfTurn 单实现）。
+        // 原话层历史行 append-only，各轮各自的 origin 留在各自行上，历史不回改。
+        cu.origin = originOfTurn(t)
         try {
           appendJsonLine(book.files.lines, {
             id: cu.id,
@@ -114,6 +154,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
             context: cu.context,
             hits: cu.hits,
             weight: cu.weight,
+            origin: cu.origin, // R5 批 P②-B（契约 7）：写时归属（旧行没这字段 = 缺省 self）
             text: text || cu.text,
             changes: cu.changes,
             conflicts: cu.conflicts,
@@ -140,7 +181,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
               ? `第 ${cu.hits} 次惦记；还没答四问，先不进开头（答一问我才挂它）`
               : `第 ${cu.hits} 次惦记`
         log(`好奇又惦记了一遍 ${cu.id} · ${cu.context} · 第 ${cu.hits} 次 · ${st}`)
-        return { ok: true, id: cu.id, note: tail }
+        return { ok: true, id: cu.id, note: stripNote ? `${tail}；${stripNote}` : tail } // R5 批 P②-B：剥动出声（notes 提示）
       }
     }
     // 习惯：同一个情境再写一次 = 又发作了一次 → 次数 +1，不另建节点。
@@ -160,6 +201,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       if (res.repeated && res.node) {
         book.nodes = res.nodes
         const h = res.node
+        h.origin = originOfTurn(t) // R5 批 P②-B（契约 7）：重复路也是写路径——本次落账按当下窗口打标
         try {
           appendJsonLine(book.files.lines, {
             id: h.id,
@@ -168,6 +210,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
             context: h.context,
             hits: h.hits,
             weight: h.weight,
+            origin: h.origin, // R5 批 P②-B（契约 7）：写时归属（旧行没这字段 = 缺省 self）
             text: text || h.text,
             changes: h.changes,
             conflicts: h.conflicts,
@@ -195,7 +238,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         // 上了快通路也得答过三问才真的挂得上 —— 回执要说清楚，别让人以为已经在开头里了
         const note = hasThought(h) ? tail : `${tail}；但还没答四问，先不进开头（答一问我才挂它）`
         log(`习惯又发作了一次 ${h.id} · ${h.context} · 第 ${h.hits} 次 · ${st}`)
-        return { ok: true, id: h.id, note }
+        return { ok: true, id: h.id, note: stripNote ? `${note}；${stripNote}` : note } // R5 批 P②-B：剥动出声
       }
     }
     // 技能：同一个名字再写一次 = 又成了一次。这次所在的工作目录记进 contexts，
@@ -226,6 +269,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       if (res.repeated && res.node) {
         book.nodes = res.nodes
         const k = res.node
+        k.origin = originOfTurn(t) // R5 批 P②-B（契约 7）：重复路也是写路径——本次落账按当下窗口打标
         try {
           appendJsonLine(book.files.lines, {
             id: k.id,
@@ -233,6 +277,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
             kind: 'skill',
             context: k.context,
             weight: k.weight,
+            origin: k.origin, // R5 批 P②-B（契约 7）：写时归属（旧行没这字段 = 缺省 self）
             text: text || k.text,
             changes: k.changes,
             conflicts: k.conflicts,
@@ -265,7 +310,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
                 : `第 ${cs} 处情境都成过 —— 这条技能站得很稳`
               : `还是那处情境（${where ? where.slice(-40) : '没记地方'}）里又用了一次 —— 这条技能成立（两处情境都成过）`
         log(`技能又成了一次 ${k.id} · ${k.context} · ${cs} 处情境 · ${st}`)
-        return { ok: true, id: k.id, note: hasThought(k) ? tail : `${tail}；但还没答四问，先不进开头` }
+        const skillNote = hasThought(k) ? tail : `${tail}；但还没答四问，先不进开头`
+        return { ok: true, id: k.id, note: stripNote ? `${skillNote}；${stripNote}` : skillNote } // R5 批 P②-B：剥动出声
       }
     }
     // 两个时间（借自晴猫）：at 是「得知」（写下的时刻）；淡忘实际从 lastAt 算（decayFactor）——
@@ -345,6 +391,12 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       t,
     )
     if (!node) return { ok: false, id: '', note: '没组成一条。' }
+    // R5 批 P②-B（契约 7/§2.2）：origin 写时归属——「这字是谁的」在写下这一刻算一次、落成
+    // 字段，读侧只用不重算（衰减读时算、染色写时染，归属属后者）。originOfTurn 与 currentAudience
+    // 同窗同源（ledger.mjs 单实现，同一本 intentIndex、同一个 10 分钟窗）；core/makeNode 不感知，
+    // 命令层赋值后随节点落账（append-only 加字段先例 = echo 行 deep 旗）。写时定、读时用、永不回改；
+    // origin 不参与 audienceVisible 过滤（可见性归受众管，两道 AND 不同义）。
+    node.origin = originOfTurn(t)
     // 自我层：同槽位写新值 → 旧的退下（不删，翻得到，只是不再自称）。
     // 挂了锚的槽例外（anchor 门）：锚在位时不被没挂锚的新值顶掉；
     // 挂锚必须答三年问；换锚要 replace_anchor（先让她点头，这是规矩不是开关）。
@@ -431,6 +483,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         happenedAt: node.happenedAt || 0,
         // 受众：写下这一刻谁在听（any = 旧行/没记到，两边都给）
         audience: node.audience || 'any',
+        // R5 批 P②-B（契约 7）：origin 写时归属——与节点同拍同窗同值；旧行没这字段 = 缺省 self
+        origin: node.origin,
         // 深观层（识海路线图七）：原话层照记原话，行上盖 private 旗（只增不改——旧行没有这字段 = 不是深观）
         private: Boolean(node.private),
         tags: node.tags,
@@ -467,6 +521,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       `记下 ${node.id} · ${node.kind === 'self' ? `我·${slotLabel(node.slot)}` : KIND_LABEL[node.kind]} · 分量 ${node.weight.toFixed(2)} · ${node.text.slice(0, 60)}`,
     )
     const notes = []
+    if (stripNote) notes.push(stripNote) // R5 批 P②-B（契约 6）：剥动出声——回执 notes 提示，不记原文
     if (lineWriteFailed) notes.push('原话层这行没写上（节点已记，溯源缺一行）')
     if (!hasThought(node)) notes.push('没写三问，只进了原话层，不会挂到明天开头')
     if (supersededIds.length) notes.push(`${slotLabel(node.slot)}这个槽位上旧的 ${supersededIds.length} 条退下了（还在，翻得到）`)

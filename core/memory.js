@@ -284,7 +284,7 @@ export function makeNode(input = {}, now = Date.now()) {
         .map((t) => cleanText(t, 40))
         .filter(Boolean)
         .slice(0, 8)
-  return {
+  const node = {
     id: cleanText(src.id, 40) || makeId(now, text.slice(0, 12)),
     at: Number(src.at) || now,
     lastAt: Number(src.lastAt) || Number(src.at) || now,
@@ -419,6 +419,16 @@ export function makeNode(input = {}, now = Date.now()) {
     supersededBy: cleanText(src.supersededBy, 40),
     supersededAt: Number(src.supersededAt) || 0,
   }
+  /**
+   * 来源归属（R5 批 P②-B 契约 7 / ADR-0011）：写下这一刻「这字是谁的」——
+   * self（她的笔，旧行缺省）/ companion（私聊来话经她掂量）/ group（群轮）/ third（枚举保留，v1 永不产出）。
+   * 写时定、读时用、永不回改——moodAt/audience/private 的写时语义家族第四员；
+   * v1 读侧零消费（origin 不参与 audienceVisible——可见性归受众、归属归 origin，两道 AND）。
+   * R5 钉（批 P②-B 裁定）：透传走「白名单内才上键」——未打标条目（n_/w_/旧行）保持无字段 =
+   * 缺省 self 语义；加载路径（normNode→makeNode）经此保真，重启+saveNodes 不再洗掉来源归属。
+   */
+  if (['self', 'companion', 'group', 'third'].includes(src.origin)) node.origin = src.origin
+  return node
 }
 
 /** 写入四问里答上任意一条，才算「想过了」，才配挂到明天开头。（第四问 known：知道了本身也算想过） */

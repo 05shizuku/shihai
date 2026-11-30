@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, pullIntent, refreshEmotion, sproutToBody } from '../../core/protocol/book.js'
-import { makeNode } from '../../core/memory.js'
+import { makeNode, normNode } from '../../core/memory.js'
 
 const MIN = 60_000
 const T0 = Date.parse('2026-11-25T02:00:00.000Z')
@@ -306,6 +306,17 @@ test('R2 钉（R1A-05）：pullFast 成功后 fastRaw 镜像同步追加，读�
     rmSync(join(bookDir, 'fast.jsonl'), { force: true })
     assert.equal(book.fastRaw.length, 2, '镜像不随副本文件消失（内存口径）')
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('R5 钉（批 P②-B 裁定）：makeNode 透传 src.origin——重启加载（normNode→makeNode）不再洗掉来源归属', () => {
+  const n = makeNode({ text: '私聊轮写下的条', origin: 'companion' }, T0)
+  assert.equal(n.origin, 'companion', '写入路径透传')
+  const n2 = normNode({ ...n, id: 'r_x' }, T0)
+  assert.equal(n2.origin, 'companion', '加载路径（normNode→makeNode）不洗字段——重启后 saveNodes 不再抹掉')
+  const n3 = makeNode({ text: '没有 origin 的旧行' }, T0)
+  assert.equal(n3.origin, undefined, '旧行/未打标 = 无字段 = 缺省 self 语义（JSON 落盘即无字段，旧行字节级不动）')
+  const n4 = makeNode({ text: '伪造 origin', origin: 'hacker' }, T0)
+  assert.equal(n4.origin, undefined, '四档白名单外的值不透传')
 })
 
 test('R3 钉（R3A-001）：pullIntent 的 intentRaw 镜像存归一化事件（非桥裸行）——读取面再归一不再变形', () => {
