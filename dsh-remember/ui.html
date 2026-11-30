@@ -62,8 +62,9 @@
     padding:0 12px 12px; }
   #downstrip .panel { position:relative; max-height:200px; overflow:auto; }
   /* 星档案（右栏）：点星拉近后在这里摊开——上面档案可滚，下面时间线定高 */
-  #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 264px); overflow:auto; scrollbar-width:thin; }
-  #p-tl { right:14px; bottom:14px; width:330px; max-height:170px; overflow:auto; }
+  #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 416px); overflow:auto; scrollbar-width:thin; }
+  /* 时间线钉右栏星档案之下、底部条（downstrip 最高 200+12）之上——原 bottom:14 与上次的笔记同区叠放（R6 修） */
+  #p-tl { right:14px; bottom:224px; width:330px; max-height:170px; overflow:auto; }
   .sd-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px; }
   .kindchip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11px;
     border:1px solid var(--line); background:rgba(108,92,231,.1); }
