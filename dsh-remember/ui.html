@@ -213,6 +213,9 @@
   var projected = []     // 每帧的屏幕投影（拾取与调试口共用）
   var lastErr = null
   var lastTs = 0
+  // R6 性能：帧率与帧号——待机自转慢到 30fps 与 60fps 观感无差（0.0072 rad/s），交互态全速
+  var lastFrame = 0
+  var frameNo = 0
   var lastDetailSig = null
 
   function $(id) { return document.getElementById(id) }
@@ -448,7 +451,15 @@
     else frameSpiral(ts, dt)
   }
   function draw(ts) {
-    try { step(ts || 0) } catch (err) { lastErr = String((err && err.stack) || err) }
+    try {
+      // R6 性能：待机帧率上限 30fps（自转/闪烁皆慢动效，视觉无差），拖动/镜头动画/悬停/选中全速
+      var busy = dragging || anim || hoveredId || S.selected
+      if ((ts || 0) - lastFrame >= (busy ? 0 : 33)) {
+        lastFrame = ts || 0
+        frameNo++
+        step(ts || 0)
+      }
+    } catch (err) { lastErr = String((err && err.stack) || err) }
     requestAnimationFrame(draw)
   }
 
@@ -535,11 +546,14 @@
     drawNodes(project(items, vc, cam), ts, w, h)
   }
 
-  /** 连线：每条关系一根线。悬停/选中的那几根亮起来，选中时其余的压暗——一眼看出它牵着谁。 */
+  /** 连线：每条关系一根线。悬停/选中的那几根亮起来，选中时其余的压暗——一眼看出它牵着谁。
+   *  R6 性能：按（关系色×亮暗×深度档）批 stroke——逐边 stroke 每帧几百次调用是第二热点，
+   *  同批一次 beginPath/全部 moveTo-lineTo/一次 stroke，深度并成三档（视觉不可辨）。 */
   function drawEdges(pts, w, h) {
     if (!rel.edges.length) return
     var onScreen = {}
     for (var i = 0; i < pts.length; i++) onScreen[pts[i].star.id] = pts[i]
+    var batches = {}
     for (var e = 0; e < rel.edges.length; e++) {
       var ed = rel.edges[e]
       var a = onScreen[ed.a], b = onScreen[ed.b]
@@ -548,14 +562,27 @@
       var style = REL[ed.rel] || REL.ref
       var on = hoveredId === ed.a || hoveredId === ed.b || S.selected === ed.a || S.selected === ed.b
       var depth = Math.max(0.55, Math.min(1.25, (a.scale + b.scale) / 2))
-      ctx.globalAlpha = Math.min(1, style.alpha * depth * (on ? 2.6 : S.selected ? 0.2 : 1))
-      ctx.strokeStyle = style.color
-      ctx.lineWidth = on ? 1.7 : 0.9
-      if (style.dash) ctx.setLineDash(style.dash)
-      if (on) { ctx.shadowColor = style.color; ctx.shadowBlur = 7 }
-      ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke()
+      var dB = depth < 0.8 ? 0 : depth < 1.05 ? 1 : 2
+      var key = ed.rel + '|' + (on ? 1 : 0) + '|' + dB
+      var seg = batches[key]
+      if (!seg) seg = batches[key] = { style: style, on: on, depth: [0.55, 0.9, 1.25][dB], segs: [] }
+      seg.segs.push(a, b)
+    }
+    for (var k in batches) {
+      var bt = batches[k]
+      ctx.globalAlpha = Math.min(1, bt.style.alpha * bt.depth * (bt.on ? 2.6 : S.selected ? 0.2 : 1))
+      ctx.strokeStyle = bt.style.color
+      ctx.lineWidth = bt.on ? 1.7 : 0.9
+      if (bt.style.dash) ctx.setLineDash(bt.style.dash)
+      if (bt.on) { ctx.shadowColor = bt.style.color; ctx.shadowBlur = 7 }
+      ctx.beginPath()
+      for (var s = 0; s < bt.segs.length; s += 2) {
+        ctx.moveTo(bt.segs[s].sx, bt.segs[s].sy)
+        ctx.lineTo(bt.segs[s + 1].sx, bt.segs[s + 1].sy)
+      }
+      ctx.stroke()
       ctx.shadowBlur = 0
-      if (style.dash) ctx.setLineDash([])
+      if (bt.style.dash) ctx.setLineDash([])
     }
     ctx.globalAlpha = 1
   }
@@ -572,6 +599,36 @@
   }
 
   /** 节点（深度序）。选中：放大 + 光晕 + 全文标签；它的邻居亮着、带关系色的环；其余压暗。 */
+  // R6 性能：辉光精灵预渲染——逐星 shadowBlur 是 Canvas 最贵的操作（每帧 300+ 次），
+  // 每种颜色预渲染一张柔光贴图，drawImage 按激活度缩放贴上去（观感同形：实心核+柔光晕）。
+  // 环境不支持（测试沙箱的假 document 没有 createElement）→ 缓存 null，回退逐星 shadowBlur。
+  var glowCache = {}
+  function glowSprite(color) {
+    if (color in glowCache) return glowCache[color] || null
+    try {
+      var sp = document.createElement('canvas')
+      sp.width = sp.height = 64
+      var g = sp.getContext && sp.getContext('2d')
+      if (!g || typeof g.createRadialGradient !== 'function') throw new Error('no 2d')
+      var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+      grad.addColorStop(0, color)
+      grad.addColorStop(0.28, color)
+      grad.addColorStop(1, 'rgba(0,0,0,0)')
+      g.fillStyle = grad
+      g.beginPath()
+      g.arc(32, 32, 32, 0, Math.PI * 2)
+      g.fill()
+      glowCache[color] = sp
+      return sp
+    } catch {
+      glowCache[color] = null
+      return null
+    }
+  }
+
+  // R6 性能：标签文本按星 id 跨帧缓存——pts 每帧重建对象，标签布局降频帧（1/3）靠它续命
+  var labelCache = {}
+
   function drawNodes(pts, ts, w, h) {
     projected = []
     var nbr = S.selected && rel.adj[S.selected] ? rel.adj[S.selected] : null
@@ -591,32 +648,36 @@
       if (hasSel && !isSel && !nbrRel[st.id]) p.alpha *= 0.38
       p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st)
       p.r = Math.max(12, p.size + 9)
-      p.label = null
     }
-    // 第二遍：标签排位——选中 > Amikar/悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）
-    function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
-    var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
-    var placed = [], others = 0
-    for (var o = 0; o < order.length; o++) {
-      var p2 = order[o]
-      var r = rank(p2)
-      if (r === 3 && (hasSel || others >= 12)) continue
-      if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
-      var lines = wrapLabel(p2.star.text, r === 0 ? 18 : 14, r === 0 ? 3 : 1)
-      if (!lines.length) continue
-      var wide = r === 0
-      var lh = wide ? 17 : 15
-      var lw = p2.r + (wide ? 12 : 6) + Math.max.apply(null, lines.map(function (l) { return l.length })) * (wide ? 13 : 11)
-      var box = { x1: p2.sx, y1: p2.sy - lines.length * lh / 2 - 2, x2: p2.sx + lw, y2: p2.sy + lines.length * lh / 2 + 2 }
-      var clash = false
-      for (var b = 0; b < placed.length; b++) {
-        var q2 = placed[b]
-        if (box.x1 < q2.x2 && box.x2 > q2.x1 && box.y1 < q2.y2 && box.y2 > q2.y1) { clash = true; break }
+    // 第二遍：标签排位——选中 > Amikar/悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）。
+    // R6 性能：布局降频到 1/3 帧（交互帧全跑）——文本按 id 进 labelCache，跳帧复用，位移照常跟手
+    var doLabels = frameNo % 3 === 0 || hasSel || !!hoveredId
+    if (doLabels) {
+      function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
+      var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
+      var placed = [], others = 0
+      for (var o = 0; o < order.length; o++) {
+        var p2 = order[o]
+        var r = rank(p2)
+        if (r === 3 && (hasSel || others >= 12)) continue
+        if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
+        var lines = wrapLabel(p2.star.text, r === 0 ? 18 : 14, r === 0 ? 3 : 1)
+        if (!lines.length) continue
+        var wide = r === 0
+        var lh = wide ? 17 : 15
+        var lw = p2.r + (wide ? 12 : 6) + Math.max.apply(null, lines.map(function (l) { return l.length })) * (wide ? 13 : 11)
+        var box = { x1: p2.sx, y1: p2.sy - lines.length * lh / 2 - 2, x2: p2.sx + lw, y2: p2.sy + lines.length * lh / 2 + 2 }
+        var clash = false
+        for (var b = 0; b < placed.length; b++) {
+          var q2 = placed[b]
+          if (box.x1 < q2.x2 && box.x2 > q2.x1 && box.y1 < q2.y2 && box.y2 > q2.y1) { clash = true; break }
+        }
+        if (clash && r !== 0) continue
+        placed.push(box)
+        if (r === 3) others++
+        p2.label = lines
+        labelCache[p2.star.id] = lines
       }
-      if (clash && r !== 0) continue
-      placed.push(box)
-      if (r === 3) others++
-      p2.label = lines
     }
     // 第三遍：按深度画
     for (var k = 0; k < pts.length; k++) {
@@ -637,10 +698,18 @@
         ctx.beginPath(); ctx.arc(p3.sx, p3.sy, 34, 0, Math.PI * 2); ctx.fill()
       }
       ctx.globalAlpha = Math.max(0.05, Math.min(1, p3.alpha))
-      if (!p3.dead) { ctx.shadowColor = p3.color; ctx.shadowBlur = (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom) }
+      var glowSp = p3.dead ? null : glowSprite(p3.color)
+      if (glowSp) {
+        // R6 性能：辉光精灵替代逐星 shadowBlur——柔光半径对齐旧观感（size + (5+act*12)×系数）
+        var sr = p3.size + (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom)
+        ctx.drawImage(glowSp, p3.sx - sr, p3.sy - sr, sr * 2, sr * 2)
+      } else if (!p3.dead) {
+        ctx.shadowColor = p3.color
+        ctx.shadowBlur = (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom)
+      }
       ctx.fillStyle = p3.color
       ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size), 0, Math.PI * 2); ctx.fill()
-      ctx.shadowBlur = 0
+      if (!glowSp) ctx.shadowBlur = 0
       // 深观层空心圆
       if (p3.star.private) {
         ctx.strokeStyle = p3.color; ctx.lineWidth = 1.2
@@ -667,6 +736,7 @@
           ctx.globalAlpha = 1
         }
       }
+      if (!p3.label && !doLabels) p3.label = labelCache[p3.star.id] || null
       if (p3.label) {
         var wide2 = p3.isSel
         ctx.font = (wide2 ? '600 13px ' : '11px ') + '"Microsoft YaHei", "Segoe UI", sans-serif'
