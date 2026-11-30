@@ -34,7 +34,7 @@ import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { EDITABLE } from '../dsh-remember/lib/config.js'
@@ -154,12 +154,16 @@ export async function startServer(opts = {}) {
   const lock = claimInstance(dataDir, { takeover: false })
   if (lock.stale) log(`单例闸：发现陈旧锁（持锁进程已死），按陈旧锁接管：${lock.lockFile}`)
 
+  // R6A-002：bodyDir 配置驱动（与 inline 同源语义——bodyDir 配置优先，相对按 home 解析，缺省 .dsh-body；
+  // 早读 config.json（createRuntimeInit 的 getCfg 同一份文件），在役 service 形态下 bodyDir 不再静默无效）
+  const earlyBodyDir = String(readJsonSafe(join(dataDir, 'config.json'), {})?.bodyDir ?? '').trim()
+  const bodyHome = earlyBodyDir ? (isAbsolute(earlyBodyDir) ? earlyBodyDir : join(home, earlyBodyDir)) : join(home, '.dsh-body')
   // Book：账本协议的显式状态（与 inline 同一个 createBook、同一组注入）
   const book = createBook({
     dataDir,
     log,
     dshHome: home,
-    bodyHome: join(home, '.dsh-body'), // 批 D11 同款：身体家目录推导（dsh-body 自定义 dataDir 会跟丢，R1A-06 在账）
+    bodyHome,
     rememberTag: 'dsh-remember',
     bodySourceTag: 'dsh-body',
   })

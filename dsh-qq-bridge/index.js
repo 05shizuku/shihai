@@ -13,7 +13,7 @@
  * 群友问「为什么戳你不理我」，这是给她的回音。
  */
 
-import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸
+import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸；R6 顺延（R3A-005）：readdirSync/rmSync 供留证清扫用
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1032,6 +1032,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const groupFlowEnabled = cfg.groupFlow === true
   const GROUP_WINDOW_MS = 8 * 60 * 1000
   const GROUP_FLOW_CACHE_MAX = 20
+  // R6 顺延（R3A-005，2026-11-30）：失败留证只留最新 10 份 —— dumpFailedFlow 落证时顺手清扫
+  // （按文件名里的毫秒时间戳排序，超出删除，清扫数进日志）。prompt 长期失败时留证文件随失败
+  // 次数线性涨（R1B-11 修法面只写不清的残留物家族，与 R1C-23 tmp 清理同族）。
+  const FAILED_FLOW_KEEP = 10
   const topicWindows = new Map()   // groupId -> { expiresAt }
   const topicFlowCache = new Map() // groupId -> [ {nickname, userId, text, media, at} ]
   if (groupFlowEnabled) log(`群参与 v1：已启用（窗 ${GROUP_WINDOW_MS / 1000} 秒，缓存上限 ${GROUP_FLOW_CACHE_MAX} 条）`)
@@ -1077,7 +1081,28 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         at: Date.now(),
         entries: cache
       })
-      log(`群流结算失败留证：${cache.length} 条 → ${file}`)
+      // R6 顺延（R3A-005，2026-11-30）：落证时顺手清扫 —— 只留最新 10 份（按文件名时间戳排序，
+      // 超出删除），清扫数进日志。清扫失败不影响留证本体；删不动的那份留给下一次落证再扫。
+      let swept = 0
+      try {
+        const dumps = []
+        for (const name of readdirSync(homeDir)) {
+          const m = /^flow-failed-(\d{13})\.json$/.exec(name)
+          if (m) dumps.push({ name, ts: Number(m[1]) })
+        }
+        dumps.sort((a, b) => b.ts - a.ts)
+        for (const d of dumps.slice(FAILED_FLOW_KEEP)) {
+          try {
+            rmSync(join(homeDir, d.name), { force: true })
+            swept += 1
+          } catch {
+            /* 删不动留到下拍 */
+          }
+        }
+      } catch {
+        /* 目录读不动就算了，留证本体已落 */
+      }
+      log(`群流结算失败留证：${cache.length} 条 → ${file}${swept ? `；清扫旧留证 ${swept} 份（只留最新 ${FAILED_FLOW_KEEP} 份）` : ''}`)
     } catch (dumpErr) {
       log(`群流结算失败且留证也失败（群 ${groupId}）：${dumpErr?.message ?? dumpErr}`)
     }

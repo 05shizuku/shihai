@@ -376,7 +376,7 @@ export function pullFast(book, now, cfg, source) {
     }
     book.cursor.fast = nextCursor
   } else if (failed && got.reset) {
-    const nextCursor = { source, offset: 0, at: now, copied: Number(state.copied) || 0 }
+    const nextCursor = { source, offset: 0, at: now, copied: (Number(state.copied) || 0) + added } // R6 顺延（R3A-002）：失败+reset 拍的 copied 也带上本拍已成功抄的行数——三处口径对齐（:370/:477 同式；纯游标文件内部计数，无逻辑消费者）
     try {
       atomicWriteJson(book.files.fastCursor, nextCursor)
     } catch (err) {

@@ -573,6 +573,7 @@ window.__ModuleLoader__.load({
       curiosityLimit: '3',
       fastEnabled: true,
       fastSource: '',
+      bodyDir: '', // R6 顺延（R1A-06）：身体家目录（留空 = 默认 .dsh-body；改后重载生效）
       fastMaxEvents: '500',
       intentEnabled: true,
       intentSource: '',
@@ -659,6 +660,7 @@ window.__ModuleLoader__.load({
         curiosityLimit: String(cfg.curiosityLimit ?? ''),
         fastEnabled: cfg.fastEnabled !== false,
         fastSource: String(cfg.fastSource ?? ''),
+        bodyDir: String(cfg.bodyDir ?? ''), // R6 顺延（R1A-06）：身体家目录进表单（与 EDITABLE 1:1）
         fastMaxEvents: String(cfg.fastMaxEvents ?? ''),
         intentEnabled: cfg.intentEnabled !== false,
         intentSource: String(cfg.intentSource ?? ''),
@@ -728,6 +730,7 @@ window.__ModuleLoader__.load({
         curiosityLimit: numOrClear(form?.curiosityLimit),
         fastEnabled: Boolean(form?.fastEnabled),
         fastSource: String(form?.fastSource ?? '').trim(),
+        bodyDir: String(form?.bodyDir ?? '').trim(), // R6 顺延（R1A-06）：保存不打折（与 EDITABLE 1:1）
         fastMaxEvents: numOrClear(form?.fastMaxEvents),
         intentEnabled: Boolean(form?.intentEnabled),
         intentSource: String(form?.intentSource ?? '').trim(),
@@ -1355,9 +1358,10 @@ window.__ModuleLoader__.load({
         h('input', { className: 'shihai-input', style: { width }, value: String(form?.[key] ?? ''), placeholder, onChange: (e) => setForm({ ...form, [key]: e.target.value }) }),
         hint ? h('span', { className: 'shihai-sub' }, hint) : null)
 
-      // 组一 身心之间（10 键，默认开）：抄送、叫醒、心头一动
+      // 组一 身心之间（13 键，默认开）：抄送、叫醒、心头一动
       const bodyGroup = [
         toggle('fastEnabled', form?.fastEnabled !== false, '读 dsh-body 的快层事件（只读抄一份，不变成记忆）'),
+        field('bodyDir', '身体家目录', '（留空 = 默认 .dsh-body；dsh-body 配了自定义 dataDir 时填同一个，执受才不写错家；改后重载生效）', 340), // R6 顺延（R1A-06）
         field('fastSource', '事件文件', '（留空 = 自动找 body 家）', 340),
         field('fastMaxEvents', '最多留几条', '条（0–5000，超出的沉在文件里还翻得到）', 64),
         toggle('sproutBodyEnabled', form?.sproutBodyEnabled !== false, '执受反射弧——带情绪的现行通知身体（心头一动）'),

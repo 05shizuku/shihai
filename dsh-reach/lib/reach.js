@@ -273,6 +273,21 @@ export function renderGreetPrompt(greet) {
 /** 心事灯的默认保质期（毫秒）：超过说明灯是旧的，不叫 */
 const URGE_FRESH_MS_DEFAULT = 10 * 60 * 1000
 
+// R6 顺延（R3A-009，2026-11-30）：灯窗读取面归一化 —— 上游 mergeConfig（index.js 侧）只洗
+// checkInWindow*，lampWindow* 的垃圾值此前原样透传 → parseHHMM=null → 双 null → 时段闸整体
+// 跳过（24h 全窗 = 安静段保护静默失效，fail-open 是 R3A-009 的病根）。现在逐键归一：键在但
+// 解析不了 → 回退安全默认（07:30/23:30，安静段 23:30–07:30 的补集，约定档）；键缺省保持旧
+// 兼容（借 checkInWindow*，与 R1C-04 的 ?? 口径一致）；两层都拿不到合法值也落默认 —— 时段闸
+// 从此不可能被垃圾值静默跳过。
+const LAMP_WINDOW_FALLBACK_START = '07:30' // 与 index.js DEFAULTS.lampWindowStart 同值（约定档；改一处必改两处）
+const LAMP_WINDOW_FALLBACK_END = '23:30' // 与 index.js DEFAULTS.lampWindowEnd 同值
+
+function lampWindowMinutes(cfg) {
+  const start = parseHHMM(cfg.lampWindowStart !== undefined ? cfg.lampWindowStart : cfg.checkInWindowStart)
+  const end = parseHHMM(cfg.lampWindowEnd !== undefined ? cfg.lampWindowEnd : cfg.checkInWindowEnd)
+  return [start ?? parseHHMM(LAMP_WINDOW_FALLBACK_START), end ?? parseHHMM(LAMP_WINDOW_FALLBACK_END)]
+}
+
 /**
  * 认 amikar 家里心事检查写的那盏灯（state/urge.json）。
  * 只读不写：灯是 urge.mjs 的（单写者），插件只负责「看见了就叫」。
@@ -293,8 +308,8 @@ export function parseUrge(obj, now = Date.now(), cfg = {}) {
   // R1（R1C-04）：改用灯窗（lampWindow*，默认 07:30–23:30 对齐安静段约定，支持跨夜）——
   // 旧口径借空手回合的主动窗（09:00–23:00），窗差时段（07:30–09:00 / 23:00–23:30）亮的灯
   // 因保鲜 30 分钟 < 窗差而结构性丢失（早间问候/心事按日丢）。
-  const lampStart = parseHHMM(cfg.lampWindowStart ?? cfg.checkInWindowStart)
-  const lampEnd = parseHHMM(cfg.lampWindowEnd ?? cfg.checkInWindowEnd)
+  // R6 顺延（R3A-009）：灯窗读取面归一化 —— 垃圾值回退安全默认，时段闸不再被跳过（见 lampWindowMinutes）。
+  const [lampStart, lampEnd] = lampWindowMinutes(cfg)
   if (lampStart != null && lampEnd != null) {
     const m = minutesOfDay(new Date(Number(now)))
     const inLamp = lampStart <= lampEnd
@@ -335,8 +350,8 @@ export function parseGreet(obj, now = Date.now(), cfg = {}) {
   if (!Number.isFinite(lampAt) || lampAt > now + 60_000 || now - lampAt > freshMs) return { ok: false, why: '灯是旧的（问候延后一轮，30 分钟内有效）' }
   if (!String(obj.token ?? '').trim()) return { ok: false, why: '这盏灯没有票号' }
   // R1（R1C-04）：灯窗（同 parseUrge）—— 对齐安静段约定，支持跨夜
-  const lampStart = parseHHMM(cfg.lampWindowStart ?? cfg.checkInWindowStart)
-  const lampEnd = parseHHMM(cfg.lampWindowEnd ?? cfg.checkInWindowEnd)
+  // R6 顺延（R3A-009）：灯窗读取面归一化 —— 垃圾值回退安全默认，时段闸不再被跳过（见 lampWindowMinutes）。
+  const [lampStart, lampEnd] = lampWindowMinutes(cfg)
   if (lampStart != null && lampEnd != null) {
     const m = minutesOfDay(new Date(Number(now)))
     const inLamp = lampStart <= lampEnd
@@ -466,6 +481,11 @@ export const EDITABLE = {
   checkInEveryMinutes: [15, 1440, 'int'],
   checkInWindowStart: 'hhmm',
   checkInWindowEnd: 'hhmm',
+  /** R6 顺延（R3A-009，2026-11-30）：灯窗进白名单 —— R1C-04 引入的 lampWindow* 此前只进
+   *  DEFAULTS 与 README，设置页改不动（applyConfigPatch 以「不是可改的字段」拒），手改
+   *  config.json 的垃圾值也没有归一化口（归一化落在本文件 lampWindowMinutes）。 */
+  lampWindowStart: 'hhmm',
+  lampWindowEnd: 'hhmm',
   /** 主动唤醒的共享池：空手 + 心事灯一道上限（2026-11-17 并账，旧的两个上限退役） */
   maxWakePerDay: [0, 48, 'int'],
   checkInMinQuietMinutes: [0, 1440, 'int'],

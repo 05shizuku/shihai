@@ -217,6 +217,7 @@ window.__ModuleLoader__.load({
       const EDITABLE_KEYS = [
         'enabled', 'checkInEnabled', 'urgeEnabled', 'debug',
         'checkInWindowStart', 'checkInWindowEnd', 'checkInEveryMinutes', 'maxWakePerDay',
+        'lampWindowStart', 'lampWindowEnd', // R6 顺延（R3A-009，2026-11-30）：灯窗进表单（与 EDITABLE 白名单 1:1）
         'checkInMinQuietMinutes', 'idleMinutes', 'maxTextLength',
         'urgeCooldownMinutes', 'urgeFile', 'greetFile', // R2（R1C-21，2026-11-29）：问候灯文件进表单
         'allowRoots', 'targetRoot', 'denyRoots',
@@ -389,6 +390,16 @@ window.__ModuleLoader__.load({
             h('span', { style: C.sub }, '每'),
             h('input', { style: { ...C.input, minWidth: 64 }, type: 'number', value: cur.checkInEveryMinutes ?? 360, onChange: (ev) => setField('checkInEveryMinutes', Number(ev.target.value)) }),
             h('span', { style: C.sub }, '分钟'),
+          ),
+          // R6 顺延（R3A-009，2026-11-30）：灯窗（问候/心事灯的时段双保险窗）进表单，行样式对齐 checkInWindow*
+          h(
+            'div',
+            { style: C.row },
+            h('span', { style: C.sub }, '灯窗'),
+            h('input', { style: { ...C.input, minWidth: 64 }, value: cur.lampWindowStart ?? '07:30', onChange: (ev) => setField('lampWindowStart', ev.target.value) }),
+            h('span', { style: C.sub }, '–'),
+            h('input', { style: { ...C.input, minWidth: 64 }, value: cur.lampWindowEnd ?? '23:30', onChange: (ev) => setField('lampWindowEnd', ev.target.value) }),
+            h('span', { style: C.sub }, '（问候/心事灯只在此时段叫，支持跨夜）'),
           ),
           h(
             'div',

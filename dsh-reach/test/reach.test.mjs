@@ -336,6 +336,18 @@ test('R2 钉（R1C-21）：applyConfigPatch 认 greetFile（path 型，多目录
   assert.ok(bad.rejected.some((x) => x.key === 'greetFile'), '多目录串照拒（path 只收一个）')
 })
 
+// R6 钉（R3A-009，2026-11-30）：lampWindowStart/End 进 EDITABLE（hhmm 型）—— R1C-04 引入的
+// 灯窗此前只进 DEFAULTS 与 README，设置页改不动（applyConfigPatch 以「不是可改的字段」拒）。
+test('R6 钉（R3A-009）：applyConfigPatch 认 lampWindowStart/End（hhmm 归一化，垃圾拒）', () => {
+  const r = applyConfigPatch({ overrides: {}, effective: {}, patch: { lampWindowStart: '7:5', lampWindowEnd: '23:30' } })
+  assert.equal(r.ok, true)
+  assert.equal(r.overrides.lampWindowStart, '07:05', '宽松写法归一化落盘')
+  assert.equal(r.overrides.lampWindowEnd, '23:30')
+  const bad = applyConfigPatch({ overrides: {}, effective: {}, patch: { lampWindowStart: '25:00' } })
+  assert.equal(bad.ok, false)
+  assert.ok(bad.rejected.some((x) => x.key === 'lampWindowStart'), '越界时刻照拒')
+})
+
 // ---------------------------------------------------------------- 配置补丁
 
 test('applyConfigPatch：不认识的字段和坏值都拒，并说理由', () => {

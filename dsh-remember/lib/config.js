@@ -40,6 +40,10 @@ export const EDITABLE = {
   curiosityMaxChars: 'number',
   /** 活跃表上同时留几条好奇（超出的沉进账本里） */
   curiosityLimit: 'number',
+  /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
+   *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
+   *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
+  bodyDir: 'text',
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: 'boolean',
   /** 快层事件流在哪（留空 = 找 dsh-body 那边的 body-events.jsonl） */

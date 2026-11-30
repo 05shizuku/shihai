@@ -261,6 +261,36 @@ test('R1 钉（R1A-01）：副本写不进去 → 本拍止步游标不越位；
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+// R6 钉（R3A-002，2026-11-30）：失败拍的 copied 计数三口径统一为「累计实抄数」。
+// 本钉盖可构造面（reset+全败拍：copied 照搬累计值，不归零不丢账；拆堵后补抄照常累计）；
+// added>0 且失败的半批态与 R1A-01 的精确门同族黑盒注不进（见上方 :211 注），
+// 补丁本体（pullFast :379 失败+reset 拍补 +added，与 pullIntent :477 同式）由 lead 落刀，代码评审合盖。
+test('R6 钉（R3A-002）：reset+全败拍的游标 copied 照搬累计值；拆堵后补抄照常累计', () => {
+  const { dir, bookDir, book, cfg } = fastRig('book-curcopy-')
+  try {
+    const srcFile = join(dir, 'body-events.jsonl')
+    const copyFile = join(bookDir, 'fast.jsonl')
+    writeFileSync(srcFile, [fastRow(T0 + 1000, '吃了一口'), fastRow(T0 + 2000, '又添了饭')].join('\n') + '\n')
+    assert.equal(pullFast(book, T0 + 3000, cfg, srcFile), 2, '首拍两行全抄')
+    assert.equal(cursorOf(bookDir).copied, 2, '成功拍：copied=2（累计实抄）')
+    // reset + 全败：源裁旧重写（新文件必须真的更短 → reset 前提）+ 副本只读（新行 append 必败）。
+    // 新行文本刻意比旧行短（1 字 vs 4 字），保证重写后总长 < size1，reset 才成立。
+    const size1 = statSync(srcFile).size
+    writeFileSync(srcFile, [fastRow(T0 + 1000, '吃了一口'), fastRow(T0 + 2000, '饿')].join('\n') + '\n')
+    assert.ok(statSync(srcFile).size < size1, '构造 reset 前提：新文件更短')
+    chmodSync(copyFile, 0o444)
+    assert.equal(pullFast(book, T0 + 4000, cfg, srcFile), 0, '失败拍：added=0（首行已抄过去重，新行 append 必败）')
+    const cur = cursorOf(bookDir)
+    assert.equal(cur.offset, 0, 'reset+失败：游标归 0 重头重抄（R1A-01 语义）')
+    assert.equal(cur.copied, 2, 'R3A-002：copied 照搬累计值——失败拍不归零不丢账（式 = (old||0)+added）')
+    chmodSync(copyFile, 0o644) // 拆堵
+    assert.equal(pullFast(book, T0 + 5000, cfg, srcFile), 1, '拆堵后重抄：失败那行补上')
+    const cur2 = cursorOf(bookDir)
+    assert.equal(cur2.offset, statSync(srcFile).size, '游标钉到新文件尾')
+    assert.equal(cur2.copied, 3, 'copied 累计实抄（2 + 补抄 1）')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('R1 钉（R1A-02）：emotion.jsonl 同 id 双行（双实例残留）→ 整读去重，折算不再双计', () => {
   const dir = mkdtempSync(join(tmpdir(), 'book-emodup-'))
   try {

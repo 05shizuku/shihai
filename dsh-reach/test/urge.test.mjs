@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { parseUrge, renderUrgeText, TRIGGER_URGE } from '../lib/reach.js'
+import { parseGreet, parseUrge, renderUrgeText, TRIGGER_URGE } from '../lib/reach.js' // R6 顺延（R3A-009）：parseGreet 同款归一钉
 
 const MINUTE = 60 * 1000
 const now = new Date(2026, 10, 16, 17, 0, 0, 0).getTime() // 2026-11-16 17:00
@@ -82,6 +82,26 @@ test('parseUrge：跨夜时段的凌晨也认（06:30 之后）', () => {
   const dawn = new Date(2026, 10, 17, 6, 45, 0, 0).getTime()
   const r = parseUrge(lamp({ at: dawn - MINUTE }), dawn, cfg)
   assert.equal(r.ok, true)
+})
+
+// R6 顺延（R3A-009，2026-11-30）：灯窗垃圾值此前透传成 null → 双 null → 时段闸整体跳过
+// （24h 全窗 fail-open）。归一化后：垃圾值逐键回退安全默认 07:30–23:30（不是借 checkIn 窗、
+// 也不是跳闸）。checkIn 窗故意收窄成 09:00–23:00，用 23:15（默认窗内、checkIn 窗外）区分回退落点。
+test('R6（R3A-009）：lampWindow* 垃圾值回退安全默认（07:30–23:30），时段闸不再被跳过', () => {
+  const badCfg = { checkInWindowStart: '09:00', checkInWindowEnd: '23:00', lampWindowStart: '垃圾', lampWindowEnd: '25:99' }
+  const late = new Date(2026, 10, 16, 23, 15, 0, 0).getTime()
+  assert.equal(parseUrge(lamp({ at: late - MINUTE }), late, badCfg).ok, true, '回退默认灯窗：23:15 放行（旧 fail-open 也是放行，但落点是默认窗不是跳闸）')
+  const later = new Date(2026, 10, 16, 23, 45, 0, 0).getTime()
+  assert.equal(parseUrge(lamp({ at: later - MINUTE }), later, badCfg).ok, false, '回退默认灯窗：23:45 出窗仍拒')
+  assert.equal(parseGreet(lamp({ lampKind: 'greet', at: late - MINUTE }), late, badCfg).ok, true, 'parseGreet 同款归一')
+})
+
+test('R6（R3A-009）：lampWindow* 正常值透传（改窗真的改窗）', () => {
+  const cfg2 = { checkInWindowStart: '06:30', checkInWindowEnd: '23:00', lampWindowStart: '10:00', lampWindowEnd: '11:00' }
+  const early = new Date(2026, 10, 16, 9, 45, 0, 0).getTime()
+  assert.equal(parseUrge(lamp({ at: early - MINUTE }), early, cfg2).ok, false, '灯窗外（09:45 < 10:00）拒')
+  const inside = new Date(2026, 10, 16, 10, 30, 0, 0).getTime()
+  assert.equal(parseUrge(lamp({ at: inside - MINUTE }), inside, cfg2).ok, true, '灯窗内放行')
 })
 
 // ---------------------------------------------------------------- 叫醒文案

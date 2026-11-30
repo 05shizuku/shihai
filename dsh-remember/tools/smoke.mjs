@@ -1048,12 +1048,16 @@ try {
 
   // ---------------------------------------- 执受 C-amend（2026-11-19）：报「这件事的颜色」，不报「我此刻的天气」
   // 专用小环境：六颗染色种子 + config 覆盖（同感冷却 30 分 / 全局日帽 3 / 每种子冷却压到 1 分）
+  // R6 顺延（R1A-06，2026-11-30）：本环境同时充当 bodyDir 配置驱动的端到端钉 —— config.json
+  // 里 bodyDir=body-home（相对 DSH_HOME），执受行从固定的 .dsh-body/ 挪到 body-home/ 落盘，
+  // 下面 spMoodFile 的期望值随之改指自定义目录（缺省路径由 test/ui.test.mjs 的 bodyDir 钉盖住）。
   const spDir = join(dir, 'sp-book')
   mkdirSync(spDir, { recursive: true })
   writeFileSync(join(spDir, 'config.json'), JSON.stringify({
     sproutBodyCooldownMinutes: 1,
     sproutBodyFeelCooldownMinutes: 30,
     sproutBodyDailyTotalCap: 3,
+    bodyDir: 'body-home',
   }))
   const dyedSeed = (id, text, dominant) => ({
     id, at: Date.now() - 60000, lastAt: Date.now() - 60000, text, kind: 'fact', weight: 0.5,
@@ -1081,7 +1085,7 @@ try {
   })()
   hS.created.forEach((fn) => fn(hS.agent))
   const spExec = { agent: hS.agent }
-  const spMoodFile = join(spDir, '.dsh-body', 'mood-events.jsonl')
+  const spMoodFile = join(spDir, 'body-home', 'mood-events.jsonl') // R6 顺延（R1A-06）：bodyDir 配置驱动 —— 执受行落自定义目录（原固定 .dsh-body）
   const sproutRows = () => (existsSync(spMoodFile)
     ? readFileSync(spMoodFile, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((r) => r.kind === 'sprout')
     : [])

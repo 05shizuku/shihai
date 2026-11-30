@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs' // R6 顺延（R3A-005）：writeFileSync 供清扫钉造旧留证用
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBridge, makeSeenFile } from '../index.js'
@@ -138,6 +138,46 @@ test('R1B-11：prompt 失败时窗内容落 flow-failed-<ts>.json 留证（原�
   assert.equal(payload.entries.length, 1)
   assert.match(payload.entries[0].text, /窗内闲聊/)
   assert.ok(logs.some((s) => s.includes('群流结算失败留证') && s.includes('flow-failed-')))
+})
+
+// R6 顺延（R3A-005，2026-11-30）：留证只留最新 10 份 —— 落证时顺手清扫（按文件名时间戳排序，
+// 超出删除），清扫数进日志。旧留证用 1700000000 秒基线构造毫秒名（历史夹具时间戳口径，
+// 远早于现拍，现拍落证必是最新一份）。
+test('R3A-005：flow-failed 留证超过 10 份时落证顺手清扫（只留最新 10 份，清扫数进日志）', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-bridge-flow-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const oldBase = 1700000000 * 1000
+  for (let i = 0; i < 12; i++) {
+    writeFileSync(
+      join(home, `flow-failed-${oldBase + i}.json`),
+      JSON.stringify({ groupId: '222222222', reason: 'old', at: oldBase + i, entries: [] }),
+      'utf8'
+    )
+  }
+  const logs = []
+  let failPrompt = false
+  const bridge = createBridge({
+    cfg: { selfUin: '10001', allowGroups: ['222222222'], groupFlow: true, sessionId: 'session-test', promptPrefix: '【QQ】' },
+    log: (s) => { logs.push(String(s)) },
+    sessionController: { prompt: async () => { if (failPrompt) throw new Error('boom') }, list: async () => ({ items: [] }) },
+    seenRecently: Object.assign(() => false, { unsee: () => {} }),
+    homeDir: home,
+    pendingFile: join(home, 'pending.json')
+  })
+  t.after(() => bridge.dispose())
+  await bridge.handleOnebotEvent(groupEvent({ text: '开窗', atMe: true }))
+  await bridge.handleOnebotEvent(groupEvent({ text: '窗内闲聊' }))
+  failPrompt = true
+  bridge.flushExpiredFlows(Date.now() + 9 * 60 * 1000)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  const left = readdirSync(home).filter((f) => /^flow-failed-\d{13}\.json$/.test(f)).sort()
+  assert.equal(left.length, 10, `只留最新 10 份（实际 ${left.length}）`)
+  assert.ok(left.includes(`flow-failed-${oldBase + 11}.json`), '最新的旧留证还在')
+  assert.ok(left.includes(`flow-failed-${oldBase + 3}.json`), '第 10 新的旧留证还在（临界不误删）')
+  assert.ok(!left.includes(`flow-failed-${oldBase}.json`), '最老的被清掉')
+  assert.ok(!left.includes(`flow-failed-${oldBase + 2}.json`), '超出上限的三份被清掉')
+  const dumpLine = logs.find((s) => s.includes('群流结算失败留证'))
+  assert.ok(dumpLine && /清扫旧留证 3 份/.test(dumpLine), `日志注明清扫数（实际：${dumpLine ?? '无'}）`)
 })
 
 test('R1B-11：无窗时结算不误报（不写 flow-failed 文件）', async (t) => {

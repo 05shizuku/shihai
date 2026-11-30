@@ -392,3 +392,39 @@ test('ui.html 轮询不抖：档案内容没变就不重画（滚动位置保住
   drive(api, 2)
   assert.ok(els['star-detail'].innerHTML !== html1, '数据变了重画')
 })
+
+// R6 钉（R1A-06，2026-11-30）：bodyDir 配置驱动 bodyHome —— 缺省 <DSH_HOME>/.dsh-body 零变化；
+// config.json 配了 bodyDir（相对路径按 DSH_HOME 解析）后身体家目录跟配置走，启动日志点名
+// 生效值与来源。sproutMoodFile = <bodyHome>/mood-events.jsonl 由 createBook 派生（book.test 钉），
+// 端到端的「执受行落自定义目录」由 tools/smoke.mjs 执受小环境（bodyDir=body-home）盖住。
+test('R6（R1A-06）：bodyDir 缺省 = <DSH_HOME>/.dsh-body；配置后身体家目录跟配置走（日志点名来源）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ui-bodydir-'))
+  const realHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  try {
+    const runApply = (name, cfgJson) => {
+      const dataDir = join(dir, name)
+      mkdirSync(dataDir, { recursive: true })
+      if (cfgJson) writeFileSync(join(dataDir, 'config.json'), JSON.stringify(cfgJson), 'utf8')
+      const routes = new Map()
+      const ctx = {
+        tools: { register() { return () => {} } },
+        effect(fn) { try { fn()?.() } catch { /* 忽略 */ } },
+        on() { return () => {} },
+        get(key) {
+          if (key === 'webServer') return { register(route) { routes.set(route.path, route); return () => {} } }
+          if (key === 'connection') return { requestRejection: () => null }
+          return null
+        },
+      }
+      apply(ctx, { dataDir, targetRoot: join(dir, 'house') })
+      return readFileSync(join(dataDir, 'dsh-remember.log'), 'utf8')
+    }
+    const defLine = runApply('def').split('\n').find((l) => l.includes('身体家目录'))
+    assert.ok(defLine && defLine.includes(join(dir, '.dsh-body')) && defLine.includes('默认'), `缺省 = <DSH_HOME>/.dsh-body（实际：${defLine ?? '无日志行'}）`)
+    const cfgLine = runApply('cfg', { bodyDir: 'custom-body' }).split('\n').find((l) => l.includes('身体家目录'))
+    assert.ok(cfgLine && cfgLine.includes(join(dir, 'custom-body')) && cfgLine.includes('bodyDir=custom-body'), `配置后跟 bodyDir 走（实际：${cfgLine ?? '无日志行'}）`)
+  } finally {
+    process.env.DSH_HOME = realHome
+  }
+})

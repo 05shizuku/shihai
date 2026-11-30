@@ -188,6 +188,10 @@ const TOOL_NAMES = ['remember', 'recall', 'forget', 'memory_list', 'emotion_stat
 export const DEFAULTS = {
   /** 账本目录；留空 = <DSH_HOME>/.dsh-remember */
   dataDir: '',
+  /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）；留空 = <DSH_HOME>/.dsh-body
+   *  （旧行为零变化）。apply 期定值（book init 只跑一次，重载生效；同 mode/serviceUrl 先例），
+   *  config.json 热读改不动它——生效值在启动日志「身体家目录：」一行点名。 */
+  bodyDir: '',
   /** 同伴的名字（星图中心那颗是谁）：随部署而异，不写死；留空显示「我」 */
   companionName: '',
   /** 总开关。关了就只留工具，不再往任何会话开头挂东西 */
@@ -509,6 +513,10 @@ function toolSpecs(executes) {
       '淡下去的条也在这里 —— 淡不等于删，问得具体就能捞回来。' +
       '三条规矩先看：①给的是原文不是摘要（可信，但占地方）；' +
       '②limit 是每一路的上限 —— 不指定 kind 时账本、快层、意图层各翻 limit 条，最多是 3 倍；' +
+      // R6 顺延（R1D-15，2026-11-30，零行为修正）：query+kind 的「先按相关性截断、再按 kind 过滤」
+      // 是历史保真口径（1f9a1bf~1 旧闭包 recall 检索段逐字同构，非命令层化引入），工具描述此前没提
+      // ——按 R1D-15 建议写明这层，检索行为一字不动；要不要改成「先滤后翻」由维护者拍板。
+      '带 kind 又带 query 时：先按相关性取 limit 条、再按 kind 过滤，可能因此少给（历史口径）；' +
       '③有字数闸：每条原文默认截到 recallItemMax 字、一次总共 recallMaxChars 字，超了会省，note 里会写省了什么。' +
       '要原文全文就加 full=true。',
     parameters: toJsonSchema({
@@ -1357,26 +1365,32 @@ export function apply(ctx, baseConfig = {}) {
 
   // 配置读 / 启动组装收口到 lib/runtime-init.mjs（R4 批 C twin 收口；getCfg 等在 book 建好后解构）
 
+  // R6 顺延（R1A-06，2026-11-30）：bodyDir 配置驱动 —— 身体家目录跟配置走（bodyDir 优先，
+  // 缺省 <DSH_HOME>/.dsh-body，旧行为零变化）。book init 只跑一次 → apply 期定值（同
+  // mode/serviceUrl 先例，重载生效）；生效值经 runtime-init 的配置面单实现读出（book 之前先起
+  // 一份「只配置」实例，config.json 与 baseConfig 两层都吃，不另做 twin），支持相对与绝对路径。
+  const applyCfg = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), log, baseConfig }).getCfg()
+  const bodyDirRaw = String(applyCfg.bodyDir ?? '').trim()
+  const bodyHome = bodyDirRaw
+    ? (isAbsolute(bodyDirRaw) ? bodyDirRaw : join(resolveDshHome(), bodyDirRaw))
+    : join(resolveDshHome(), '.dsh-body')
+
   // Book：账本协议的显式状态（批③起，闭包状态都装在这里；字段表见 docs/g1-batch3-book-skeleton.md §1）
   const book = createBook({
   dataDir,
   log,
   dshHome: resolveDshHome(),
-  bodyHome: join(resolveDshHome(), '.dsh-body'), // 批 D11：身体家目录由宿主注入
+  bodyHome, // R6 顺延（R1A-06）：bodyDir 配置优先，缺省 <DSH_HOME>/.dsh-body（原为硬编码推导，批 D11 注记「待宿主注入」由配置面兑现）
   rememberTag: 'dsh-remember', // 批 D11：wire 身份住适配层，core 不认识插件名
   bodySourceTag: 'dsh-body',
 })
   loadBook(book)
 
-  // R2（R1A-06）：bodyHome 现按默认家推导（dsh-body 自定义 dataDir 时这里会跟丢——
-  // dataDir 是 apply 期定值、不在 config.json 里，宿主尚未注入；完整修法需 config+UI 协调，R3）。
-  // 先补可见性：执受要写的目录不在时亮一行，不再静默写错家（appendJsonLine 会自动建目录，无声成功）。
-  if (book.sproutMoodFile) {
-    const moodDir = dirname(book.sproutMoodFile)
-    if (!existsSync(moodDir)) {
-      log(`身体家目录不在（${moodDir}）——执受反射弧暂时写不出去；若 dsh-body 配了自定义 dataDir，这里会跟丢（R1A-06 记账，待宿主注入）`)
-    }
-  }
+  // R6 顺延（R1A-06，2026-11-30）：bodyHome 配置驱动 + 可见性日志升级（原 R2 最小修的
+  // 「目录不在才亮一行」升级为配置驱动口径）——生效家目录与来源（bodyDir 配置/默认）启动即报；
+  // 目录不在照旧点名（appendJsonLine 会自动建目录，无声成功——执受反射弧不许静默写错家）。
+  const moodDir = dirname(book.sproutMoodFile)
+  log(`身体家目录：${bodyHome}（${bodyDirRaw ? `bodyDir=${bodyDirRaw}` : '默认 .dsh-body'}${existsSync(moodDir) ? '' : '；目录不在——执受写入时会自动建'}）`)
 
   // R4 批 C：配置清洗 + 快/意图层启动读 + 镜像读面的单实现（service/server.mjs 同调这一份）。
   // 行形状语义在共享模块里原样保真（R3A-001）：fastRaw=源裸行、intentRaw=归一化事件。
@@ -1522,10 +1536,12 @@ export function apply(ctx, baseConfig = {}) {
   function fastSourcePath(cfg = getCfg()) {
     const custom = String(cfg.fastSource ?? '').trim()
     if (custom) return isAbsolute(custom) ? custom : join(resolveDshHome(), custom)
-    const bodyCfg = readJsonSafe(join(resolveDshHome(), '.dsh-body', 'config.json'), {})
+    // R6A-001：兜底走生效的 bodyHome（bodyDir 配置驱动，批 P②-B）——原写死 .dsh-body 会让
+    // 「dsh-body 自定义 dataDir + bodyDir 填同值」的主场景下执受写对家、快层静默空转
+    const bodyCfg = readJsonSafe(join(bodyHome, 'config.json'), {})
     const fromBody = String(bodyCfg?.eventsFile ?? '').trim()
-    if (fromBody) return isAbsolute(fromBody) ? fromBody : join(resolveDshHome(), '.dsh-body', fromBody)
-    return join(resolveDshHome(), '.dsh-body', 'body-events.jsonl')
+    if (fromBody) return isAbsolute(fromBody) ? fromBody : join(bodyHome, fromBody)
+    return join(bodyHome, 'body-events.jsonl')
   }
 
   /** 快层读面（fastAllEvents/loadFastIndex）R4 批 C 起住 lib/runtime-init.mjs（共享单实现，
