@@ -658,7 +658,11 @@
     for (var o = 0; o < order.length; o++) {
       var p2 = order[o]
       var r = rank(p2)
-      if (r === 3 && (hasSel || others >= 12)) continue
+      // R6（维护者拍板）：字全显/随放大显——硬顶 12 拆掉，改「投影尺寸门槛 + 深度自然分层 +
+      // 碰撞让位」：默认档只有前场大星带字（球面前面的先有名字），放大时投影变大、字按密度
+      // 长出来；120 硬顶只防极端帧（全放大 300+ 字的帧成本）。选中/本人/悬停/邻居不受门槛。
+      if (r === 3 && p2.size < 1.55) continue
+      if (r === 3 && others >= 120) continue
       if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
       var ck = p2.star.id + '|' + r
       var lines = labelCache[ck]
