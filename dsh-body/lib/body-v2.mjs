@@ -1,6 +1,10 @@
 /**
  * body-v2.mjs —— 识海身体模型 v2 · 纯逻辑核（身体 v2 · 批 V2-1，2026-11-30 设计、12-01 落核）
- * 落盘标记：重派实例 R2 收口版（本文件与 test/body-v2.test.mjs 配对；API=tick/DEFAULTS_V2/traitsForDay）
+ * 落盘标记：重派实例 R2 收口版 + R1 仲裁补（本文件与 test/body-v2.test.mjs 配对；API=tick/DEFAULTS_V2/traitsForDay）。
+ * 仲裁补（身体 v2 V2-1，R1 判官复核后落）：① mergeCfg 深合并（浅合并会整替换二级子对象丢 mu/lo/hi）；
+ * ② Q5 拍板 spread 全组 ±15%（resilience 0.2→0.15、sociability 0.3→0.15、moodBase 9→6）；
+ * ③ snack 档 mood 1→0（承 v1「只喝到点水」）；④ Q9 莫名/空桶加贴地游走上尾并集（字面带在贴地动力学下永哑，
+ * 拍板理由「贴地游走的话永远说不出来身体就哑了」）；⑤ baselineOf 探针导出（C0-4 钉用）。
  *
  * 设计稿：docs/身体模型v2-设计稿.md（§3 五驱力过程定义 / §4 性格层 / §5 mood 耦合 /
  * §6 触发表 / §7 词汇生成器 / §8 种子纪律 / §9 纯逻辑核形状 / §10.1 拍板结果）。
@@ -312,12 +316,15 @@ export const DEFAULTS_V2 = {
     cap: 2.5, // 连乘封顶（§5.3）
   },
   traits: {
-    // §4.1 区间；Q5 拍板 B（±15% 档，「有蔫日有旺日但不判若两人」）
+    // §4.1 区间；Q5 拍板 B（±15% 档，「有蔫日有旺日但不判若两人」）。
+    // 身体 v2 V2-1 仲裁补（R1）：spread 全组按拍板 ±15% 落——0.2/0.3 是把 §4.1 值域半宽
+    // 当成了 spread（sociability 会昨天 0.7 今天 1.3 判若两人，违背 Q5 拍板原话）；
+    // moodBase 非比值特征，按值域半宽 18 的三分之二折算 spread=6。
     appetite: { mu: 1, spread: 0.15, lo: 0.85, hi: 1.15 },
-    resilience: { mu: 1, spread: 0.2, lo: 0.8, hi: 1.2 },
-    sociability: { mu: 1, spread: 0.3, lo: 0.7, hi: 1.3 },
+    resilience: { mu: 1, spread: 0.15, lo: 0.8, hi: 1.2 },
+    sociability: { mu: 1, spread: 0.15, lo: 0.7, hi: 1.3 },
     sensitivity: { mu: 1, spread: 0.15, lo: 0.85, hi: 1.15 },
-    moodBase: { mu: 1, spread: 9, lo: -8, hi: 10 },
+    moodBase: { mu: 1, spread: 6, lo: -8, hi: 10 },
   },
   silence: {
     baseHours: 6, // Q4 拍板 B（6h；适配层按 ×sociability 计时，核只收事件）
@@ -350,7 +357,7 @@ export const DEFAULTS_V2 = {
       feast: { fill: 40, mood: 6 },
       full: { fill: 30, mood: 4 },
       light: { fill: 15, mood: 2 },
-      snack: { fill: 5, mood: 1 },
+      snack: { fill: 5, mood: 0 }, // 身体 v2 V2-1 仲裁补（R1）：承 v1「只喝到点水」mood=0（§5.2 +2~6 按档）
     },
     // v1 TOPUP_TIERS 原样收编（body.js L297–302）
     topup: [
@@ -365,15 +372,18 @@ export const DEFAULTS_V2 = {
 function mergeCfg(cfg) {
   const base = DEFAULTS_V2
   if (!cfg || typeof cfg !== 'object') return base
-  const out = { ...base }
-  for (const k of Object.keys(cfg)) {
-    const v = cfg[k]
-    if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') {
-      out[k] = { ...base[k], ...v }
-    } else {
-      out[k] = v
+  // 深合并（身体 v2 V2-1 仲裁补 R1）：一层浅合并会把 cfg.traits.appetite 这类二级子对象
+  // 整体替换、丢掉 mu/lo/hi——V2-2 的设置页/EDITABLE 白名单按单字段改，必踩。数组整体替换。
+  const deep = (b, v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v) && b && typeof b === 'object' && !Array.isArray(b)) {
+      const out = { ...b }
+      for (const k of Object.keys(v)) out[k] = deep(b[k], v[k])
+      return out
     }
+    return v === undefined ? b : v
   }
+  const out = { ...base }
+  for (const k of Object.keys(cfg)) out[k] = deep(base[k], cfg[k])
   return out
 }
 
@@ -507,6 +517,20 @@ const SADNESS_ANCHORS = [
   [1380, 7], // 23:00（贴地 +3，Q8 拍板 A：深夜倾斜）
   [1500, 7], // 次日 01:00（+3 段跨午夜）
 ] // §3.5：贴地 1–5，深夜 +3
+
+// 静态基线单例（身体 v2 V2-1 仲裁补 R1）：莫名/空桶的贴地上尾判定与 C0-4 探针共用。
+// hunger 基线依赖 mealsEaten 状态（漏餐手术），不在此列——走行为测试。
+const ENERGY_BASELINE = makePeriodicBaseline(ENERGY_ANCHORS)
+const ANGER_BASELINE = makePeriodicBaseline(ANGER_ANCHORS)
+const SADNESS_BASELINE = makePeriodicBaseline(SADNESS_ANCHORS)
+
+/** 基线探针（C0-4 测试/观测报告用）：energy/anger/sadness 的昼夜基线，minute ∈ [0,1440) */
+export function baselineOf(drive, minute) {
+  if (drive === 'energy') return ENERGY_BASELINE(minute)
+  if (drive === 'anger') return ANGER_BASELINE(minute)
+  if (drive === 'sadness') return SADNESS_BASELINE(minute)
+  return null
+}
 
 /** hunger 基线（§3.1 三餐锚定锯齿 + 漏餐手术；appetite 乘在爬升锚与 σ_h 上，§4.1） */
 function hungerBaseline(cfgM, appetite, eatenSet, dayKeyStr, nowMin) {
@@ -1031,15 +1055,23 @@ export function tick(prevState, input) {
     const was = histAt(s.histH, nowMs - 20 * MIN_MS)
     if (was != null && s.hunger - was >= 8) emitBucket('hungerWave')
   }
-  // 桶三：莫名有点烦（anger ∈ [25,45) 且近 2h 无负向事件归因，Q9）
+  // 桶三：莫名有点烦（§7.2 字面带 [25,45) ∪ 贴地游走上尾；Q9 拍板 A：认「莫名」）。
+  // 身体 v2 V2-1 仲裁补（R1）：字面带在 §3.4 贴地动力学（基线 2–6、σ=1.2）下不可达——
+  // 事件驱动的 anger 衰减过 25 时必在 2h 归因窗内，桶会永哑。Q9 拍板理由是「贴地游走的
+  // 话永远说不出来，身体又哑了」，故并上 anger≥6 且 anger−基线≥2.8（约 2.5σ 上尾）通路；
+  // 字面带为其子集。两支都要求近 2h 无负向归因——有归因走事件句，无归因才是「莫名」。
   {
     const noRecentNeg = s.lastNegativeEventAtMs == null || nowMs - s.lastNegativeEventAtMs >= 2 * HOUR_MS
-    if (s.anger >= 25 && s.anger < 45 && noRecentNeg) emitBucket('inexplicable')
+    const band = s.anger >= 25 && s.anger < 45
+    const groundTail = s.anger >= 6 && s.anger < 45 && s.anger - ANGER_BASELINE(nowMin) >= 2.8
+    if ((band || groundTail) && noRecentNeg) emitBucket('inexplicable')
   }
-  // 桶四：心里有点空（sadness ∈ [20,40) 且近 2h 无归因）
+  // 桶四：心里有点空（字面带 [20,40) ∪ 贴地上尾 ≥2.5，同上）
   {
     const noRecentNeg = s.lastNegativeEventAtMs == null || nowMs - s.lastNegativeEventAtMs >= 2 * HOUR_MS
-    if (s.sadness >= 20 && s.sadness < 40 && noRecentNeg) emitBucket('hollow')
+    const band = s.sadness >= 20 && s.sadness < 40
+    const groundTail = s.sadness >= 4 && s.sadness < 40 && s.sadness - SADNESS_BASELINE(nowMin) >= 2.5
+    if ((band || groundTail) && noRecentNeg) emitBucket('hollow')
   }
   // 桶七：回光返照（energy 10 分钟内上升 ≥6）
   {

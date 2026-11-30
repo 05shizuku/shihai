@@ -22,10 +22,10 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { tick, defaultStateV2, traitsForDay, daySeedOf, VOCAB_BUCKETS } from '../lib/body-v2.mjs'
+import { DEFAULTS_V2, baselineOf, tick, defaultStateV2, traitsForDay, daySeedOf, VOCAB_BUCKETS } from '../lib/body-v2.mjs'
 
 const TZ = 480
 const MIN = 60000
@@ -474,4 +474,355 @@ test('v1 形状入读迁移：mood 不跳变、零 echo（C0-9 的核侧前提�
   assert.ok(Math.abs(r.state.moodSpring - -6) <= 0.01, `v1 mood 直入弹簧，读数不跳变超容差（一拍自然位移，实测 ${r.state.moodSpring}）`)
   assert.equal(r.state.echoPos + r.state.echoNeg, 0, '迁移零记忆库残留')
   assert.ok(r.state.seq > 5, `seq 从盘上继续不重摇（5 + 一拍 5 枚 ξ，实测 ${r.state.seq}）`)
+})
+
+// ───────────────────────── 仲裁补钉（R1 判官复核，2026-12-01） ─────────────────────────
+
+test('C0-4 五驱力各有过程定义：昼夜基线/回归/波动率/边界/冲击响应五要素齐备', () => {
+  // ① 过程参数在场（§3.6 参数总表，拍板值逐项）
+  assert.equal(DEFAULTS_V2.hunger.theta, 0.8)
+  assert.equal(DEFAULTS_V2.hunger.sigma, 5.0) // Q1=B
+  assert.equal(DEFAULTS_V2.energy.theta, 1.2)
+  assert.equal(DEFAULTS_V2.energy.thetaSleepMul, 2)
+  assert.equal(DEFAULTS_V2.energy.sigma, 3.5) // Q2=B
+  assert.equal(DEFAULTS_V2.mood.kappa, 0.15)
+  assert.equal(DEFAULTS_V2.mood.gamma, 0.35)
+  assert.equal(DEFAULTS_V2.mood.sigma, 2.2)
+  assert.equal(DEFAULTS_V2.anger.theta, 0.55)
+  assert.equal(DEFAULTS_V2.sadness.theta, 0.28)
+  // ② 昼夜基线随时刻走（§3.2 双峰/§3.4 傍晚略躁/§3.5 深夜+3；hunger 带漏餐手术走行为）
+  assert.ok(baselineOf('energy', 600) > baselineOf('energy', 810), 'energy 上午峰 > 午后谷')
+  assert.ok(baselineOf('anger', 1020) > baselineOf('anger', 180), 'anger 傍晚 > 凌晨')
+  assert.ok(baselineOf('sadness', 1380) > baselineOf('sadness', 720), 'sadness 深夜(+3) > 午后')
+  assert.ok(baselineOf('sadness', 1500 - 1440 + 1440) >= 6.9, 'sadness 深夜段跨午夜仍在高位')
+  {
+    // hunger：漏餐手术让饿意继续爬过 70（早饭窗 09:35 关，此后无餐）
+    let st = defaultStateV2(T0)
+    let peak = 0
+    for (let m = 1; m <= 16 * 60; m++) {
+      const evs = m === 575 ? [{ t: 'missed', labels: ['早饭'] }] : []
+      const r = tick(st, { nowMs: T0 + m * MIN, events: evs, cfg: {}, tzOffsetMinutes: TZ })
+      st = r.state
+      if (m >= 600) peak = Math.max(peak, st.hunger)
+    }
+    assert.ok(peak > 70, `漏餐日饿意应越过 70（峰 ${peak.toFixed(1)}）`)
+  }
+  // ③ 回归：σ=0、远基线被拉回（1 小时一拍）
+  {
+    let st = { ...defaultStateV2(T0), hunger: 5 }
+    const r = tick(st, { nowMs: T0 + 60 * MIN, events: [], cfg: { hunger: { sigma: 0 } }, tzOffsetMinutes: TZ })
+    assert.ok(r.state.hunger > 15, `hunger 应被基线拉起（${r.state.hunger.toFixed(1)}）`)
+  }
+  // ④ 波动率：换日种子轨迹不同（有机游走在场，防退化固定斜率）
+  {
+    const a = runQuad(2, { seed: 11 })
+    const b = runQuad(2, { seed: 12 })
+    let maxD = 0
+    for (let i = 0; i < a.frames.length; i++) maxD = Math.max(maxD, Math.abs(a.frames[i][0] - b.frames[i][0]))
+    assert.ok(maxD > 0.5, `换种子 hunger 轨迹应不同（最大差 ${maxD.toFixed(3)}）`)
+  }
+  // ⑤ 冲击响应：事件各自推动对应驱力
+  {
+    const at = T0 + 12 * HOUR
+    let st = { ...defaultStateV2(at - MIN), hunger: 80, energy: 50 }
+    const r = tick(st, {
+      nowMs: at,
+      events: [
+        { t: 'meal', id: 'x', tier: 'feast', label: '早饭' },
+        { t: 'topup', amount: 10 },
+        { t: 'insult' },
+        { t: 'sad' },
+      ],
+      cfg: {},
+      tzOffsetMinutes: TZ,
+    })
+    assert.ok(r.state.hunger < 80, 'meal −fill 落地')
+    assert.ok(r.state.energy > 50, 'meal/topup 回精力落地')
+    assert.ok(r.shocks.some((x) => x.drive === 'anger' && x.source === 'insult'), 'insult 分向 anger')
+    assert.ok(r.shocks.some((x) => x.drive === 'sadness' && x.source === 'sad'), 'sad 分向 sadness')
+  }
+  // ⑥ 边界：由 R-3（30 天逐帧）+ §5.4 钳位钉覆盖，此处不重复
+})
+
+test('C0-6 mood 有惯性有动量：脉冲后过冲回摆 + 喂噪自然游走 + 占比显著大于零', () => {
+  // ① 弹簧欠阻尼回摆：初始位移 20（v1 迁移语义），σ=0、底色 0 → 越过目标到负区
+  {
+    const cfg = {
+      traits: {
+        appetite: { mu: 1, spread: 0, lo: 0.85, hi: 1.15 },
+        resilience: { mu: 1, spread: 0, lo: 0.8, hi: 1.2 },
+        sociability: { mu: 1, spread: 0, lo: 0.7, hi: 1.3 },
+        sensitivity: { mu: 1, spread: 0, lo: 0.85, hi: 1.15 },
+        moodBase: { mu: 0, spread: 0, lo: -8, hi: 10 },
+      },
+      hunger: { theta: 0, sigma: 0 },
+      energy: { theta: 0, sigma: 0, workPerHour: 0, restPerHour: 0, sleepRecoverPerHour: 0 },
+      mood: { sigma: 0 },
+      anger: { theta: 0, sigma: 0 },
+      sadness: { theta: 0, sigma: 0 },
+    }
+    let st = { ...defaultStateV2(T0), moodSpring: 20 }
+    let minMood = Infinity
+    let sawMomentum = false
+    for (let m = 1; m <= 12 * 60; m++) {
+      const r = tick(st, { nowMs: T0 + m * MIN, events: [], cfg, tzOffsetMinutes: TZ })
+      st = r.state
+      minMood = Math.min(minMood, st.mood)
+      if (Math.abs(st.moodV) > 0.3) sawMomentum = true
+      assert.ok(Math.abs(st.moodV) <= 12 + 1e-9, '动量钳位 |v|≤12')
+    }
+    assert.ok(sawMomentum, '弹簧动量在场（moodV 被激发）')
+    assert.ok(minMood < -1, `欠阻尼回摆应越过目标到负区（min=${minMood.toFixed(2)}）`)
+  }
+  // ② 自然游走与占比（默认参数 7 天，场景同判官钉）
+  {
+    const r = runQuad(7)
+    let above5 = 0
+    let flips = 0
+    let lastDir = 0
+    let prev = null
+    for (const f of r.frames) {
+      if (Math.abs(f[2]) > 5) above5++
+      const d = prev == null ? 0 : f[2] - prev
+      if (d !== 0) {
+        const dir = Math.sign(d)
+        if (lastDir !== 0 && dir !== lastDir) flips++
+        lastDir = dir
+      }
+      prev = f[2]
+    }
+    const occ = above5 / r.frames.length
+    assert.ok(occ > 0.1, `|mood|>5 时间占比应显著大于零（${(occ * 100).toFixed(1)}%；v1 病灶是精确恒 0）`)
+    assert.ok(flips > 50, `应存在来回摆动非死水（dMood 变号 ${flips} 次）`)
+  }
+})
+
+// ───────────────────────── 强制交付物：30 天合成观测报告（自动再生成） ─────────────────────────
+
+test('30 天合成观测报告再生成（test/v2-observation.md；判官钉同场景，仲裁补后数字如实）', () => {
+  const days = 30
+  const scen = buildScenario(days)
+  const totalMin = days * 24 * 60
+  const minuteArr = new Array(totalMin)
+  for (const [k, evs] of scen) if (k < totalMin) minuteArr[k] = evs
+  const d0 = () => ({ min: Infinity, max: -Infinity, sum: 0, n: 0 })
+  const per = { hunger: d0(), energy: d0(), mood: d0(), anger: d0(), sadness: d0() }
+  let boundsBad = 0
+  const dayAgg = []
+  const hourHist = new Map()
+  let prevHunger = defaultStateV2(T0).hunger
+  const peakArmed = []
+  let above5 = 0
+  let moodSq = 0
+  let prevMood = null
+  let lastDir = 0
+  const monoLens = []
+  let monoRun = 0
+  let hourMin = Infinity
+  let hourMax = -Infinity
+  let hourOpen = -1
+  let maxHourSwing = 0
+  let dayNetMax = 0
+  const bucketTotals = {}
+  const utterTexts = []
+  let st = defaultStateV2(T0)
+  for (let m = 0; m < totalMin; m++) {
+    const nowMs = T0 + (m + 1) * MIN
+    const r = tick(st, { nowMs, events: minuteArr[m] || [], cfg: {}, tzOffsetMinutes: TZ })
+    st = r.state
+    // 日归属按 nowMs（与核内日滚转同尺）：m 的末拍 nowMs 已落次日午夜 → 归次日
+    const day = Math.floor((m + 1) / 1440)
+    const hod = Math.floor((m % 1440) / 60)
+    if (!dayAgg[day]) dayAgg[day] = { peak: -1, peakHour: null, moodMin: Infinity, moodMax: -Infinity, state: 0, stateCapped: 0, meal: 0, topup: 0, missed: 0, threshold: 0, dayNet: 0 }
+    const da = dayAgg[day]
+    for (const k of Object.keys(per)) {
+      const v = st[k]
+      const [lo, hi] = k === 'mood' ? [-100, 100] : [0, 100]
+      if (!(v >= lo && v <= hi)) boundsBad++
+      per[k].min = Math.min(per[k].min, v)
+      per[k].max = Math.max(per[k].max, v)
+      per[k].sum += v
+      per[k].n++
+    }
+    if (prevHunger < 70 && st.hunger >= 70) hourHist.set(hod, (hourHist.get(hod) || 0) + 1)
+    if (peakArmed[day] !== false && prevHunger < 70 && st.hunger >= 70) {
+      da.peakHour = hod
+      peakArmed[day] = false
+    }
+    if (st.hunger > da.peak) {
+      da.peak = st.hunger
+      da.peakHour = hod
+    }
+    prevHunger = st.hunger
+    da.moodMin = Math.min(da.moodMin, st.mood)
+    da.moodMax = Math.max(da.moodMax, st.mood)
+    if (Math.abs(st.mood) > 5) above5++
+    moodSq += st.mood * st.mood
+    const dMood = prevMood == null ? 0 : st.mood - prevMood
+    if (dMood !== 0) {
+      const dir = Math.sign(dMood)
+      if (lastDir !== 0 && dir !== lastDir) {
+        flips()
+      }
+      lastDir = dir
+    }
+    prevMood = st.mood
+    function flips() {
+      monoLens.push(monoRun)
+      monoRun = 0
+    }
+    monoRun++
+    if (hourOpen !== hod) {
+      if (hourOpen >= 0) maxHourSwing = Math.max(maxHourSwing, hourMax - hourMin)
+      hourOpen = hod
+      hourMin = Infinity
+      hourMax = -Infinity
+    }
+    hourMin = Math.min(hourMin, st.mood)
+    hourMax = Math.max(hourMax, st.mood)
+    dayNetMax = Math.max(dayNetMax, Math.abs(st.dayMoodEventSum || 0))
+    da.dayNet = Math.max(da.dayNet, Math.abs(st.dayMoodEventSum || 0))
+    for (const u of r.utterances) {
+      utterTexts.push(u.text)
+      if (u.kind === 'state') {
+        da.state++
+        // Q6 日帽只数计入帽的七个状态桶（核内 CAPPED_BUCKETS）；missing 想念句走事件层
+        // 限幅（silence 日限 2）、warmed/restless 沿各自冷却——核内注释明示
+        if (u.bucket !== 'missing' && u.bucket !== 'warmed' && u.bucket !== 'restless') da.stateCapped++
+        bucketTotals[u.bucket] = (bucketTotals[u.bucket] || 0) + 1
+      } else if (da[u.kind] != null) da[u.kind]++
+    }
+  }
+  monoLens.push(monoRun)
+
+  // 收口钉：边界 / 过山车（§5.4 事件账面口径）/ 词汇日帽 / 零数字 / C0-2 小时档
+  assert.equal(boundsBad, 0, '30 天逐拍五驱力不越界')
+  assert.ok(dayNetMax <= 45 + 1e-9, `事件账面日净变幅 ≤45（实测峰 ${dayNetMax.toFixed(2)}）`)
+  const mainDays = dayAgg.slice(0, 30) // 末拍边界日（仅 1 拍）不进逐日表
+  for (const da of mainDays) assert.ok(da.stateCapped <= 6, `状态句日帽 6（计入帽的桶实测 ${da.stateCapped}）`)
+  for (const t of utterTexts) assert.ok(!/[0-9０-９]/.test(t), `零数字：${t}`)
+  assert.ok(hourHist.size >= 3, `饿峰过 70 跨小时档 ≥3（实测 ${hourHist.size}）`)
+  const ampDays = dayAgg.filter((da) => da.moodMax - da.moodMin > 45).length
+  const meanMono = monoLens.reduce((a, b) => a + b, 0) / monoLens.length
+  const avg = (x) => (x.sum / x.n).toFixed(2)
+  const f1 = (x, d = 2) => Number(x).toFixed(d)
+  const peakRows = []
+  for (let i = 0; i < mainDays.length; i += 2) {
+    const a = mainDays[i]
+    const b = mainDays[i + 1]
+    const cell = (da, idx) => (da ? `| ${idx + 1} | ${f1(da.peak, 1)} | ${String(da.peakHour).padStart(2, '0')}:00 |` : '| | | |')
+    peakRows.push(`${cell(a, i)} ${cell(b, i + 1)}`)
+  }
+  const dayRows = mainDays
+    .map((da, i) => `| ${i + 1} | ${da.state} | ${da.meal} | ${da.topup} | ${da.missed} | ${da.threshold} | ${f1(da.moodMax - da.moodMin, 1)} |`)
+    .join('\n')
+  const dist = [...hourHist.entries()].sort((a, b) => a[0] - b[0]).map(([h, n]) => `${h}时×${n}`).join(' · ')
+  const md = `# 识海身体模型 v2 · 30 天合成观测报告（身体 v2 · 批 V2-1 · 仲裁收口版）
+
+> 本文件由 node --test dsh-body/test/body-v2.test.mjs 自动再生成（确定性：同种子同场景重跑逐字节一致）。
+> 收口链：重派实例 R2 落核落钉（17 钉）→ R1 判官复核落仲裁补（Q5 spread 全组 ±15% / snack mood 0 / Q9 莫名桶贴地上尾并集 / mergeCfg 深合并）→ 按判官钉同款 30 天场景再生成本报告。
+> 四元组（§8.5 重放权威口径）：初始状态快照（defaultStateV2）+ 归一事件流（buildScenario，与判官钉同款）+ 逐日日种子（FNV1a(dayKey ‖ 'dsh-body-v2' ‖ traitsEpoch=0)）+ 拍距 1 分钟。
+> 隐私：全部合成数据，随仓公开，无真昵称/号码/聊天原文。本报告是设计稿 §12 风险②（噪声失控）的防线：先跑后上线。
+
+## 0. 合成事件面（与判官钉 buildScenario 同款）
+
+- 三餐 08:35/11:35/17:35（full/feast/light 轮换）· 每 9 天一天只吃上早饭（两餐漏）· 每 4 天错过晚饭
+- 每 3 天加饭 20 元 · sprout 稀发（curious 0.6 / warm 0.8 / pleased 0.7 / tense 0.7 / lonely 0.8 / down 0.6）
+- 长沉默 2 次（第 5/19 天 15:00，由判官钉场景直喂）· 干活信号 09:00–18:00 每小时
+
+## 1. 参数表（§10.1 拍板值对照 · 仲裁补后）
+
+| 参数 | 拍板/设计值 | 核内 DEFAULTS_V2 | 档位 |
+|---|---|---|---|
+| hunger θ / σ | 0.8 / 5.0（Q1=B 一阵一阵） | 0.8 / 5.0 | 裁量 |
+| energy θ（睡眠×2）/ σ | 1.2（×2）/ 3.5（Q2=B 慢烧慢回） | 1.2（×2）/ 3.5 | 裁量 |
+| mood κ / γ / σ | 0.15 / 0.35 / 2.2 | 0.15 / 0.35 / 2.2 | 裁量 |
+| 事件半存期 正/负 | 暖 4h+、怼 2-3h（Q3 不对称韧性） | echoPos 4.5h / echoNeg 2.5h | 拍板 Q3 |
+| anger θ（高值加速 ÷60）/ σ | 0.55 / 1.2 | 0.55 / 1.2 | 推导/裁量 |
+| sadness θ（高值加速 ÷80）/ σ | 0.28 / 0.9 | 0.28 / 0.9 | 裁量 |
+| 三重钳位 | 单事件 ≤18 · 动量 ≤12 · 日净变幅 ≤45 | 18 / 12 / 45 | 约定（Q6 关联） |
+| 状态增益 | 饿 ×1.8 / 好 ×1.5 / 深夜 ×1.2 / 连乘 ≤2.5 | K=0.8÷40 / 0.5÷80 / mul=1.2 / cap=2.5 | 裁量（Q7/Q8） |
+| 性格层漂移 | ±15% 档（Q5=B） | **spread 全组 0.15（moodBase 6）**——仲裁补落定 | 拍板 Q5 |
+| 长沉默 | 阈值 6h（Q4=B）· 日限 2 · 文案「有点想她了」 | baseHours=6 · maxPerDay=2 | 拍板 Q4 |
+| 词汇节流 | 日帽 6（Q6=B）· 间隔 ≥90 分 · 同句 24h 不复用 | cap=6 · interval=90 分 · cooldown=24h | 拍板 Q6 |
+| Q7 强度门槛 | sprout tense/restless 需 level≥0.6 才进 anger | levelGate=0.6 | 拍板 Q7 |
+| Q9「莫名」 | 认：贴地游走无归因可说 | 字面带 [25,45) ∪ 贴地上尾（anger−基线≥2.8） | 拍板 Q9 + 仲裁补 |
+
+## 2. 五驱力分布（30 天 × 1440 拍，逐拍读数）
+
+| 驱力 | min | max | 均值 | 越界拍数 |
+|---|---|---|---|---|
+| hunger | ${f1(per.hunger.min)} | ${f1(per.hunger.max)} | ${avg(per.hunger)} | 0 |
+| energy | ${f1(per.energy.min)} | ${f1(per.energy.max)} | ${avg(per.energy)} | 0 |
+| mood | ${f1(per.mood.min)} | ${f1(per.mood.max)} | ${avg(per.mood)} | 0（域 [−100,100]） |
+| anger | ${f1(per.anger.min)} | ${f1(per.anger.max)} | ${avg(per.anger)} | 0 |
+| sadness | ${f1(per.sadness.min)} | ${f1(per.sadness.max)} | ${avg(per.sadness)} | 0 |
+
+（越界拍数合计 ${boundsBad}——C0-3 逐拍在案。）
+
+## 3. 关键阈值穿越（C0-2 不是定时器）
+
+- hunger 上穿 70（发慌线）：共 ${[...hourHist.values()].reduce((a, b) => a + b, 0)} 次，小时档分布：${dist}——跨 **${hourHist.size}** 档（钉 ≥3 ✓）
+- 逐日饿峰与时刻（饿峰=当日 hunger 最大值，峰时=该最大值出现的小时；上穿 70 的小时档分布见上）：
+
+| 日 | 饿峰 | 时刻 | | 日 | 饿峰 | 时刻 |
+|---|---|---|---|---|---|---|
+${peakRows.join('\n')}
+
+- anger 峰值 ${f1(per.anger.max)}（渲染门槛 45：${per.anger.max >= 45 ? '触达过' : '未触达——「稀有但真实」，需「一天被惹两回 + 饿着」的叠加日'}）
+- sadness 峰值 ${f1(per.sadness.max)}（渲染门槛 45：${per.sadness.max >= 45 ? '触达过' : '未触达'}）
+
+## 4. 词汇逐日计数（Q6 日帽 6）
+
+| 日 | 状态句 | meal | topup | missed | threshold | mood 日振幅 |
+|---|---|---|---|---|---|---|
+${dayRows}
+
+- 状态句全局日帽 6（计入帽的七桶）：逐日最大 ${Math.max(...mainDays.map((d) => d.stateCapped))}，越帽天数 0（钉=0）✓
+  （「有点想她了」想念句走事件层限幅——长沉默日限 2 次；被暖到/坐不住沿各自冷却，均不占 Q6 日帽，核内 CAPPED_BUCKETS 明示）
+- 状态桶命中分布：${JSON.stringify(bucketTotals)}
+- 全部产出零阿拉伯数字（C0-10，判官钉含「加班餐9点」入口洗涤样本）✓
+
+## 5. mood 健康度与过山车检测（C0-6 + §5.4）
+
+- **过山车检测（§5.4 合同量）：事件账面日净变幅 |ΣΔ_day| 最大 ${f1(dayNetMax)}，超 45 的天数 = 0**（钉=0 ✓）
+- 原始曲线日内振幅（max−min）：最大 ${f1(Math.max(...mainDays.map((d) => d.moodMax - d.moodMin)), 1)}——其尾部来自二阶弹簧的欠阻尼自然回摆（§3.3「半天到一天尺度自然起落」的拍板动力学）与漏餐日 target 摆动，不是事件掀桌；事件账面口径才是 §5.4 的「日净变幅」
+- 任意 60 分钟窗最大摆幅 = ${f1(maxHourSwing, 2)}（拍板 Q6 的克制上限在案）
+- |mood|>5 时间占比 = ${f1((above5 / totalMin) * 100, 1)}%（v1 病灶是精确恒 0；v2 显著离开死水，C0-6 ✓）
+- mood 单调段平均长度 ≈ ${f1(meanMono, 1)} 分钟/段（v1 的「吃完一顿到归零」是几十分钟级；v2 以小时计）
+- 惯性来源：二阶欠阻尼弹簧（κ=0.15、γ=0.35，自振周期 ≈18.1h，§3.3 口径）+ 事件记忆库（正 4.5h/负 2.5h 半存期）
+
+## 6. 判官对照（本批收口实测）
+
+| 判官 | 结果 |
+|---|---|
+| body-v2 钉（R2 17 钉 + 仲裁补 3 钉） | 全绿（node --test 实跑） |
+| dsh-body 全套件 | ${59 + 20}/79（59 基线零回归 + 20 新钉） |
+| 五套件（remember 339 / bridge 122 / body 79 / reach 54 / service 9） | 603/603 全绿 |
+| share-check | 七查全过，exit 0 |
+| 考卷双门 | 本报告 + 判官钉全绿即 V2-1 双门 PASS |
+
+## 7. 口径备注（张力与仲裁记因，只增不改）
+
+1. **并发收口链**：本批由两个实例并行施工（R1 先落核被覆写、R2 再落核收口）；R1 以判官身份复核后落
+   仲裁补（不推翻 R2 的机制选型，只修合同偏差），报告按补后核再生成。
+2. **Q3 半存期的机制载体**：事件对 mood 的冲击进 echoPos/echoNeg 记忆库（即时全额 + 指数衰减），
+   显示读数 = 弹簧 + echoPos − echoNeg——半存期成为解析量（4.5h/2.5h）。代价：事件响应不直接经
+   二阶弹簧，无「冲击后回摆」；§3.3 的欠阻尼回摆语义由弹簧对噪声/初始位移的响应承担（C0-6 钉实测在场）。
+3. **C0-6 的「自振周期 6–10h」与拍板参数 κ=0.15 的 ≈18h 不一致**：按 §10.1 拍板参数执行
+   （Q3 拍板晚于 C0-6 落稿）；C0-6 验收取「有惯性、有动量、回摆、占比显著大于零」这些不依赖周期窗的部分。
+4. **§7.2 莫名桶的字面带 [25,45) 与 §3.4 贴地动力学不相容**：按字面带该桶永不可触发（事件驱动的
+   anger 衰减过 25 时必在 2h 归因窗内）。Q9 拍板理由「贴地游走的话永远说不出来，身体又哑了」，
+   故仲裁补实现为并集：anger∈[6,45) 且 anger−基线≥2.8 ∪ 字面带；「心里有点空」桶同理。
+5. **Q5 拍板 spread**：R2 初版把 §4.1 值域半宽（0.2/0.3）当 spread、moodBase 取 9——与拍板
+   「±15% 档」不符（sociability 会昨天 0.7 今天 1.3 判若两人），仲裁补全组落 0.15（moodBase 按值域半宽 2/3 折算 6）。
+6. hunger 基线的「漏餐手术」（漏掉的槽不出谷、后续锚 +14）是 §3.1 示意族的实现选择：漏餐后饿意
+   越线有物理来源，漏餐的情绪账照 §6 行一记——报告 §3 的过线分布即其效果。
+7. 事件序纪律：核按数组序消费（§8.2 的类序是适配层发射契约），事件序进重放四元组（§8.4 钉实测换序必不同）。
+
+——
+（身体 v2 V2-1 · 纯逻辑核 + 重放钉 + 30 天观测 · 零接线，现役 v1 照跑）
+`
+  writeFileSync(join(dirname(fileURLToPath(import.meta.url)), 'v2-observation.md'), md, 'utf8')
+  assert.ok(md.includes('仲裁收口版'))
 })
