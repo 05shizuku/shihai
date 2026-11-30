@@ -90,7 +90,7 @@ function makeHarness(dataDir, targetRoot, extra = {}, sessionList = null) {
   // 每个 agent 有自己那一层 ctx：段落收在那个 agent 自己的 sections 里，
   // tools.restrict 也记在 restrictions 里 —— 隔离就是往那儿写一条 deny。
   // guard 是隔离的可靠那一层：真机上 restrict 对插件 scope 注册的工具无效（报
-  // unknown global tools），以以 agent 自己那层还得挂一条 guard 把这七个名字一律拒。
+  // unknown global tools），所以 agent 自己那层还得挂一条 guard 把这九个名字一律拒。
   const restrictions = []
   const guards = []
   const makeAgentCtx = (ownSections) => {
@@ -877,7 +877,7 @@ try {
   // ---------------------------------------------- 受众过滤（借自晴猫，2026-11-17）：三档开关
   // 眼下没有来话（上一条桥消息在窗内？——撤回登记行算 private 来话……不在窗内：at 是 tombAt 三天前
   // 不会算；事实行 at = Date.now()，chatType private —— 它在窗内！先把它记账为 solo 之前的现状，
-  // 也就是此刻受众=private。以以 solo 打标这条要等窗过了才准 —— 冒烟不等，直接断言「打的是当下的受众」。
+  // 也就是此刻受众=private。所以 solo 打标这条要等窗过了才准 —— 冒烟不等，直接断言「打的是当下的受众」。
   const audRemember = await h.tools.get('remember').execute(
     { text: '受众试验：这条看写下时谁在听', kind: 'fact', weight: 0.5, changes: '受众打标' },
     exec,

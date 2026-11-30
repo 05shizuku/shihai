@@ -415,13 +415,13 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 
 ## 每次开头挂什么
 
-四个段，从前到后：先知道我是谁，再看我想知道什么，然后是会照着做什么，最后才是记得什么：
+这几段，从前到后（段落随版本增长，表为准）：先知道我是谁，再看我想知道什么，然后是会照着做什么，最后才是记得什么：
 
 | 段 | 内容 | 默认 |
 | --- | --- | --- |
 | `dsh-remember:self` | 【我】三个槽位现在各自的那一句 | order 8660，≤400 字 |
 | `dsh-remember:curiosity` | 【好奇】活跃的那些（我想知道什么） | order 8670，≤320 字 |
-1. 八段全不挂（主池/自我/还没定的/习惯/好奇/情绪/思量/瀑流——开头看不到我记的东西；R5 批 P②-C 钉①）；
+| `dsh-remember:habit` | 【习惯】走快通路的那些 | order 8680，≤320 字 |
 | dsh-remember:narration | 【思量】链头最新一条 + due 提示 | order 8662，≤320 字 |
 | dsh-remember:stream | 【昨日之流】昨日账动聚合（读侧，同 UTC 日缓存） | order 8715，≤360 字 |
 | dsh-remember | 【我记得的】激活度最高的 3 条 + 没结的 2 条 | order 8720，≤900 字 |
@@ -613,7 +613,7 @@ NEG_FLOOR(0.5) 才算假命中（2026-11-22 标定：绝对分后负题 top 落 
 `denyRoots` 是「隔离目录」名单，**优先于** `allowRoots` / `targetRoot`：一条会话的
 工作目录只要落在名单下面，它就
 
-1. 八段全不挂（主池/自我/还没定的/习惯/好奇/情绪/思量/瀑流——开头看不到我记的东西；R5 批 P②-C 钉①）；
+| `dsh-remember:habit` | 【习惯】走快通路的那些 | order 8680，≤320 字 |
 2. 这九个工具在**它自己那一层**被挡住：`tools.restrict({deny})` 能用就用，
    不能用就挂一条 `tools.guard`，匹配到九个工具名（TOOL_NAMES，含 narrate/transform）
    一律拒，并给出理由；

@@ -2013,7 +2013,7 @@ export function apply(ctx, baseConfig = {}) {
    * 把范围外的会话跟这本账隔开。三层：
    *
    *   1. restrict —— 挂在这条 agent 自己那一层遮掉这九个名字。**只对全局注册的工具有效**；
-   *      我们这四个是插件 scope 里注册的（所以 agent 看得见），真机上 restrict 会报
+   *      我们这九个是插件 scope 里注册的（所以 agent 看得见），真机上 restrict 会报
    *      `unknown global tools "remember", ...; known global tools: absorb, acp_cache, ...`
    *      —— 能用就用（别的部署下这九个名字可能真是全局的），不能用不影响下面这层。
    *   2. guard —— 同样挂在这条 agent 自己那一层，匹配这九个名字就直接拒。这条是可靠的：
