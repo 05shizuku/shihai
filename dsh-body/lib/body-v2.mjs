@@ -1,0 +1,1067 @@
+/**
+ * body-v2.mjs —— 识海身体模型 v2 · 纯逻辑核（身体 v2 · 批 V2-1，2026-11-30 设计、12-01 落核）
+ * 落盘标记：重派实例 R2 收口版（本文件与 test/body-v2.test.mjs 配对；API=tick/DEFAULTS_V2/traitsForDay）
+ *
+ * 设计稿：docs/身体模型v2-设计稿.md（§3 五驱力过程定义 / §4 性格层 / §5 mood 耦合 /
+ * §6 触发表 / §7 词汇生成器 / §8 种子纪律 / §9 纯逻辑核形状 / §10.1 拍板结果）。
+ *
+ * 形状（§9.1）：
+ *   输入  tick(prevState, { nowMs, events, daySeed?, cfg?, tzOffsetMinutes? })
+ *   输出  { state, utterances, shocks }
+ *   核内零文件、零路径、零 DSH 概念；import 面为空（C0-8）；随机源禁用（见 R-4 钉）——
+ *   时刻与随机全部由（日种子 × 事件序 seq）确定性导出（§8）。
+ *
+ * 重放权威口径（§8.5）＝四元组：状态快照 + 归一事件流 + 日种子 + 拍距。
+ * 同一四元组必得逐位相同输出（R-1 钉）；换日种子必得不同曲线（R-2 钉）。
+ *
+ * 拍板值落点（§10.1，2026-11-30 Amikar 逐题拍板）：
+ *   Q1 σ_h=5.0（一阵一阵）· Q2 慢烧慢回 · Q3 不对称韧性：正事件半存期 4.5h（≥4h+）、
+ *   负 2.5h（2-3h）· Q4 长沉默文案「有点想她了」· Q5 ±15% 档（各特征区间照 §4.1）·
+ *   Q6 状态句日帽 6 · Q7 全开 + 强度门槛（sprout tense/restless 需 level≥0.6 才进 anger）·
+ *   Q8 深夜因子要（23:00–01:00 负向 ×1.2）· Q9 认「莫名」。
+ *
+ * 事件效果半存期的机制载体（Q3 拍板的实现）：事件对 mood 的冲击不直接注入弹簧位置，
+ * 而是进 echoPos / echoNeg 两个带符号记忆库（即时全额上抬 + 指数衰减），弹簧只管
+ * moodSpring 的自然游走；显示读数 mood = moodSpring + echoPos − echoNeg。
+ * 正库半存期 4.5h、负库 2.5h —— 半存期由此成为可精确断言的解析量（R-5 钉）。
+ *
+ * hunger 昼夜基线（§3.1）按「三餐锚点 + 漏餐手术」构建：吃过的槽出「峰 + 谷」，
+ * 没吃且窗已关的槽不出谷、改出继续爬的锚（后续锚整体 +14 抬升）——漏餐后饿意
+ * 越过发慌线（70）的物理来源，也是 R-2 钉「饿峰过 70 时刻跨小时档」的机制保证。
+ *
+ * 长沉默（Q4）：按 §9.3 归一形状由适配层计时、以 {t:'silence'} 事件喂核；核只认事件
+ * 并执行日限 2 次 + 文案「有点想她了」。核不读钟、不自算沉默——C0-12 双喂同核的边界。
+ *
+ * 本批（V2-1）只落核与测试，不接线：dsh-body/index.js（v1 照跑）、core/、commands/、
+ * service/*、dsh-remember/* 零触碰；隐私随仓公开，文本零真昵称/号码/聊天原文。
+ */
+
+// ────────────────────────────── 基础工具（纯） ──────────────────────────────
+
+export function clamp(v, lo, hi) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return lo
+  return n < lo ? lo : n > hi ? hi : n
+}
+
+/** 注入文本的硬不变量：零阿拉伯数字（C0-10；承 v1 body.js stripDigits 口径，出口统一洗） */
+export function stripDigits(s) {
+  return String(s ?? '').replace(/[0-9０-９]/g, '')
+}
+
+export function hasDigits(s) {
+  return /[0-9０-９]/.test(String(s ?? ''))
+}
+
+/** 'HH:MM' → 一天内分钟数；宽松版承 v1 body.js parseHHMM（全角冒号认、分钟一位也收） */
+export function parseHHMM(s) {
+  const m = /^(\d{1,2})\s*[:：]\s*(\d{1,2})$/.exec(String(s ?? '').trim())
+  if (!m) return null
+  const h = Number(m[1])
+  const mi = Number(m[2])
+  if (h > 23 || mi > 59) return null
+  return h * 60 + mi
+}
+
+export const DAY_MS = 24 * 3600 * 1000
+export const HOUR_MS = 60 * 60000
+const MIN_MS = 60000
+
+const pad2 = (n) => String(n).padStart(2, '0')
+
+function isLeap(y) {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+}
+
+/** 天序数（1970-01-01 = 0，本地纪元日）→ 公历年月日。纯整数循环，不用宿主时区对象。 */
+function civilFromDays(z) {
+  let y = 1970
+  let d = z
+  for (;;) {
+    const dy = isLeap(y) ? 366 : 365
+    if (d >= dy) {
+      d -= dy
+      y++
+    } else if (d < 0) {
+      y--
+      d += isLeap(y) ? 366 : 365
+    } else break
+  }
+  const ml = [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  let m = 0
+  while (m < 12 && d >= ml[m]) {
+    d -= ml[m]
+    m++
+  }
+  return { y, m: m + 1, d: d + 1 }
+}
+
+function dayKeyFromDays(days, tzMin) {
+  const c = civilFromDays(days)
+  return `${c.y}-${pad2(c.m)}-${pad2(c.d)}`
+}
+
+/** 本地历法视图（tz 固定偏移，东八区 = 480；不用宿主时区，重放跨机器也逐位） */
+export function civilOf(ms, tzMin) {
+  const total = Number(ms) + Number(tzMin) * MIN_MS
+  const days = Math.floor(total / DAY_MS)
+  const msDay = total - days * DAY_MS
+  const c = civilFromDays(days)
+  return {
+    y: c.y,
+    mo: c.m,
+    d: c.d,
+    minuteOfDay: Math.floor(msDay / MIN_MS),
+    dayKey: dayKeyFromDays(days, tzMin),
+  }
+}
+
+export function dayKeyFromMs(ms, tzMin) {
+  return civilOf(ms, tzMin).dayKey
+}
+
+/** [from, to] 里有多少分钟落在睡眠窗内（窗可跨天；承 v1 sleepMinutesBetween 语义，纯化） */
+export function sleepMinutesBetween(fromMs, toMs, startMin, endMin, tzMin) {
+  if (!(toMs > fromMs) || startMin == null || endMin == null) return 0
+  const len = (((endMin - startMin) % 1440) + 1440) % 1440
+  if (len === 0) return 0
+  let total = 0
+  const d0 = Math.floor((fromMs + tzMin * MIN_MS) / DAY_MS)
+  for (let dz = d0 - 1; dz <= d0 + 2; dz++) {
+    const dayStartUtc = dz * DAY_MS - tzMin * MIN_MS
+    const s = dayStartUtc + startMin * MIN_MS
+    const e = s + len * MIN_MS
+    total += Math.max(0, Math.min(toMs, e) - Math.max(fromMs, s))
+  }
+  return total / MIN_MS
+}
+
+// ────────────────────────────── 种子与随机（§8） ──────────────────────────────
+
+const FNV_OFFSET = 2166136261 // FNV-1a 偏移基数（仓内 share-check 白名单既有形）
+const FNV_PRIME = 16777619 // FNV-1a 质数（同上；与 core/emotion.js、lib/fast.js 同族）
+
+function fnvByte(h, b) {
+  h ^= b & 255
+  return Math.imul(h, FNV_PRIME) >>> 0
+}
+
+function mixUint32(h, v) {
+  let x = v >>> 0
+  for (let i = 0; i < 4; i++) {
+    h = fnvByte(h, x & 255)
+    x >>>= 8
+  }
+  return h >>> 0
+}
+
+function utf8Bytes(str) {
+  const out = []
+  for (const ch of String(str)) {
+    const cp = ch.codePointAt(0)
+    if (cp < 128) out.push(cp)
+    else if (cp < 2048) out.push(192 | (cp >> 6), 128 | (cp & 63))
+    else if (cp < 65536) out.push(224 | (cp >> 12), 128 | ((cp >> 6) & 63), 128 | (cp & 63))
+    else out.push(240 | (cp >> 18), 128 | ((cp >> 12) & 63), 128 | ((cp >> 6) & 63), 128 | (cp & 63))
+  }
+  return out
+}
+
+/** FNV-1a 32 位，逐部分混合（字符串按 UTF-8 字节，数字按 uint32 四字节）；§8.1/§8.3 同族 */
+export function fnv1a32(parts) {
+  let h = FNV_OFFSET
+  for (const p of parts) {
+    if (typeof p === 'string') {
+      const bs = utf8Bytes(p)
+      for (let i = 0; i < bs.length; i++) h = fnvByte(h, bs[i])
+    } else {
+      h = mixUint32(h, Number(p) || 0)
+    }
+  }
+  return h >>> 0
+}
+
+const TWO32 = Math.pow(2, 32)
+
+/** [0,1) 均匀数：hash 再混一轮 salt，(h+0.5)/2^32 落在开区间（Box–Muller 的 ln 安全） */
+function unit(hash, salt) {
+  return (mixUint32(hash >>> 0, salt) + 0.5) / TWO32
+}
+
+function boxMuller(u1, u2) {
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
+}
+
+/** 日种子（§8.1）：FNV1a(dayKey ‖ 'dsh-body-v2' ‖ traitsEpoch) → uint32 */
+export function daySeedOf(dayKey, traitsEpoch) {
+  return fnv1a32([String(dayKey), 'dsh-body-v2', Number(traitsEpoch) || 0])
+}
+
+const DRIVE_ID = { hunger: 1, energy: 2, mood: 3, anger: 4, sadness: 5 }
+const FEAT_SALT = { appetite: 11, resilience: 13, sociability: 17, sensitivity: 19, moodBase: 23 }
+const SALT_EVENT = 7 // §6 事件冲击量程抽签
+const SALT_VOCAB = 9 // §7 选句抽签
+
+// ────────────────────────────── 昼夜基线（PCHIP 单调三次插值） ──────────────────────────────
+
+function pchipTangents(xs, ys) {
+  const n = xs.length
+  const h = new Array(n - 1)
+  const dl = new Array(n - 1)
+  for (let i = 0; i < n - 1; i++) {
+    h[i] = xs[i + 1] - xs[i]
+    dl[i] = (ys[i + 1] - ys[i]) / h[i]
+  }
+  const m = new Array(n)
+  m[0] = dl[0]
+  m[n - 1] = dl[n - 2]
+  for (let i = 1; i < n - 1; i++) {
+    if (dl[i - 1] * dl[i] <= 0) m[i] = 0
+    else {
+      const w1 = 2 * h[i] + h[i - 1]
+      const w2 = h[i] + 2 * h[i - 1]
+      m[i] = (w1 + w2) / (w1 / dl[i - 1] + w2 / dl[i])
+    }
+  }
+  return m
+}
+
+function pchipEval(xs, ys, m, x) {
+  const n = xs.length
+  if (x <= xs[0]) return ys[0]
+  if (x >= xs[n - 1]) return ys[n - 1]
+  let i = 0
+  while (i < n - 2 && x > xs[i + 1]) i++
+  const h = xs[i + 1] - xs[i]
+  const t = (x - xs[i]) / h
+  const t2 = t * t
+  const t3 = t2 * t
+  const h00 = 2 * t3 - 3 * t2 + 1
+  const h10 = t3 - 2 * t2 + t
+  const h01 = -2 * t3 + 3 * t2
+  const h11 = t3 - t2
+  return h00 * ys[i] + h10 * h * m[i] + h01 * ys[i + 1] + h11 * h * m[i + 1]
+}
+
+/** 周期（24h 环绕）基线：锚点表 → 首尾各补一个环绕锚 → PCHIP 求值 */
+function makePeriodicBaseline(points) {
+  const pts = points.slice().sort((p, q) => p[0] - q[0])
+  const xs = []
+  const ys = []
+  for (const p of pts) {
+    if (xs.length && p[0] === xs[xs.length - 1]) {
+      ys[ys.length - 1] = (ys[ys.length - 1] + p[1]) / 2
+      continue
+    }
+    xs.push(p[0])
+    ys.push(p[1])
+  }
+  const first = xs[0]
+  const last = xs[xs.length - 1]
+  const xe = [last - 1440, ...xs, first + 1440]
+  const ye = [ys[ys.length - 1], ...ys, ys[0]]
+  const m = pchipTangents(xe, ye)
+  return (minute) => pchipEval(xe, ye, m, minute)
+}
+
+// ────────────────────────────── 配置（§3 参数总表 + §10.1 拍板值） ──────────────────────────────
+
+export const DEFAULTS_V2 = {
+  traitsEpoch: 0,
+  tzOffsetMinutes: 480, // 东八区（§8.1 本地日界）
+  maxTickMinutes: 720,
+  meals: {
+    breakfast: '08:30',
+    lunch: '11:30',
+    dinner: '17:30',
+    windowMinutes: 60,
+    graceMinutes: 5,
+  },
+  sleep: { start: '00:00', end: '08:00' },
+  hunger: { theta: 0.8, sigma: 5.0 }, // Q1 拍板 B（σ≈5 一阵一阵）
+  energy: {
+    theta: 1.2,
+    thetaSleepMul: 2, // 睡眠窗内 θ×2（§3.2）
+    sigma: 3.5, // Q2 拍板 B（慢烧慢回）
+    baselineInSleep: 96,
+    workPerHour: -5,
+    restPerHour: 4,
+    sleepRecoverPerHour: 15,
+    workWindowMin: 30,
+  },
+  mood: {
+    kappa: 0.15, // 弹簧（/h²）
+    gamma: 0.35, // 阻尼（/h）；包络半存期 ln2/(γ/2) ≈ 4.0h（§3.3 推导）
+    sigma: 2.2,
+    vMax: 12, // 动量钳位（§5.4 之二）
+    eventClamp: 18, // 单事件钳位（§5.4 之一）
+    dayNetClamp: 45, // 日净变幅钳位（§5.4 之三；Q6 关联）
+    halfLifePosH: 4.5, // Q3 拍板：暖 4h+
+    halfLifeNegH: 2.5, // Q3 拍板：怼 2-3h
+  },
+  anger: { theta: 0.55, accelDiv: 60, sigma: 1.2 }, // 高值加速 θ_eff=θ×(1+X/60)
+  sadness: { theta: 0.28, accelDiv: 80, sigma: 0.9 }, // 高值加速 θ_eff=θ×(1+X/80)
+  night: { enabled: true, fromHour: 23, toHour: 1, mul: 1.2 }, // Q8 拍板 A
+  stateGain: {
+    hungerThr: 60,
+    hungerK: 0.8,
+    hungerDiv: 40, // 负向 ×(1+0.8·max(0,hunger−60)/40) → 饿着被怼最多 ×1.8
+    moodThr: 20,
+    moodK: 0.5,
+    moodDiv: 80, // 正向 ×(1+0.5·max(0,mood−20)/80) → 心情好被暖最多 ×1.5
+    cap: 2.5, // 连乘封顶（§5.3）
+  },
+  traits: {
+    // §4.1 区间；Q5 拍板 B（±15% 档，「有蔫日有旺日但不判若两人」）
+    appetite: { mu: 1, spread: 0.15, lo: 0.85, hi: 1.15 },
+    resilience: { mu: 1, spread: 0.2, lo: 0.8, hi: 1.2 },
+    sociability: { mu: 1, spread: 0.3, lo: 0.7, hi: 1.3 },
+    sensitivity: { mu: 1, spread: 0.15, lo: 0.85, hi: 1.15 },
+    moodBase: { mu: 1, spread: 9, lo: -8, hi: 10 },
+  },
+  silence: {
+    baseHours: 6, // Q4 拍板 B（6h；适配层按 ×sociability 计时，核只收事件）
+    maxPerDay: 2, // §3.5 日限 2 次
+    sadMin: 6,
+    sadMax: 12,
+    moodMin: 3,
+    moodMax: 6,
+  },
+  vocab: {
+    dailyCap: 6, // Q6 拍板 B（状态句日帽 6，上限不是目标）
+    minIntervalMin: 90, // 最小间隔（§7.3）
+    textCooldownH: 24, // 同一文本 24h 内不复用（§7.3）
+    warmedCooldownMin: 30, // 被暖到的读侧冷却（§7.2 桶五）
+  },
+  shocks: {
+    missed: { aMin: 12, aMax: 18, sMin: 8, sMax: 12 }, // §6 行一（÷resilience）
+    hungerEdge: { aMin: 6, aMax: 10, threshold: 75, rearmBelow: 65 }, // §6 行二（饿到线且当餐已错过）
+    tense: { aMin: 8, aMax: 14, levelGate: 0.6 }, // §6 行五 + Q7 强度门槛
+    lonely: { sMin: 10, sMax: 16 }, // §6 行六（×sensitivity）
+    warmCalm: { aMin: 6, aMax: 10, sMin: 4, sMax: 8 }, // §6 行七（好事件是双轴的解药）
+    praise: { mood: 12, anger: -8, sadness: -5 }, // §5.2（承 v1 方向）
+    insult: { mood: -10, anger: 18 },
+    sadEvent: { mood: -14, sadness: 15 },
+    meal: { energy: 6, calmAnger: -5, calmSadness: -3, calmFillAtLeast: 30 }, // §6 行八（fill≥30 才解）
+    topup: { energy: 4, calmAnger: -3 }, // §6 行九（sadness −档位半）
+  },
+  tiers: {
+    meal: {
+      feast: { fill: 40, mood: 6 },
+      full: { fill: 30, mood: 4 },
+      light: { fill: 15, mood: 2 },
+      snack: { fill: 5, mood: 1 },
+    },
+    // v1 TOPUP_TIERS 原样收编（body.js L297–302）
+    topup: [
+      { min: 10, fill: 45, mood: 12, label: '一大勺' },
+      { min: 3, fill: 30, mood: 8, label: '一勺' },
+      { min: 0.5, fill: 18, mood: 5, label: '半勺' },
+      { min: 0.01, fill: 8, mood: 3, label: '一点' },
+    ],
+  },
+}
+
+function mergeCfg(cfg) {
+  const base = DEFAULTS_V2
+  if (!cfg || typeof cfg !== 'object') return base
+  const out = { ...base }
+  for (const k of Object.keys(cfg)) {
+    const v = cfg[k]
+    if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') {
+      out[k] = { ...base[k], ...v }
+    } else {
+      out[k] = v
+    }
+  }
+  return out
+}
+
+// ────────────────────────────── 状态（v2 形状 + v1 兼容入读） ──────────────────────────────
+
+export function defaultStateV2(nowMs = 0) {
+  return {
+    v: 2,
+    seq: 0,
+    atMs: Number(nowMs) || 0,
+    dayKey: '',
+    hunger: 25,
+    energy: 78,
+    moodSpring: 0,
+    moodV: 0,
+    echoPos: 0,
+    echoNeg: 0,
+    mood: 0,
+    anger: 0,
+    sadness: 0,
+    dayMoodEventSum: 0,
+    mealsEaten: [],
+    missedCountToday: 0,
+    lastMissedAtMs: null,
+    silenceCountToday: 0,
+    lastSilenceAtMs: null,
+    lastNegativeEventAtMs: null,
+    lastHostActiveAtMs: null,
+    pendingA: [],
+    pendingS: [],
+    armedHunger70: true,
+    armedHunger75: true,
+    armedEnergy25: true,
+    dipArmed: true,
+    buckets: {},
+    stateEmitCountToday: 0,
+    lastStateEmitMs: 0,
+    histH: [],
+    histE: [],
+    recentTexts: [],
+    topUpCount: 0,
+    lastTopUp: null,
+    lastMeal: null,
+    lastMoodEvent: null,
+  }
+}
+
+/** 入读归一：v2 状态原样深拷贝；v1 形状（mood 标量 + lastTickMs）映射进 v2（迁移零跳变：mood 直入弹簧，echo 清零） */
+function normalizeState(prev, nowMs) {
+  const base = defaultStateV2(nowMs)
+  if (!prev || typeof prev !== 'object') return base
+  const p = JSON.parse(JSON.stringify(prev))
+  if (Number(p.v) === 2) return { ...base, ...p }
+  let atMs = Number(p.atMs)
+  if (!Number.isFinite(atMs) || atMs <= 0) atMs = Number(p.lastTickMs)
+  if (!Number.isFinite(atMs) || atMs <= 0) atMs = nowMs
+  const msNum = Number(p.moodSpring)
+  const moodNum = Number(p.mood)
+  return {
+    ...base,
+    ...p,
+    v: 2,
+    seq: Number(p.seq) || 0,
+    atMs,
+    hunger: clamp(p.hunger, 0, 100),
+    energy: clamp(p.energy, 0, 100),
+    moodSpring: clamp(Number.isFinite(msNum) ? msNum : Number.isFinite(moodNum) ? moodNum : 0, -100, 100),
+    moodV: Number(p.moodV) || 0,
+    echoPos: Number(p.echoPos) || 0,
+    echoNeg: Number(p.echoNeg) || 0,
+    mood: clamp(Number.isFinite(moodNum) ? moodNum : 0, -100, 100),
+    anger: clamp(p.anger, 0, 100),
+    sadness: clamp(p.sadness, 0, 100),
+  }
+}
+
+// ────────────────────────────── 性格层「今天」（§4，三日混合窗） ──────────────────────────────
+
+/** 今天层：完全由日期决定、零状态、任意日期可重算（§4.2）。seedOverride 仅替换今天（R-2 钉的换种子入口） */
+export function traitsForDay(nowMs, cfgIn, tzMin, seedOverride) {
+  const cfg = mergeCfg(cfgIn) // 直读入口（测试/上层）允许传部分配置甚至空对象
+  const epoch = Number(cfg.traitsEpoch) || 0
+  const day0 = Math.floor((Number(nowMs) + tzMin * MIN_MS) / DAY_MS)
+  const seeds = [
+    seedOverride != null ? seedOverride >>> 0 : daySeedOf(dayKeyFromDays(day0, tzMin), epoch),
+    daySeedOf(dayKeyFromDays(day0 - 1, tzMin), epoch),
+    daySeedOf(dayKeyFromDays(day0 - 2, tzMin), epoch),
+  ]
+  const g = (si, feat) => {
+    const h = fnv1a32([seeds[si], FEAT_SALT[feat], si])
+    return boxMuller(unit(h, 0), unit(h, 1))
+  }
+  const mix = (feat) => 0.55 * g(0, feat) + 0.45 * g(1, feat) + 0.15 * g(2, feat)
+  const one = (feat) => {
+    const sp = cfg.traits[feat]
+    return clamp(sp.mu + sp.spread * mix(feat), sp.lo, sp.hi)
+  }
+  return {
+    dayKey: dayKeyFromDays(day0, tzMin),
+    daySeed: seeds[0],
+    appetite: one('appetite'),
+    resilience: one('resilience'),
+    sociability: one('sociability'),
+    sensitivity: one('sensitivity'),
+    moodBase: one('moodBase'),
+  }
+}
+
+// ────────────────────────────── 五驱力基线锚点（§3） ──────────────────────────────
+
+const ENERGY_ANCHORS = [
+  [480, 78], // 08:00 醒后
+  [600, 88], // 10:00 上午峰
+  [810, 72], // 13:30 午后谷（Q2 拍板 B：慢烧慢回，谷不深挖）
+  [960, 84], // 16:00 回升
+  [1320, 62], // 22:00 入夜
+  [1410, 45], // 23:30
+  [1440, 40], // 日末地板（防午夜前翘尾）
+]
+const ANGER_ANCHORS = [
+  [180, 2], // 03:00
+  [720, 4], // 12:00
+  [1020, 6], // 17:00 傍晚略躁
+  [1320, 5], // 22:00
+] // §3.4：贴地 2–6，不是死 0
+const SADNESS_ANCHORS = [
+  [180, 2], // 03:00
+  [720, 3], // 12:00
+  [1020, 4], // 17:00
+  [1320, 4], // 22:00
+  [1380, 7], // 23:00（贴地 +3，Q8 拍板 A：深夜倾斜）
+  [1500, 7], // 次日 01:00（+3 段跨午夜）
+] // §3.5：贴地 1–5，深夜 +3
+
+/** hunger 基线（§3.1 三餐锚定锯齿 + 漏餐手术；appetite 乘在爬升锚与 σ_h 上，§4.1） */
+function hungerBaseline(cfgM, appetite, eatenSet, dayKeyStr, nowMin) {
+  const a = appetite
+  const win = Number(cfgM.windowMinutes) > 0 ? Number(cfgM.windowMinutes) : 60
+  const grace = Number(cfgM.graceMinutes) >= 0 ? Number(cfgM.graceMinutes) : 5
+  const slots = [
+    { id: 'breakfast', min: parseHHMM(cfgM.breakfast), peak: 62, trough: 22 },
+    { id: 'lunch', min: parseHHMM(cfgM.lunch), peak: 56, trough: 26 },
+    { id: 'dinner', min: parseHHMM(cfgM.dinner), peak: 60, trough: 28 },
+  ]
+  const pts = [
+    [180, 50 * a], // 03:00（夜爬中段）
+    [390, 58 * a], // 06:30（晨峰前）
+  ]
+  let lift = 0
+  for (const s of slots) {
+    if (s.min == null) continue
+    const deadline = s.min + win + grace
+    const eaten = eatenSet.has(`${dayKeyStr}:${s.id}`)
+    const missed = nowMin > deadline && !eaten
+    if (!missed) pts.push([s.min - 45, s.peak * a + lift]) // 餐前峰（没错过就保留预期轨道）
+    if (eaten) pts.push([s.min + 45, s.trough + lift * 0.5]) // 餐后谷（吃过才成立）
+    if (missed) {
+      // 漏餐手术：不出谷，出「继续爬过这条线」的锚；后续锚整体抬升
+      pts.push([s.min + 45, Math.min(90, s.peak * a + lift + 14)])
+      lift += 14
+    }
+    if (s.id === 'lunch' && eaten) pts.push([900, 42 * a + lift * 0.5]) // 15:00 下午茶小平台
+  }
+  pts.push([1380, 40 * a + lift]) // 当日 23:00（带全天漏餐抬升；与下方环绕锚共用，零重复 x）
+  return makePeriodicBaseline(pts)
+}
+
+// ────────────────────────────── 词汇（§7；零阿拉伯数字，C0-10） ──────────────────────────────
+
+export const SPROUT_MOOD = { warm: 5, pleased: 4, curious: 2, tense: -4, down: -5, restless: -3, lonely: -5 }
+export const SPROUT_TEXT = {
+  warm: '心头一暖',
+  pleased: '嘴角弯了一下',
+  curious: '心头一动',
+  tense: '心口有点紧',
+  down: '心里有点沉',
+  restless: '有点坐不住',
+  lonely: '心里空落落的',
+}
+export const SPROUT_POSITIVE = { warm: true, pleased: true, curious: true }
+
+/** 状态生长句桶（§7.2）；missing 桶是 Q4 拍板的固定文案（「有点想她了」，不换着说） */
+export const VOCAB_BUCKETS = {
+  poorAppetite: ['今天胃口不太好', '没什么想吃的，胃懒懒的'],
+  hungerWave: ['饿意一阵一阵地冒上来', '胃里突然空了一块'],
+  inexplicable: ['莫名有点烦', '心里有一小块硌着的地方'], // Q9 拍板 A：认「莫名」
+  hollow: ['心里有点空', '闷闷的，说不上为什么'],
+  revive: ['突然又精神了一下', '困意退了一阵'],
+  afternoonDip: ['困意从背后漫上来', '眼皮有点沉'],
+  goodMood: ['今天看什么都顺眼', '说不出的舒坦'],
+  warmed: ['被暖到了', '心头一暖，好一会儿都没散'],
+  restless: ['有点坐不住', '心里毛毛的'],
+  missing: ['有点想她了'], // Q4 拍板：想念式，不是指责式
+}
+const BUCKET_CAPS = {
+  poorAppetite: 1,
+  hungerWave: 2,
+  inexplicable: 1,
+  hollow: 1,
+  revive: 1,
+  afternoonDip: 1,
+  goodMood: 1,
+  warmed: 1,
+  restless: 1,
+  missing: 2,
+}
+/** 计入 Q6 全局日帽 6 的纯状态桶（事件层的 warmed/restless/missing 沿各自限幅） */
+const CAPPED_BUCKETS = ['poorAppetite', 'hungerWave', 'inexplicable', 'hollow', 'revive', 'afternoonDip', 'goodMood']
+
+const EVENT_SENTENCES = {
+  meal: (label) => [`吃过${label}了，胃里踏实一点`, `${label}下肚，身上暖和了一点`],
+  topup: ['他往锅里添了饭，肚子一下子暖了', '锅里又有了，是额外给的'],
+  missed: (labels) => [`错过了${labels}，胃里空落落的`, `${labels}没吃上，胃里有点不是滋味`],
+  thresholdHunger: ['饿到有点发慌了', '胃里空得发虚，坐不安稳'],
+  thresholdEnergy: ['困得撑不住了', '眼皮打架，撑不太住了'],
+}
+
+// ────────────────────────────── tick 主入口 ──────────────────────────────
+
+/**
+ * 纯逻辑核单拍。dt = nowMs − prevState.atMs（拍距由调用方定，进四元组）。
+ * 随机消费序（§8.2）：事件流（按数组序）→ advance（hunger→energy→mood→anger→sadness）→ 词汇检查。
+ */
+export function tick(prevState, input) {
+  const cfg = mergeCfg(input && input.cfg)
+  const tzMin = Number(input && input.tzOffsetMinutes) != null ? Number(input.tzOffsetMinutes) : cfg.tzOffsetMinutes
+  const nowMs = Math.floor(Number(input && input.nowMs))
+  if (!Number.isFinite(nowMs)) throw new TypeError('body-v2: nowMs 必须是数字（时刻一律入参）')
+  const events = Array.isArray(input && input.events) ? input.events : []
+  const s = normalizeState(prevState, nowMs)
+
+  const utterances = []
+  const shocks = []
+  const civ = civilOf(nowMs, tzMin)
+  const nowMin = civ.minuteOfDay
+
+  // —— 日滚转：dayKey 翻天时重置当日口径（§5.4 日账 / §7.3 日帽 / §3.5 日限）
+  if (s.dayKey !== civ.dayKey) {
+    s.dayKey = civ.dayKey
+    s.missedCountToday = 0
+    s.silenceCountToday = 0
+    s.dayMoodEventSum = 0
+    s.stateEmitCountToday = 0
+    s.dipArmed = true
+    for (const id of Object.keys(s.buckets)) s.buckets[id].c = 0
+    if (s.mealsEaten.length > 64) {
+      const keep = dayKeyFromDays(Math.floor((nowMs + tzMin * MIN_MS) / DAY_MS) - 7, tzMin)
+      s.mealsEaten = s.mealsEaten.filter((k) => String(k).slice(0, 10) >= keep)
+    }
+  }
+
+  const traits = traitsForDay(nowMs, cfg, tzMin, input && input.daySeed != null ? Number(input.daySeed) >>> 0 : null)
+  const computedMood = () => clamp(s.moodSpring + s.echoPos - s.echoNeg, -100, 100)
+
+  // —— 随机抽签（全部确定性导出，§8.3）
+  const seed = traits.daySeed
+  const drawU = (salt) => {
+    const u = unit(fnv1a32([seed, salt, s.seq]), 0)
+    s.seq++
+    return u
+  }
+  const drawRange = (lo, hi, salt) => lo + drawU(salt) * (hi - lo)
+  const drawXi = (driveId) => {
+    const h = fnv1a32([seed, driveId, s.seq])
+    s.seq++
+    return boxMuller(unit(h, 0), unit(h, 1))
+  }
+
+  // —— 增益组合（§5.3；连乘封顶 cap）
+  const inNight = (() => {
+    if (!cfg.night.enabled) return false
+    const from = cfg.night.fromHour * 60
+    const to = cfg.night.toHour * 60
+    return from <= to ? nowMin >= from && nowMin < to : nowMin >= from || nowMin < to
+  })()
+  const stateGainNeg = () => {
+    const g = cfg.stateGain
+    return 1 + (g.hungerK * Math.max(0, s.hunger - g.hungerThr)) / g.hungerDiv
+  }
+  const stateGainPos = () => {
+    const g = cfg.stateGain
+    return 1 + (g.moodK * Math.max(0, computedMood() - g.moodThr)) / g.moodDiv
+  }
+  const negMul = (useSensitivity) => {
+    let m = stateGainNeg() * (inNight ? cfg.night.mul : 1)
+    if (useSensitivity) m *= traits.sensitivity
+    return Math.min(m, cfg.stateGain.cap)
+  }
+  const posMul = (useSensitivity) => {
+    let m = stateGainPos()
+    if (useSensitivity) m *= traits.sensitivity
+    return Math.min(m, cfg.stateGain.cap)
+  }
+
+  // —— mood 事件管线（§5.1 + Q3 不对称半存期：进 echo 库，即时上抬 + 指数衰减）
+  const moodDelta = (rawGain, opts = {}) => {
+    if (!rawGain) return
+    const negative = rawGain < 0
+    let mul
+    if (opts.raw) mul = 1
+    else mul = negative ? negMul(opts.sensitivity) : posMul(opts.sensitivity)
+    let d = rawGain * mul
+    if (opts.resilience && negative) d /= traits.resilience
+    const ec = cfg.mood.eventClamp
+    if (d > ec) d = ec
+    if (d < -ec) d = -ec
+    // 日净变幅钳位（§5.4 之三）：同向超出部分丢弃（反向修正不受阻），dayKey 重置
+    const sum = s.dayMoodEventSum
+    const dayNet = cfg.mood.dayNetClamp
+    if (d > 0 && sum > 0) d = Math.min(d, Math.max(0, dayNet - sum))
+    else if (d < 0 && sum < 0) d = -Math.min(-d, Math.max(0, dayNet + sum))
+    s.dayMoodEventSum += d
+    if (d > 0) s.echoPos = clamp(s.echoPos + d, 0, 100)
+    else if (d < 0) s.echoNeg = clamp(s.echoNeg - d, 0, 100)
+  }
+
+  // —— anger/sadness 两段式冲击（§6：即时跳一半，余一半 30 分钟缓释）
+  const twoStage = (drive, amount, source) => {
+    if (!amount) return
+    const cur = drive === 'anger' ? s.anger : s.sadness
+    const imm = amount / 2
+    const item = { r: amount / 2, rate: amount / 2 / 30 }
+    if (drive === 'anger') {
+      s.anger = clamp(cur + imm, 0, 100)
+      s.pendingA.push(item)
+    } else {
+      s.sadness = clamp(cur + imm, 0, 100)
+      s.pendingS.push(item)
+    }
+    shocks.push({ at: nowMs, drive, amount, source })
+  }
+  const releasePending = (arr, drive, dtMin) => {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const it = arr[i]
+      let rel = it.rate * dtMin
+      if (it.r > 0) rel = Math.min(rel, it.r)
+      else rel = Math.max(rel, it.r)
+      it.r -= rel
+      if (drive === 'anger') s.anger = clamp(s.anger + rel, 0, 100)
+      else s.sadness = clamp(s.sadness + rel, 0, 100)
+      if (Math.abs(it.r) < 1e-9) arr.splice(i, 1)
+    }
+  }
+
+  // —— 词汇输出（节流三层：全局日帽 / 桶帽+冷却 / 24h 不复用，§7.3）
+  const pruneRecent = () => {
+    const cutoff = nowMs - cfg.vocab.textCooldownH * HOUR_MS
+    if (s.recentTexts.length && s.recentTexts[0].t < cutoff) {
+      s.recentTexts = s.recentTexts.filter((r) => r.t >= cutoff)
+    }
+    if (s.recentTexts.length > 24) s.recentTexts = s.recentTexts.slice(-24)
+  }
+  const recentHas = (text) => s.recentTexts.some((r) => r.text === text)
+  const pickVariant = (pool, saltKey) => {
+    let cands = pool.filter((t) => !recentHas(t))
+    if (!cands.length) cands = pool
+    const u = drawU(SALT_VOCAB + saltKey)
+    return cands[Math.min(cands.length - 1, Math.floor(u * cands.length))]
+  }
+  const emit = (kind, text, bucket) => {
+    utterances.push({ kind, text, at: nowMs, ...(bucket ? { bucket } : {}) })
+    s.recentTexts.push({ t: nowMs, text })
+    pruneRecent()
+  }
+  const bucketOf = (id) => {
+    if (!s.buckets[id]) s.buckets[id] = { c: 0, at: 0 }
+    return s.buckets[id]
+  }
+  const emitBucket = (id, cap) => {
+    const b = bucketOf(id)
+    if (b.c >= (cap != null ? cap : BUCKET_CAPS[id] || 1)) return false
+    if (CAPPED_BUCKETS.includes(id) && s.stateEmitCountToday >= cfg.vocab.dailyCap) return false // Q6 日帽
+    if (CAPPED_BUCKETS.includes(id) && nowMs - s.lastStateEmitMs < cfg.vocab.minIntervalMin * MIN_MS) return false
+    const text = pickVariant(VOCAB_BUCKETS[id], id.length + id.charCodeAt(0))
+    emit('state', text, id)
+    b.c++
+    b.at = nowMs
+    if (CAPPED_BUCKETS.includes(id)) {
+      s.stateEmitCountToday++
+      s.lastStateEmitMs = nowMs
+    }
+    return true
+  }
+
+  // ── ① 事件流（§9.3 归一形状；顺序＝数组序＝文件序） ──
+  for (const ev of events) {
+    if (!ev || typeof ev !== 'object') continue
+    const t = String(ev.t || '')
+    if (t === 'activity') {
+      const at = Number(ev.at)
+      s.lastHostActiveAtMs = Number.isFinite(at) && at > 0 ? at : nowMs
+      continue
+    }
+    if (t === 'meal') {
+      const tier = (cfg.tiers.meal && cfg.tiers.meal[ev.tier]) || cfg.tiers.meal.full
+      const fill = Number(tier.fill) || 0
+      s.hunger = clamp(s.hunger - fill, 0, 100)
+      if (fill > 0) s.energy = clamp(s.energy + cfg.shocks.meal.energy, 0, 100)
+      if (fill >= cfg.shocks.meal.calmFillAtLeast) {
+        twoStage('anger', cfg.shocks.meal.calmAnger, 'meal')
+        twoStage('sadness', cfg.shocks.meal.calmSadness, 'meal')
+      }
+      moodDelta(Number(tier.mood) || 0, {})
+      if (ev.id) {
+        const key = `${civ.dayKey}:${ev.id}`
+        if (!s.mealsEaten.includes(key)) s.mealsEaten.push(key)
+      }
+      s.lastMeal = { atMs: nowMs, id: ev.id ?? '', label: stripDigits(ev.label ?? '饭'), tier: ev.tier ?? '', fill }
+      emit('meal', pickVariant(EVENT_SENTENCES.meal(stripDigits(ev.label ?? '饭')), 3))
+      continue
+    }
+    if (t === 'topup') {
+      const amount = Number(ev.amount)
+      let tier = { fill: 0, mood: 0, label: '' }
+      if (Number.isFinite(amount) && amount > 0) {
+        for (const tt of cfg.tiers.topup) {
+          if (amount >= tt.min) {
+            tier = tt
+            break
+          }
+        }
+      }
+      if (tier.fill > 0) {
+        s.hunger = clamp(s.hunger - tier.fill, 0, 100)
+        s.energy = clamp(s.energy + cfg.shocks.topup.energy, 0, 100)
+        twoStage('anger', cfg.shocks.topup.calmAnger, 'topup')
+        twoStage('sadness', -Math.round(tier.mood / 2), 'topup')
+        moodDelta(tier.mood, {})
+        s.topUpCount = (Number(s.topUpCount) || 0) + 1
+        s.lastTopUp = { atMs: nowMs, amount, fill: tier.fill, mood: tier.mood, tierLabel: tier.label }
+        s.lastMeal = { atMs: nowMs, id: 'topup', label: '加饭', tier: 'topup', fill: tier.fill }
+        emit('topup', pickVariant(EVENT_SENTENCES.topup, 4))
+      }
+      continue
+    }
+    if (t === 'missed') {
+      const labels = (Array.isArray(ev.labels) ? ev.labels : [ev.label]).filter(Boolean)
+      if (!labels.length) continue
+      const drawn_a = drawRange(cfg.shocks.missed.aMin, cfg.shocks.missed.aMax, SALT_EVENT)
+      const drawn_s = drawRange(cfg.shocks.missed.sMin, cfg.shocks.missed.sMax, SALT_EVENT)
+      twoStage('anger', drawn_a / traits.resilience, 'missed') // ÷resilience（§4.1 负向冲击）
+      twoStage('sadness', drawn_s / traits.resilience, 'missed')
+      moodDelta(-6, { resilience: true })
+      s.missedCountToday += labels.length
+      s.lastMissedAtMs = nowMs
+      s.lastNegativeEventAtMs = nowMs
+      emit('missed', pickVariant(EVENT_SENTENCES.missed(labels.map(stripDigits).join('、')), 5))
+      continue
+    }
+    if (t === 'sprout') {
+      const level = clamp(Number(ev.level) || 0, 0, 1)
+      const dominant = String(ev.dominant || '')
+      const base = SPROUT_MOOD[dominant]
+      // R1C-17 同族（幻影防）：level 缺失/为 0 的行一个标量都不动、lastMoodEvent 不置位
+      if (base && level > 0) {
+        moodDelta(base * level, { sensitivity: true })
+        if (base < 0) s.lastNegativeEventAtMs = nowMs
+        s.lastMoodEvent = { atMs: nowMs, kind: 'sprout', reason: SPROUT_TEXT[dominant] || '心头一动', from: 'dsh-remember' }
+      }
+      // 分向轴（§6 + Q7 拍板：强度门槛 level≥0.6 才进 anger）
+      if (dominant === 'tense' || dominant === 'restless') {
+        if (level >= cfg.shocks.tense.levelGate) {
+          const drawn = drawRange(cfg.shocks.tense.aMin, cfg.shocks.tense.aMax, SALT_EVENT)
+          twoStage('anger', drawn * negMul(true), 'sprout')
+        }
+        if (dominant === 'restless') emitBucket('restless')
+      }
+      if (dominant === 'lonely' || dominant === 'down') {
+        const drawn = drawRange(cfg.shocks.lonely.sMin, cfg.shocks.lonely.sMax, SALT_EVENT)
+        twoStage('sadness', (drawn * negMul(true)) / traits.resilience, 'sprout')
+      }
+      if (dominant === 'warm' || dominant === 'pleased') {
+        const ca = drawRange(cfg.shocks.warmCalm.aMin, cfg.shocks.warmCalm.aMax, SALT_EVENT)
+        const cs = drawRange(cfg.shocks.warmCalm.sMin, cfg.shocks.warmCalm.sMax, SALT_EVENT)
+        twoStage('anger', -ca * posMul(true), 'sprout')
+        twoStage('sadness', -cs * posMul(true), 'sprout')
+        const wb = bucketOf('warmed')
+        if (nowMs - wb.at >= cfg.vocab.warmedCooldownMin * MIN_MS) emitBucket('warmed', 1)
+      }
+      continue
+    }
+    if (t === 'praise') {
+      moodDelta(cfg.shocks.praise.mood, { sensitivity: true })
+      twoStage('anger', cfg.shocks.praise.anger * posMul(true), 'praise')
+      twoStage('sadness', cfg.shocks.praise.sadness * posMul(true), 'praise')
+      continue
+    }
+    if (t === 'insult') {
+      moodDelta(cfg.shocks.insult.mood, { resilience: true })
+      twoStage('anger', (cfg.shocks.insult.anger / traits.resilience) * negMul(false), 'insult')
+      s.lastNegativeEventAtMs = nowMs
+      continue
+    }
+    if (t === 'sad') {
+      moodDelta(cfg.shocks.sadEvent.mood, { resilience: true })
+      twoStage('sadness', (cfg.shocks.sadEvent.sadness / traits.resilience) * negMul(false), 'sad')
+      s.lastNegativeEventAtMs = nowMs
+      continue
+    }
+    if (t === 'silence') {
+      // 长沉默（§3.5 / §6 行三；Q4 拍板：文案「有点想她了」，想念式；§9.3：适配层计时、核收事件）
+      if (s.silenceCountToday >= cfg.silence.maxPerDay) continue
+      const drawn_s = drawRange(cfg.silence.sadMin, cfg.silence.sadMax, SALT_EVENT)
+      const drawn_m = drawRange(cfg.silence.moodMin, cfg.silence.moodMax, SALT_EVENT)
+      twoStage('sadness', (drawn_s / traits.resilience) * (inNight ? cfg.night.mul : 1), 'silence')
+      moodDelta(-drawn_m, { resilience: true })
+      s.silenceCountToday++
+      s.lastSilenceAtMs = nowMs
+      s.lastNegativeEventAtMs = nowMs
+      emit('state', VOCAB_BUCKETS.missing[0], 'missing')
+      continue
+    }
+    // 未知事件类型：静默忽略（核只认归一形状；适配层负责收杂源）
+  }
+
+  // ── ② advance（OU 族一拍；dt 由四元组给，§3.0 通用形式） ──
+  const dtMin = clamp((nowMs - s.atMs) / MIN_MS, 0, cfg.maxTickMinutes)
+  const dtH = dtMin / 60
+  const prevHunger = s.hunger
+  const prevEnergy = s.energy
+  if (dtH > 0) {
+    const sqrtDt = Math.sqrt(dtH)
+    const sleepStartMin = parseHHMM(cfg.sleep.start)
+    const sleepEndMin = parseHHMM(cfg.sleep.end)
+    const sleepMinAll = sleepMinutesBetween(s.atMs, nowMs, sleepStartMin, sleepEndMin, tzMin)
+    const sleepFrac = clamp(sleepMinAll / dtMin, 0, 1)
+
+    // hunger：昼夜基线（三餐锚定 + 漏餐手术）+ OU + appetite 乘 σ
+    {
+      const eatenSet = new Set(s.mealsEaten)
+      const Bh = hungerBaseline(cfg.meals, traits.appetite, eatenSet, civ.dayKey, nowMin)
+      const xi = drawXi(DRIVE_ID.hunger)
+      s.hunger = clamp(
+        s.hunger + cfg.hunger.theta * (Bh(nowMin) - s.hunger) * dtH + cfg.hunger.sigma * traits.appetite * sqrtDt * xi,
+        0,
+        100,
+      )
+    }
+
+    // energy：活动层叠加 OU（睡眠窗基线 96、θ×2、回血 15/h；醒着按干活/安静分层）
+    {
+      const xi = drawXi(DRIVE_ID.energy)
+      const stepEnergy = (part, asleep) => {
+        const pDtH = part / 60
+        if (pDtH <= 0) return
+        const Be = asleep ? cfg.energy.baselineInSleep : makePeriodicBaseline(ENERGY_ANCHORS)(nowMin)
+        const th = asleep ? cfg.energy.theta * cfg.energy.thetaSleepMul : cfg.energy.theta
+        let act = 0
+        if (asleep) act = cfg.energy.sleepRecoverPerHour
+        else {
+          const lastAct = Number(s.lastHostActiveAtMs)
+          const working = Number.isFinite(lastAct) && nowMs - lastAct <= cfg.energy.workWindowMin * MIN_MS
+          act = working ? cfg.energy.workPerHour : cfg.energy.restPerHour
+        }
+        const pSqrt = Math.sqrt(pDtH)
+        s.energy = clamp(s.energy + th * (Be - s.energy) * pDtH + act * pDtH + cfg.energy.sigma * pSqrt * xi, 0, 100)
+      }
+      // 分段序：拍尾在睡眠窗 → 先醒段后睡段；否则先睡段后醒段（确定性）
+      const endsAsleep = (() => {
+        const len = (((sleepEndMin - sleepStartMin) % 1440) + 1440) % 1440
+        if (len === 0) return false
+        return ((((nowMin - sleepStartMin) % 1440) + 1440) % 1440) < len
+      })()
+      if (sleepFrac <= 0) stepEnergy(dtMin, false)
+      else if (sleepFrac >= 1) stepEnergy(dtMin, true)
+      else if (endsAsleep) {
+        stepEnergy(dtMin * (1 - sleepFrac), false)
+        stepEnergy(dtMin * sleepFrac, true)
+      } else {
+        stepEnergy(dtMin * sleepFrac, true)
+        stepEnergy(dtMin * (1 - sleepFrac), false)
+      }
+    }
+
+    // mood：二阶欠阻尼弹簧（§3.3）+ echo 库衰减（Q3 不对称半存期）
+    {
+      const xi = drawXi(DRIVE_ID.mood)
+      const target = traits.moodBase - 0.35 * Math.max(0, s.hunger - 60) - 0.3 * Math.max(0, 30 - s.energy)
+      s.moodV += (-cfg.mood.kappa * (s.moodSpring - target) - cfg.mood.gamma * s.moodV) * dtH + cfg.mood.sigma * sqrtDt * xi
+      s.moodV = clamp(s.moodV, -cfg.mood.vMax, cfg.mood.vMax)
+      s.moodSpring = clamp(s.moodSpring + s.moodV * dtH, -100, 100)
+      const lPos = Math.log(2) / cfg.mood.halfLifePosH
+      const lNeg = Math.log(2) / cfg.mood.halfLifeNegH
+      s.echoPos *= Math.exp(-lPos * dtH)
+      s.echoNeg *= Math.exp(-lNeg * dtH)
+      if (s.echoPos < 1e-4) s.echoPos = 0
+      if (s.echoNeg < 1e-4) s.echoNeg = 0
+    }
+
+    // anger：贴地基线 + 高值加速 OU + 缓释（§3.4）
+    {
+      releasePending(s.pendingA, 'anger', dtMin)
+      const Ba = makePeriodicBaseline(ANGER_ANCHORS)(nowMin)
+      const xi = drawXi(DRIVE_ID.anger)
+      const thEff = cfg.anger.theta * (1 + s.anger / cfg.anger.accelDiv)
+      s.anger = clamp(s.anger + thEff * (Ba - s.anger) * dtH + cfg.anger.sigma * sqrtDt * xi, 0, 100)
+    }
+
+    // sadness：深夜倾斜基线 + 慢衰减高值加速 OU + 缓释（§3.5）
+    {
+      releasePending(s.pendingS, 'sadness', dtMin)
+      const Bs = makePeriodicBaseline(SADNESS_ANCHORS)(nowMin)
+      const xi = drawXi(DRIVE_ID.sadness)
+      const thEff = cfg.sadness.theta * (1 + s.sadness / cfg.sadness.accelDiv)
+      s.sadness = clamp(s.sadness + thEff * (Bs - s.sadness) * dtH + cfg.sadness.sigma * sqrtDt * xi, 0, 100)
+    }
+
+    s.atMs = nowMs
+
+    // 采样环（状态句的「阵」「回光」检测用；有界）
+    s.histH.push({ t: nowMs, v: s.hunger })
+    if (s.histH.length > 32) s.histH = s.histH.slice(-32)
+    s.histE.push({ t: nowMs, v: s.energy })
+    if (s.histE.length > 32) s.histE = s.histE.slice(-32)
+  }
+
+  // ── ③ 阈值事件句（v1 threshold 骨架 + 滞后回臂） ──
+  const emitThreshold = (pool, saltKey) => emit('threshold', pickVariant(pool, saltKey))
+  if (s.hunger >= 70 && s.armedHunger70) {
+    emitThreshold(EVENT_SENTENCES.thresholdHunger, 21)
+    s.armedHunger70 = false
+  } else if (s.hunger < 60) {
+    s.armedHunger70 = true
+  }
+  if (prevHunger < cfg.shocks.hungerEdge.threshold && s.hunger >= cfg.shocks.hungerEdge.threshold && s.armedHunger75) {
+    // §6 行二：饿到线且当餐已错过 → 烦躁归 anger
+    if (s.missedCountToday > 0) {
+      const drawn = drawRange(cfg.shocks.hungerEdge.aMin, cfg.shocks.hungerEdge.aMax, SALT_EVENT)
+      twoStage('anger', drawn / traits.resilience, 'hungerEdge')
+      s.armedHunger75 = false
+    }
+  } else if (s.hunger < cfg.shocks.hungerEdge.rearmBelow) {
+    s.armedHunger75 = true
+  }
+  if (s.energy <= 25 && s.armedEnergy25) {
+    emitThreshold(EVENT_SENTENCES.thresholdEnergy, 22)
+    s.armedEnergy25 = false
+  } else if (s.energy > 35) {
+    s.armedEnergy25 = true
+  }
+
+  // ── ④ 状态生长句（§7.2 桶序固定；Q6 日帽 / 90 分钟间隔在 emitBucket 内） ──
+  const histAt = (ring, t) => {
+    let best = ring.length ? ring[0].v : null
+    for (const r of ring) {
+      if (r.t <= t) best = r.v
+      else break
+    }
+    return best
+  }
+  // 桶一：胃口不振（性格层是原因，词汇是症状，§4.3）
+  if (traits.appetite < 0.92 && nowMin >= 600) emitBucket('poorAppetite')
+  // 桶二：饿意来阵（20 分钟内上爬 ≥8）
+  {
+    const was = histAt(s.histH, nowMs - 20 * MIN_MS)
+    if (was != null && s.hunger - was >= 8) emitBucket('hungerWave')
+  }
+  // 桶三：莫名有点烦（anger ∈ [25,45) 且近 2h 无负向事件归因，Q9）
+  {
+    const noRecentNeg = s.lastNegativeEventAtMs == null || nowMs - s.lastNegativeEventAtMs >= 2 * HOUR_MS
+    if (s.anger >= 25 && s.anger < 45 && noRecentNeg) emitBucket('inexplicable')
+  }
+  // 桶四：心里有点空（sadness ∈ [20,40) 且近 2h 无归因）
+  {
+    const noRecentNeg = s.lastNegativeEventAtMs == null || nowMs - s.lastNegativeEventAtMs >= 2 * HOUR_MS
+    if (s.sadness >= 20 && s.sadness < 40 && noRecentNeg) emitBucket('hollow')
+  }
+  // 桶七：回光返照（energy 10 分钟内上升 ≥6）
+  {
+    const was = histAt(s.histE, nowMs - 10 * MIN_MS)
+    if (was != null && s.energy - was >= 6) emitBucket('revive')
+  }
+  // 桶八：午后困谷（13:00–15:00，energy 下穿 75，滞后回臂 78）
+  if (nowMin >= 780 && nowMin < 900 && s.energy < 75 && s.dipArmed) {
+    if (emitBucket('afternoonDip')) s.dipArmed = false
+  } else if (s.energy >= 78) {
+    s.dipArmed = true
+  }
+  // 桶九：状态好（mood ≥25 且今天底色 >2）
+  if (computedMood() >= 25 && traits.moodBase > 2) emitBucket('goodMood')
+
+  // —— 收口：显示读数（弹簧 + 记忆库），边界兜底（C0-3）
+  s.mood = computedMood()
+  s.hunger = clamp(s.hunger, 0, 100)
+  s.energy = clamp(s.energy, 0, 100)
+  s.anger = clamp(s.anger, 0, 100)
+  s.sadness = clamp(s.sadness, 0, 100)
+  s.mood = clamp(s.mood, -100, 100)
+
+  return { state: s, utterances, shocks }
+}
