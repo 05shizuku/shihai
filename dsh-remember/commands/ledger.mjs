@@ -49,6 +49,9 @@ import {
   isUnder,
   readJsonLines,
 } from '../../core/protocol/io.js'
+// R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §1.2③/契约 4）：memoryList note 恒空串 → 统一包裹。
+// 包裹句单实现住 core/protocol/trust.js，此处只引用常量、不自写文案（契约 1 的 grep 钉）。
+import { MEMORY_NOTE } from '../../core/protocol/trust.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价，见 commands/emotion.mjs 注） */
 function clamp(n, lo, hi) {
@@ -373,20 +376,25 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
           `（意图层一共 ${intentSum.total} 条，还没掂量 ${intentPending} 条 —— 掂量一次就是拿 remember 写一条，refs 指回它的 id）`,
         ]
       : []
+    // R5 批 P②-A：列表数组提为具名（原为 return 内联字面量，形状与顺序零变化）——
+    // note 的空面判定吃同一份数组：有列出来的条才挂包裹，账本空不挂空话。
+    const items = [
+      ...selfLines,
+      ...selfChainLines,
+      ...curiosityLines,
+      ...habitLines,
+      ...fastLines,
+      ...intentLines,
+      ...top,
+      ...(recent.length ? ['最近写的：', ...recent] : []),
+    ]
     return {
       ok: true,
       summary,
-      items: [
-        ...selfLines,
-        ...selfChainLines,
-        ...curiosityLines,
-        ...habitLines,
-        ...fastLines,
-        ...intentLines,
-        ...top,
-        ...(recent.length ? ['最近写的：', ...recent] : []),
-      ],
-      note: '',
+      items,
+      // R5 批 P②-A（契约 4/§1.2③）：note 现恒空，占用零冲突——有列出来的条才挂包裹（↑ 指向上面的
+      // items 面）；账本空的时候不挂空话（契约 3，smoke.mjs「账本空的时候不挂空话」同口径）。
+      note: items.length ? MEMORY_NOTE : '',
     }
   }
 

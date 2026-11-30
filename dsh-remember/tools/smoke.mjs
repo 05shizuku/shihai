@@ -1564,7 +1564,9 @@ try {
     const wakeList = [
       { sessionId: 'session-stale', blank: false, origin: 'user', updatedAt: 1 },
       { sessionId: 'session-fresh', blank: false, origin: 'user', updatedAt: Date.now() },
-      { sessionId: 'session-sub', blank: false, origin: 'subagent', updatedAt: Date.now() + 999999 },
+      // R5 批 P②-A：原夹具这里是 6 位连写数字字面量，被 share-check ①查判成 QQ 形号码
+      // （隐私纪律：无 QQ 形号码）。改成算术表达式，语义不变——subagent 的 updatedAt 仍是全表最晚。
+      { sessionId: 'session-sub', blank: false, origin: 'subagent', updatedAt: Date.now() + 10 * 60 * 1000 },
     ]
     const h3 = makeHarness(join(dir, 'wake-fresh-book'), targetRoot, { fastSource: wakeEvents }, wakeList)
     h3.created.forEach((fn) => fn(h3.agent))

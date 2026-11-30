@@ -31,6 +31,9 @@ import { renderFastLine, searchFastEvents } from '../../core/fast.js'
 import { renderIntentLine, searchIntentEvents } from '../../core/intent.js'
 import { emotionFeelPhrase } from '../../core/emotion.js'
 import { noteEcho, sproutToBody } from '../../core/protocol/book.js'
+// R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1/契约 4）：包裹句单实现住 core/protocol/trust.js，
+// recall 出口只引用常量、不自写文案（契约 1 的 grep 钉：包裹句全文只住 trust.js 与测试）。
+import { MEMORY_NOTE } from '../../core/protocol/trust.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -297,7 +300,12 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
       const deepCount = list.filter((n) => n.private).length
       if (deepCount) noteParts.push(`深观 ${deepCount} 条（private 层）`)
     }
-    const note = noteParts.join('；')
+    // R5 批 P②-A（契约 4）：整块包裹进 note 前部（noteParts.unshift 同位——note 排在 items 之后，
+    // ↑ 指向上面的账面）。items 行形状零变化（r_/f_/i_ 前缀行不动，考卷解析与工具消费依赖它）；
+    // resurrect 条件字段保留。条目空不挂（契约 3）：什么都没翻出来就不说「上面是回忆」；
+    // 截短/省略/受众/深观等既有 noteParts 原样跟在包裹句后（分号连接，回执其他字段零变化）。
+    const noteBody = noteParts.join('；')
+    const note = items.length ? (noteBody ? `${MEMORY_NOTE}；${noteBody}` : MEMORY_NOTE) : noteBody
     // 账本被翻也是一件真事 —— 情绪流听这个。
     // 同一分钟里翻同一条只算一次；隔了半小时再翻，算新的（人被提醒一次和被提醒十次不一样）。
     // 深观层（识海路线图七，2026-11-28 哲学复审改刀口）：private 的现行照记情绪流——

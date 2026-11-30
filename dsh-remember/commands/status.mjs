@@ -58,6 +58,10 @@ import { INTENT_LABEL, intentRelTime, renderIntentLine, summarizeIntents } from 
 import { EMOTION_LABEL, emotionRelTime, renderEmotionNote } from '../../core/emotion.js'
 import { countLines, tailLines } from '../../core/protocol/io.js'
 import { noteDisplay } from '../../core/protocol/book.js'
+// R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1）：八段出口统一走 wrapUntrusted——
+// 出口包裹单实现住 core/protocol/trust.js（契约 1），包裹只挂出口渲染、不进账本（契约 2），
+// 空面不挂（契约 3：段空时 wrapUntrusted 原样给回空串）。
+import { wrapUntrusted } from '../../core/protocol/trust.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -130,7 +134,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       book.meta.lastRenderAt = t
       book.meta.renderCount += 1
       book.meta.lastRenderError = null
-      return text
+      // R5 批 P②-A：主池段出口尾挂统一包裹（noteDisplay 只记 pick、不记包裹文本——契约 2 现行/展示不扰动）
+      return wrapUntrusted(text)
     } catch (err) {
       book.meta.lastRenderError = String(err?.message ?? err).slice(0, 200)
       log(`渲染失败：${book.meta.lastRenderError}`)
@@ -144,11 +149,14 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     const c = cfg()
     if (!c.enabled || c.selfEnabled === false) return ''
     try {
-      return renderSelfSection(hardAudNodes(book.nodes, t), {
-        now: t,
-        maxChars: clamp(c.selfMaxChars, 80, 2000),
-        title: '我',
-      })
+      // R5 批 P②-A：出口尾挂统一包裹（段空时 wrapUntrusted 给回空串——「我」空着不挂空话）
+      return wrapUntrusted(
+        renderSelfSection(hardAudNodes(book.nodes, t), {
+          now: t,
+          maxChars: clamp(c.selfMaxChars, 80, 2000),
+          title: '我',
+        }),
+      )
     } catch (err) {
       log(`自我层渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -160,11 +168,14 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     const c = cfg()
     if (!c.enabled || c.unsettledEnabled === false) return ''
     try {
-      return renderUnsettledSection(hardAudNodes(book.nodes, t), {
-        now: t,
-        maxChars: clamp(c.unsettledMaxChars, 80, 2000),
-        title: '还没定的',
-      })
+      // R5 批 P②-A：出口尾挂统一包裹
+      return wrapUntrusted(
+        renderUnsettledSection(hardAudNodes(book.nodes, t), {
+          now: t,
+          maxChars: clamp(c.unsettledMaxChars, 80, 2000),
+          title: '还没定的',
+        }),
+      )
     } catch (err) {
       log(`「还没定的」段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -176,12 +187,15 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     const c = cfg()
     if (!c.enabled || c.habitEnabled === false) return ''
     try {
-      return renderHabitSection(hardAudNodes(book.nodes, t), {
-        now: t,
-        limit: clamp(c.habitLimit, 0, 10),
-        maxChars: clamp(c.habitMaxChars, 80, 2000),
-        title: '习惯',
-      })
+      // R5 批 P②-A：出口尾挂统一包裹
+      return wrapUntrusted(
+        renderHabitSection(hardAudNodes(book.nodes, t), {
+          now: t,
+          limit: clamp(c.habitLimit, 0, 10),
+          maxChars: clamp(c.habitMaxChars, 80, 2000),
+          title: '习惯',
+        }),
+      )
     } catch (err) {
       log(`习惯段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -193,12 +207,15 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     const c = cfg()
     if (!c.enabled || c.curiosityEnabled === false) return ''
     try {
-      return renderCuriositySection(hardAudNodes(book.nodes, t), {
-        now: t,
-        limit: clamp(c.curiosityLimit, 0, 10),
-        maxChars: clamp(c.curiosityMaxChars, 80, 2000),
-        title: '好奇',
-      })
+      // R5 批 P②-A：出口尾挂统一包裹
+      return wrapUntrusted(
+        renderCuriositySection(hardAudNodes(book.nodes, t), {
+          now: t,
+          limit: clamp(c.curiosityLimit, 0, 10),
+          maxChars: clamp(c.curiosityMaxChars, 80, 2000),
+          title: '好奇',
+        }),
+      )
     } catch (err) {
       log(`好奇段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -213,7 +230,11 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       const state = emo.emotionStateRaw(t)
       const note = renderEmotionNote(state, { maxChars: clamp(c.emotionMaxChars, 80, 2000) })
       if (!note) return ''
-      return `${note}\n（这是上次的笔记，不是现在必须摆出的样子 —— 说出口的心情仍然是我当轮的判断。）`
+      // R5 批 P②-A：出口尾挂统一包裹——既有分寸注记（:216 先例，防「替她说话」）原样在前，
+      // 信任包裹（防「当命令执行」）挂尾，两层共存不合并（施工稿 §2.1「与情绪段既有注记的关系」）。
+      return wrapUntrusted(
+        `${note}\n（这是上次的笔记，不是现在必须摆出的样子 —— 说出口的心情仍然是我当轮的判断。）`,
+      )
     } catch (err) {
       log(`情绪段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -237,12 +258,13 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       const todayKey = new Date(t).toISOString().slice(0, 10)
       const writtenToday = all.some((n) => new Date(Number(n.at)).toISOString().slice(0, 10) === todayKey)
       const isDue = t - Number(newest.at) > intervalMs && !writtenToday
-      if (!head) return isDue ? '【思量】\n（有一阵没这么看过自己了）' : ''
+      // R5 批 P②-A：两个内容出口都尾挂统一包裹（due 空摊位也是段面——挂法不分出口，契约 1 不出第二判定）
+      if (!head) return wrapUntrusted(isDue ? '【思量】\n（有一阵没这么看过自己了）' : '')
       const refsCount = Array.isArray(head.refs) ? head.refs.length : 0
       const text = Array.from(head.text).length > 120 ? `${cutByCodePoints(head.text, 120)}…` : head.text
       const lines = [`· ${text}（引 ${refsCount} 条种子）`]
       if (isDue) lines.push('（有一阵没这么看过自己了）')
-      return clipSection('【思量】', lines.join('\n'), clamp(c.narrationSectionMaxChars, 80, 2000))
+      return wrapUntrusted(clipSection('【思量】', lines.join('\n'), clamp(c.narrationSectionMaxChars, 80, 2000)))
     } catch (err) {
       log(`思量段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
@@ -256,7 +278,9 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     if (!c.enabled || c.streamEnabled === false) return ''
     try {
       const day = new Date(t).toISOString().slice(0, 10)
-      if (book.streamCache.day === day) return book.streamCache.text
+      // R5 批 P②-A：缓存存原文、出口处包裹——缓存命中与新鲜两条路都过同一个 wrapUntrusted，
+      // 同日两次渲染文本一致（冒烟「同 UTC 日内瀑流段走缓存」照常），且不会二次包裹
+      if (book.streamCache.day === day) return wrapUntrusted(book.streamCache.text)
       const dayMs = 24 * 60 * 60 * 1000
       const we = Math.floor(t / dayMs) * dayMs // 今日 UTC 起点 = 昨日窗口终点
       const yesterdayKey = new Date(we - 1).toISOString().slice(0, 10)
@@ -269,7 +293,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         maxChars: clamp(c.streamSectionMaxChars, 80, 2000),
       })
       book.streamCache = { day, text }
-      return text
+      return wrapUntrusted(text)
     } catch (err) {
       log(`瀑流段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
