@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>识海 · 状态</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 0; background: #f6f7f9; color: #1c2733; }
+  header { background: #1c2733; color: #fff; padding: 14px 20px; display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .v { font-size: 12px; opacity: .7; }
+  main { max-width: 860px; margin: 0 auto; padding: 18px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e3e7ec; border-radius: 10px; padding: 14px 18px; min-width: 130px; }
+  .card .n { font-size: 26px; font-weight: 700; }
+  .card .t { font-size: 12px; color: #67727e; margin-top: 2px; }
+  section { background: #fff; border: 1px solid #e3e7ec; border-radius: 10px; padding: 14px 18px; margin-bottom: 14px; }
+  section h2 { font-size: 14px; margin: 0 0 10px; color: #38434f; }
+  .row { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f2f5; font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .row .id { color: #8a94a0; min-width: 130px; font-family: Consolas, monospace; font-size: 12px; }
+  .row .txt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: #67727e; font-size: 12px; }
+  .ok { color: #1d8a4e; } .bad { color: #c0392b; }
+  footer { text-align: center; color: #9aa4af; font-size: 11px; padding: 10px 0 24px; }
+  button { border: 1px solid #cfd6dd; background: #fff; border-radius: 8px; padding: 5px 14px; font-size: 12px; cursor: pointer; }
+  button:hover { background: #f0f3f6; }
+</style>
+</head>
+<body>
+<header><h1>识海 · 状态</h1><span class="v" id="ver">…</span><span style="flex:1"></span><span class="muted" id="beat">…</span><button onclick="load()">刷新</button></header>
+<main>
+  <div class="cards">
+    <div class="card"><div class="n" id="lines">…</div><div class="t">原话层行数（只增不改）</div></div>
+    <div class="card"><div class="n" id="echo">…</div><div class="t">回声行数</div></div>
+    <div class="card"><div class="n" id="stars">…</div><div class="t">星图条数</div></div>
+    <div class="card"><div class="n" id="health">…</div><div class="t">服务健康</div></div>
+  </div>
+  <section>
+    <h2>最近入账（events 尾部）</h2>
+    <div id="events"><div class="muted">加载中…</div></div>
+  </section>
+  <section>
+    <h2>星图（最近的「我」）</h2>
+    <div id="starlist"><div class="muted">加载中…</div></div>
+  </section>
+</main>
+<footer>识海服务 · loopback-only · 令牌走 URL 参数，别把这个链接发给本机以外 · 30 秒自动刷新</footer>
+<script>
+const qs = new URLSearchParams(location.search)
+const T = qs.get('token') ?? ''
+const H = { 'X-Shihai-Token': T }
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const fmt = (t) => { try { return new Date(t).toLocaleString('zh-CN', { hour12: false }) } catch { return String(t ?? '') } }
+async function jget(p) { const r = await fetch(p, { headers: H }); if (!r.ok) throw new Error(p + ' → ' + r.status); return r.json() }
+async function load() {
+  try {
+    const s = await jget('/status')
+    document.getElementById('ver').textContent = 'v' + (s.plugin?.version ?? '?')
+    document.getElementById('lines').textContent = s.rawLines ?? '?'
+    document.getElementById('echo').textContent = s.rawEchoes ?? '?'
+    document.getElementById('stars').textContent = Array.isArray(s.stars) ? s.stars.length : '?'
+    document.getElementById('beat').textContent = '刷新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    const h = await jget('/health')
+    const allOk = h.ok && h.checks?.process?.ok && h.checks?.ledgerWritable?.ok && h.checks?.cursor?.fast?.ok && h.checks?.cursor?.intent?.ok
+    const el = document.getElementById('health')
+    el.textContent = allOk ? '全绿' : '有红'
+    el.style.color = allOk ? '#1d8a4e' : '#c0392b'
+    const ev = await jget('/events?since=')
+    const rows = (ev.events ?? []).slice(-15).reverse()
+    document.getElementById('events').innerHTML = rows.length
+      ? rows.map((e) => `<div class="row"><span class="id">${esc(fmt(e.at ?? e.t))}</span><span class="txt" title="${esc(JSON.stringify(e).slice(0, 300))}">${esc(e.text ?? e.note ?? JSON.stringify(e).slice(0, 90))}</span></div>`).join('')
+      : '<div class="muted">暂无事件行</div>'
+    const stars = (s.stars ?? []).slice(0, 8)
+    document.getElementById('starlist').innerHTML = stars.length
+      ? stars.map((st) => `<div class="row"><span class="id">${esc(st.id ?? '')}</span><span class="txt">${esc(st.text ?? '')}</span></div>`).join('')
+      : '<div class="muted">星图为空</div>'
+  } catch (err) {
+    document.getElementById('beat').innerHTML = '<span class="bad">拉取失败：' + esc(String(err.message ?? err)) + '（令牌对吗？）</span>'
+  }
+}
+if (!T) document.getElementById('beat').innerHTML = '<span class="bad">URL 缺 ?token=…</span>'
+else load()
+setInterval(load, 30000)
+</script>
+</body>
+</html>

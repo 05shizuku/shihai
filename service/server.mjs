@@ -32,7 +32,7 @@
 
 import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { rmSync, statSync } from 'node:fs'
+import { readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -437,6 +437,20 @@ export async function startServer(opts = {}) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const path = url.pathname.replace(/\/+$/, '') || '/'
     const method = String(req.method ?? 'GET').toUpperCase()
+    // R6：最小只读状态页（GET / 与 /ui）——token 走 URL 参数（loopback-only 服务的本地查看面；
+    // 其余路由照旧走 X-Shihai-Token 头，fail-closed 不变）。页面由服务托管：service/web/status.html。
+    if (method === 'GET' && (path === '/' || path === '/ui')) {
+      const qToken = url.searchParams.get('token')
+      const pageOk = authOk && typeof qToken === 'string' && qToken.length > 0 && tokenMatches(qToken, auth.token)
+      if (!pageOk) {
+        res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end('<!doctype html><meta charset="utf-8"><title>识海</title><p>需要令牌：在 URL 后带 <code>?token=…</code>（token 文件在 &lt;dataDir&gt;/service-token.json）。本服务 loopback-only，令牌不出本机。</p>')
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(readFileSync(join(HERE, 'web', 'status.html'), 'utf8'))
+      return
+    }
     try {
       // 鉴权 fail-closed（§0.3）：全路由先过 token；鉴权组件本身不可用 → 503 拒绝服务
       if (!authOk) {
