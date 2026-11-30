@@ -891,7 +891,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   // 配置面照常读本地 config.json（allowRoots/denyRoots/段开关/debug 是壳的关切；
   // 账本行为配置由服务按同一份文件生效——两边读的是同一个文件，口径天然一致）。
   const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), log, baseConfig })
-  const { getCfg } = runtime
+  const { getCfg, loadOverridesLogged, resetCfgCache } = runtime // R6：面板代理 /config 需要配置面三件（批 C「面板数据走服务面」的兑现）
 
   function safeGet(key) {
     try {
@@ -1326,8 +1326,214 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     .then(() => refreshSections())
     .catch(() => {})
 
-  // 设置页数据接口（/status /config /selftest /ui）不在 service 模式挂——那四条要本地账本，
-  // 本地没有（§0.7）；面板数据走识海服务自己的 HTTP 面（service/server.mjs）。
+  // ---------------------------------------------------------------- 设置页面板代理（R6）
+  //
+  // 批 C 的边界「设置页 /dsh-remember/* 不挂（面板数据走服务面）」这回兑现成**代理**：
+  // 四条路由照 inline 同形挂载（guarded 同源鉴权原样），数据面分工——
+  //   /ui       静态 ui.html 本地出（星图页是纯前端，数据走下面的同源 fetch）
+  //   /status   代理到识海服务 /status（stars/summary 全内存口径，buildStatus 在服务侧）
+  //   /config   本地面（配置是壳的关切：读同一份 config.json + EDITABLE；账本行为配置由服务按
+  //             同一份文件热读生效——批 C 口径原样成立；范围改动靠工具闸逐调用现判，service
+  //             模式段不本地挂，无可重扫的隔离段）
+  //   /selftest 代理到服务 /health 并整形（读写在服务侧，本地无账可探）
+  // IO 垫片（sendSvc/readBodySvc/guardedSvc）是 inline 同名件的副本：它们住在 inline apply 的
+  // 闭包里（:2375/:2386/:2414），跨作用域借不了——垫片零逻辑，不算 twin（L125 管的是判定实现）。
+
+  function sendSvc(res, code, obj) {
+    try {
+      res.statusCode = code
+      res.setHeader('content-type', 'application/json; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.end(JSON.stringify(obj ?? null))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function readBodySvc(req, maxBytes = 65536) {
+    return new Promise((resolve) => {
+      const chunks = []
+      let size = 0
+      let done = false
+      const finish = (value) => {
+        if (done) return
+        done = true
+        resolve(value)
+      }
+      req.on?.('data', (c) => {
+        size += c.length
+        if (size > maxBytes) {
+          finish('')
+          try {
+            req.destroy?.()
+          } catch {
+            /* ignore */
+          }
+          return
+        }
+        chunks.push(c)
+      })
+      req.on?.('end', () => finish(Buffer.concat(chunks).toString('utf8')))
+      req.on?.('error', () => finish(''))
+    })
+  }
+
+  function guardedSvc(handler) {
+    return async (req, res) => {
+      // 栅栏 fail-closed 与 inline guarded 同判据：连接服务不在、守卫抛错 —— 一律拒。
+      try {
+        const conn = safeGet('connection')
+        if (!conn || typeof conn.requestRejection !== 'function') {
+          sendSvc(res, 503, { ok: false, error: '鉴权服务不可用，拒绝访问（fail closed）' })
+          return
+        }
+        const rejection = conn.requestRejection(req)
+        if (rejection) {
+          sendSvc(res, 403, { ok: false, error: String(rejection?.message ?? rejection) })
+          return
+        }
+      } catch (err) {
+        log(`面板代理鉴权出错，拒绝访问：${String(err?.message ?? err).slice(0, 160)}`)
+        sendSvc(res, 503, { ok: false, error: '鉴权出错，拒绝访问（fail closed）' })
+        return
+      }
+      try {
+        await handler(req, res)
+      } catch (err) {
+        sendSvc(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      }
+    }
+  }
+
+  async function proxyGet(path, res) {
+    const r = await svcJson(path)
+    if (r.transportError) {
+      sendSvc(res, 502, { ok: false, error: `识海服务连不上：${r.transportError}` })
+      return
+    }
+    sendSvc(res, r.status, r.json)
+  }
+
+  function registerServicePanelRoutes() {
+    const webServer = safeGet('webServer')
+    if (!webServer || typeof webServer.register !== 'function') {
+      log('宿主没有 webServer.register，service 模式面板代理没挂（工具和注入照常跑）')
+      return
+    }
+    const routes = [
+      [
+        '/ui',
+        guardedSvc(async (req, res) => {
+          if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {
+            sendSvc(res, 405, { ok: false, error: '只收 GET' })
+            return
+          }
+          try {
+            const html = readTextSafe(join(HERE, 'ui.html'), '')
+            if (!html) throw new Error('ui.html 不存在或为空')
+            res.statusCode = 200
+            res.setHeader('content-type', 'text/html; charset=utf-8')
+            res.setHeader('cache-control', 'no-store')
+            res.end(html)
+          } catch (err) {
+            sendSvc(res, 500, { ok: false, error: `星图页读不出来：${String(err?.message ?? err).slice(0, 120)}` })
+          }
+        }),
+      ],
+      [
+        '/status',
+        guardedSvc(async (req, res) => {
+          if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {
+            sendSvc(res, 405, { ok: false, error: '只收 GET' })
+            return
+          }
+          await proxyGet('/status', res)
+        }),
+      ],
+      [
+        '/config',
+        guardedSvc(async (req, res) => {
+          const method = String(req.method ?? 'GET').toUpperCase()
+          const configFile = join(dataDir, 'config.json')
+          if (method === 'GET') {
+            const cfg = getCfg(true)
+            const overrides = loadOverridesLogged()
+            sendSvc(res, 200, { ok: true, effective: cfg, overrides: isObj(overrides) ? overrides : {}, editable: Object.keys(EDITABLE), mode: 'service' })
+            return
+          }
+          if (method !== 'POST') {
+            sendSvc(res, 405, { ok: false, error: '只收 GET / POST' })
+            return
+          }
+          const raw = await readBodySvc(req)
+          let patch = {}
+          try {
+            patch = raw ? JSON.parse(raw) : {}
+          } catch {
+            sendSvc(res, 400, { ok: false, error: '发过来的不是 JSON' })
+            return
+          }
+          const cfg = getCfg(true)
+          const overrides = loadOverridesLogged()
+          const result = applyConfigPatch({ overrides, effective: cfg, patch })
+          if (!result.ok) {
+            sendSvc(res, 400, { ok: false, accepted: result.accepted, rejected: result.rejected })
+            return
+          }
+          atomicWriteJson(configFile, result.overrides)
+          resetCfgCache()
+          const next = getCfg(true)
+          log(`service 模式设置页改了配置：${describePatch(result.accepted)}——账本行为配置由服务按同一份文件热读生效；范围改动靠工具闸逐调用现判`)
+          sendSvc(res, 200, { ok: true, accepted: result.accepted, rejected: result.rejected, effective: next })
+        }),
+      ],
+      [
+        '/selftest',
+        guardedSvc(async (req, res) => {
+          if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
+            sendSvc(res, 405, { ok: false, error: '只收 POST' })
+            return
+          }
+          // service 模式的「测一下」= 识海服务的 /health 三项（读写探针都在服务侧，本地无账可探）
+          const t0 = Date.now()
+          const r = await svcJson('/health')
+          if (r.transportError) {
+            sendSvc(res, 200, { ok: false, ms: Date.now() - t0, note: `识海服务连不上：${r.transportError}` })
+            return
+          }
+          const c = r.json?.checks ?? {}
+          const okAll = r.json?.ok === true && c.process?.ok === true && c.ledgerWritable?.ok === true && c.cursor?.fast?.ok === true && c.cursor?.intent?.ok === true
+          sendSvc(res, 200, {
+            ok: okAll,
+            ms: Date.now() - t0,
+            ledger: { total: null, alive: null, sealed: null },
+            dataDir: '识海服务侧（本插件 service 模式零本地账本触碰，§0.7）',
+            note: okAll
+              ? '服务侧三项自检全绿（进程/账本可写/游标新鲜）——读写探针在识海服务面。'
+              : `服务侧自检有红：${JSON.stringify(c).slice(0, 160)}`,
+          })
+        }),
+      ],
+    ]
+    const offs = []
+    for (const [path, handler] of routes) {
+      try {
+        const d = webServer.register({ kind: 'prefix', path: `/dsh-remember${path}`, handler })
+        if (typeof d === 'function') offs.push(d)
+        else if (d && typeof d.dispose === 'function') offs.push(() => d.dispose())
+      } catch (err) {
+        log(`面板代理挂不上 ${path}：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
+    if (offs.length) liveServiceOffs.add(offs)
+    log(
+      offs.length
+        ? `service 模式面板代理已挂：${routes.map(([p]) => `/dsh-remember${p}`).join('、')}（/ui 静态 · /status 服务代理 · /config 本地面 · /selftest 服务 health）——批 C「面板数据走服务面」的兑现（R6）`
+        : 'service 模式面板代理一条都没挂上',
+    )
+  }
+  registerServicePanelRoutes()
+
   registerNineTools(ctx, [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool], {
     instanceYielded,
     scopeOk,
@@ -1336,7 +1542,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
 
   log(
     `service 模式 v${VERSION}：账本在识海服务侧（${serviceUrl || '本进程自起随机口'}，token=${join(dataDir, 'service-token.json')}）——` +
-      '工具/段走 HTTP，本地不碰账本（§0.7）；设置页 /dsh-remember/* 路由不挂（面板数据走服务面）。',
+      '工具/段走 HTTP，本地不碰账本（§0.7）；设置页与星图走面板代理（/status 服务面，R6）。',
   )
 
   // 唤醒编排放宿主/amikar 侧不动（审旗③）：服务模式没有本地账本可读，不跑叫醒/情绪心跳；
