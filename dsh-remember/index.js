@@ -333,6 +333,30 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
 
+/**
+ * 从会话列表挑「最近活跃的非子代理会话」（叫醒的缺省目标判定）。
+ * R5 批 E（wakeSessionId 旧债清，施工稿批 C 审旗③）：旧判定 plain[0] 是 bb00f425 时代
+ * （识海骨架 v1 0de0ad9，QQ 桥单会话 session-bb00f425）的形状——那时列表第一条恰好就是
+ * 活跃会话；宿主从未承诺列表按活跃度排序。现在按会话自己的 updatedAt 判
+ * （宿主 SessionSummary.updatedAt 口径），列表顺序只作平票时的次序；
+ * 没有 updatedAt 的旧形状条目当 0（最老），单条列表行为不变。
+ */
+export function pickWakeTarget(items) {
+  const plain = (Array.isArray(items) ? items : []).filter(
+    (it) => it && !it.blank && String(it.origin ?? '') !== 'subagent',
+  )
+  let best = null
+  let bestAt = -1
+  for (const it of plain) {
+    const at = Number(it?.updatedAt) || 0
+    if (!best || at > bestAt) {
+      best = it
+      bestAt = at
+    }
+  }
+  return best ? String(best.sessionId ?? best.id ?? '') || null : null
+}
+
 const VIKARMA_REASONS = ['未触发', '语气偏离', '条件不成立']
 
 /**
@@ -923,25 +947,35 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
         // 自起：startServer 与本壳共用同一 <home>/.dsh-remember 布局；服务自己 claim 单例锁（非接管式，§0.7）
         const home = dirname(dataDir)
         if (join(home, '.dsh-remember') !== dataDir) {
+          // R5 批 E（R4A-005）：布局不符 → 自起拒绝（fail-closed 优于写错家）。原状警告后照跑，
+          // 九工具的账会写进默认布局家而非用户配的 dataDir——README 部署口径这回有了码面闸。
+          // 走 rejected promise 不走同步 throw：apply 期预拉（R4A-004）也过这里，同步 throw 会炸插件加载。
           log(
-            `service 模式自起要求 dataDir 是 <home>/.dsh-remember 布局（现在是 ${dataDir}）——` +
-              `自起服务会落在 ${join(home, '.dsh-remember')}；自定义 dataDir 请用 serviceUrl 指向按同目录起好的服务。`,
+            `service 模式自起拒绝：dataDir 不是 <home>/.dsh-remember 布局（现在是 ${dataDir}）——` +
+              `账不能写进 ${join(home, '.dsh-remember')} 那本默认家的账（R4A-005 fail-closed）；` +
+              '自定义 dataDir 请用 serviceUrl 指向按同目录起好的服务。',
           )
-        }
-        svcStarting = import('../service/server.mjs')
-          .then((m) => m.startServer({ home, port: 0 }))
-          .then((svc) => {
-            if (svcClosed) {
-              // R4A-002：卸载窗口在飞——落地即收，非接管锁不留僵尸
-              try {
-                svc.close()?.catch?.(() => {})
-              } catch {
-                /* ignore */
+          svcStarting = Promise.reject(
+            new Error(
+              `自起拒绝（R4A-005）：账不写错家——自定义 dataDir 请用 serviceUrl；dataDir（${dataDir}）不是 <home>/.dsh-remember 布局`,
+            ),
+          )
+        } else {
+          svcStarting = import('../service/server.mjs')
+            .then((m) => m.startServer({ home, port: 0 }))
+            .then((svc) => {
+              if (svcClosed) {
+                // R4A-002：卸载窗口在飞——落地即收，非接管锁不留僵尸
+                try {
+                  svc.close()?.catch?.(() => {})
+                } catch {
+                  /* ignore */
+                }
+                throw new Error('插件已卸载，自起服务落地即收（R4A-002）')
               }
-              throw new Error('插件已卸载，自起服务落地即收（R4A-002）')
-            }
-            return { url: `http://127.0.0.1:${svc.port}`, token: svc.token, svc }
-          })
+              return { url: `http://127.0.0.1:${svc.port}`, token: svc.token, svc }
+            })
+        }
       }
     }
     try {
@@ -1025,8 +1059,11 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
 
   /* ---------------- 七段注入（审旗②③）：外壳按轮 pull /sections，render 同步取缓存 ---------------- */
   //
-  // sp.section 的 text 是同步口、HTTP 是异步——缓存放中间：attach 后一拍 + 每次写工具之后 +
-  // 慢轮询刷新；render 返回最近一次拉到的段文本（宁可旧一拍，不空一轮）。
+  // sp.section 的 text 是同步口、HTTP 是异步——缓存放中间：apply 期预拉一拍（R4A-004）
+  // + attach 后一拍 + 每次写工具之后 + 慢轮询刷新；render 返回最近一次拉到的段文本
+  // （「宁可旧一拍，不空一轮」说的是缓存落地后的稳态）。首拍要说真话：缓存未落地时
+  // render 取到空串，宿主段自然缺席——预拉把「自起路径首轮必空」收窄成「仅当首拍渲染
+  // 早于服务就绪」的启动竞态，其余窗口由写路径与 10s 轮询兜底。
   const sectionCache = { at: 0, sections: null }
   let refreshing = false
   async function refreshSections() {
@@ -1271,6 +1308,15 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
       liveServiceOffs.clear()
     }
   }, 'dsh-remember: service teardown')
+
+  // R5 批 E（R4A-004）：apply 期就把服务拉起 + 首拍 /sections 预拉——原状首拍拉取挂在 attach
+  // 之后（「挂上就拉一拍」），自起路径服务还没起，首轮渲染必空一轮（与「宁可旧一拍，不空一轮」
+  // 相悖，R4-修复面复审 R4A-004）。预拉后首拍空窗只剩「首拍渲染早于服务就绪」的启动竞态；
+  // 拒自起（R4A-005）在这里只是一条被吞掉的拒绝——真话由每次工具调用的回执说，apply 期不抛。
+  void Promise.resolve()
+    .then(() => ensureService())
+    .then(() => refreshSections())
+    .catch(() => {})
 
   // 设置页数据接口（/status /config /selftest /ui）不在 service 模式挂——那四条要本地账本，
   // 本地没有（§0.7）；面板数据走识海服务自己的 HTTP 面（service/server.mjs）。
@@ -1831,9 +1877,9 @@ export function apply(ctx, baseConfig = {}) {
     if (!sid) {
       try {
         const list = await sc.list?.({})
-        const items = Array.isArray(list?.items) ? list.items : []
-        const plain = items.filter((it) => it && !it.blank && String(it.origin ?? '') !== 'subagent')
-        const found = plain[0]?.sessionId ?? plain[0]?.id
+        // R5 批 E：最近活跃按会话自己的 updatedAt 判，不吃列表顺序（wakeSessionId 旧债清，
+        // 施工稿批 C 审旗③；考古见 pickWakeTarget 注释）。
+        const found = pickWakeTarget(list?.items)
         if (found) {
           wakeState.target = String(found)
           sid = wakeState.target
@@ -2194,7 +2240,11 @@ export function apply(ctx, baseConfig = {}) {
   // 批 A（G-2 施工稿）：情绪域命令的决策本体在 commands/emotion.mjs；本文件只留适配壳
   //（scopeOk/agent 概念在壳，回执逐字不变）。闭包里的同名助手（pullFast/emotionState/noteEmotion…）
   // 还有 buildStatus/recall 等消费者，后续批次逐域切到 commands 再退役。
-  const emotionCommands = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome })
+  // R5 批 E（R1D-05）：镜像读面注入——命令层与拉取族统一吃 lib/runtime-init.mjs 的单实现读面
+  //（吃 book.fastRaw/intentRaw 内存镜像，R1A-05 纪律：读面不每拍整读副本文件；行形状
+  // fastRaw=源裸行、intentRaw=归一化事件，与副本文件同构，R3A-001 纪律——行为等价，
+  // e2e 字节钉与冒烟看守）。
+  const emotionCommands = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome, fastAllEvents, intentAllEvents })
   // 批 A 第二步：账本视图命令层（activationCtx 全家 + 缓存同车 + memory_list）
   const ledgerCommands = createLedgerCommands({ book, log, cfg: getCfg, pulls: emotionCommands, emo: emotionCommands })
   // 批 A 第三步：recall 决策本体（染色/翻身位/执受接线随迁；回执含条件字段 resurrect）

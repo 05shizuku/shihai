@@ -15,6 +15,11 @@
  * 等价性纪律：本文件每个函数体都是 index.js 闭包的逐字搬运，仅替换注入点
  * （getCfg→cfg()、Date.now()→now()、agentXxx(exec.agent)→ctx.xxx）。
  * index.js 里的同名闭包在后续批次逐域退役（现在还有 buildStatus/recall 等在用，不急）。
+ *
+ * R5 批 E（R1D-05）：fastAllEvents/intentAllEvents 两个整读版读面改为「注入优先」——
+ * inline 组装面（index.js）喂 lib/runtime-init.mjs 的共享镜像读面（单实现，吃
+ * book.fastRaw/intentRaw，R1A-05 纪律）；未注入（服务壳的 emotion 实例——server.mjs 不归
+ * 批 E 碰、直调测试）保持整读旧路，行为与收口前逐字同。
  */
 
 import { readdirSync } from 'node:fs'
@@ -58,7 +63,15 @@ function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
 
-export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), resolveDshHome: resolveHome }) {
+export function createEmotionCommands({
+  book,
+  log,
+  cfg,
+  now = () => Date.now(),
+  resolveDshHome: resolveHome,
+  fastAllEvents: fastAllEventsShared,
+  intentAllEvents: intentAllEventsShared,
+}) {
   if (typeof resolveHome !== 'function') throw new Error('createEmotionCommands：resolveDshHome 必填注入（家目录解析是宿主关切，core 归位前不默认）')
 
   /* ---------------- 情绪流常驻索引（批 D7 语义，闭包同款） ---------------- */
@@ -205,27 +218,37 @@ export function createEmotionCommands({ book, log, cfg, now = () => Date.now(), 
     return protocolPullIntent(book, t, c, intentSourcePaths(c), intentSourceLabel)
   }
 
-  /** 副本里全部的快层事件（翻的时候用，不受索引上限管） */
-  function fastAllEvents(t = now()) {
-    const out = []
-    for (const raw of readJsonLines(book.files.fast)) {
-      const ev = normFastEvent(raw, { now: t, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11）
-      if (ev) out.push(ev)
-    }
-    return out
-  }
+  /** 副本里全部的快层事件（翻的时候用，不受索引上限管）。
+   *  R5 批 E（R1D-05）：注入了共享镜像读面（lib/runtime-init.mjs，吃 book.fastRaw——R1A-05：
+   *  读面不每拍整读副本文件）就优先用；未注入才走下面的整读旧路（行为逐字不变）。 */
+  const fastAllEvents =
+    typeof fastAllEventsShared === 'function'
+      ? fastAllEventsShared
+      : function (t = now()) {
+          const out = []
+          for (const raw of readJsonLines(book.files.fast)) {
+            const ev = normFastEvent(raw, { now: t, defaultSource: 'dsh-body' }) // 副本行缺 source 的旧行按身体算（批 D11）
+            if (ev) out.push(ev)
+          }
+          return out
+        }
 
-  /** 副本里全部的意图事件（翻的时候用，不受索引上限管）。被撤回的原话在这里盖住。 */
-  function intentAllEvents(t = now()) {
-    const out = []
-    for (const raw of readJsonLines(book.files.intent)) {
-      const ev = normIntentEvent(raw, { now: t })
-      if (!ev) continue
-      if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
-      out.push(ev)
-    }
-    return out
-  }
+  /** 副本里全部的意图事件（翻的时候用，不受索引上限管）。被撤回的原话在这里盖住。
+   *  R5 批 E（R1D-05）：同 fastAllEvents——注入优先（镜像存归一化事件，R3A-001 形状纪律：
+   *  intentRaw 与副本文件同构，再归一不变形），未注入走整读旧路。 */
+  const intentAllEvents =
+    typeof intentAllEventsShared === 'function'
+      ? intentAllEventsShared
+      : function (t = now()) {
+          const out = []
+          for (const raw of readJsonLines(book.files.intent)) {
+            const ev = normIntentEvent(raw, { now: t })
+            if (!ev) continue
+            if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
+            out.push(ev)
+          }
+          return out
+        }
 
   function pullEmotion(t = now()) {
     const c = cfg()

@@ -28,7 +28,7 @@ function eq(a, b, what) {
   ok(a === b, `${what}（期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}）`)
 }
 
-function makeHarness(dataDir, targetRoot, extra = {}) {
+function makeHarness(dataDir, targetRoot, extra = {}, sessionList = null) {
   const tools = new Map()
   const routes = []
   const created = []
@@ -70,7 +70,8 @@ function makeHarness(dataDir, targetRoot, extra = {}) {
             return { ok: true }
           },
           async list() {
-            return { items: [{ sessionId: 'session-wake', blank: false, origin: 'user' }] }
+            // R5 批 E：sessionList 允许喂多会话列表（叫醒目标判定的钉用）；缺省单条同原状
+            return { items: sessionList ?? [{ sessionId: 'session-wake', blank: false, origin: 'user' }] }
           },
         }
       }
@@ -1557,6 +1558,42 @@ try {
   const status6 = JSON.parse(res9.body)
   ok(status6.wake?.enabled === true && Array.isArray(status6.wake?.kinds) && status6.wake.kinds.includes('threshold'), `status 带叫醒块（kinds=${JSON.stringify(status6.wake?.kinds)}）`)
   ok(status6.wake?.cooldownMinutes === 30 && typeof status6.wake?.beats === 'number', `叫醒的冷却和拍数在（beats=${status6.wake?.beats}）`)
+  // R5 批 E（wakeSessionId 旧债清，施工稿批 C 审旗③）：「最近活跃」按会话自己的 updatedAt 判，
+  // 不吃列表顺序——列表第一条是旧的、后面才是新的，叫醒递给新的那条；subagent 永远不接叫醒。
+  {
+    const wakeList = [
+      { sessionId: 'session-stale', blank: false, origin: 'user', updatedAt: 1 },
+      { sessionId: 'session-fresh', blank: false, origin: 'user', updatedAt: Date.now() },
+      { sessionId: 'session-sub', blank: false, origin: 'subagent', updatedAt: Date.now() + 999999 },
+    ]
+    const h3 = makeHarness(join(dir, 'wake-fresh-book'), targetRoot, { fastSource: wakeEvents }, wakeList)
+    h3.created.forEach((fn) => fn(h3.agent))
+    appendFileSync(
+      wakeEvents,
+      JSON.stringify({ at: Date.now() + 4, kind: 'threshold', text: '又饿到有点发慌了', source: 'dsh-body' }) + '\n',
+      'utf8',
+    )
+    await h3.wakeBeat(Date.now() + 1000)
+    ok(
+      h3.wakePrompts.length === 1 && h3.wakePrompts[0]?.sessionId === 'session-fresh',
+      `叫醒挑的是 updatedAt 最新的非子代理会话（${h3.wakePrompts[0]?.sessionId}）`,
+    )
+  }
+  // 配置钉了 wakeSessionId 就听配置的（审旗③前半句：配置说了算，改了立刻跟着走）
+  {
+    const h4 = makeHarness(join(dir, 'wake-pinned-book'), targetRoot, { fastSource: wakeEvents, wakeSessionId: 'session-pinned' })
+    h4.created.forEach((fn) => fn(h4.agent))
+    appendFileSync(
+      wakeEvents,
+      JSON.stringify({ at: Date.now() + 5, kind: 'missed', text: '又错过了一顿饭', source: 'dsh-body' }) + '\n',
+      'utf8',
+    )
+    await h4.wakeBeat(Date.now() + 1000)
+    ok(
+      h4.wakePrompts.length === 1 && h4.wakePrompts[0]?.sessionId === 'session-pinned',
+      `配置钉了 wakeSessionId 就递那条（${h4.wakePrompts[0]?.sessionId}）`,
+    )
+  }
 
   // ---------------------------------------------------------------- 翻账的字数闸（v0.16.0）
   // 吴晓观三条意见里的第一、二条是真的：给的是原文，limit 是每一路的上限。
