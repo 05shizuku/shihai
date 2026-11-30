@@ -1,4 +1,6 @@
 - insert:
     - id: dsh-remember
       name: 'dsh-remember'
-      config: {}
+      config:
+        mode: 'service'
+        serviceUrl: 'http://127.0.0.1:12741'
