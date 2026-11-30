@@ -140,7 +140,7 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     const wantDeep = args?.deep === true
     const searchable = wantDeep ? book.nodes : book.nodes.filter((n) => !n.private)
     let list = args?.query
-      ? searchNodes(searchable, args.query, { limit, now: t, scoreOf, byId: dir, includeSealed: wantSealed }).map((h) => h.node)
+      ? searchNodes(searchable, args.query, { limit, now: t, scoreOf, byId: dir, includeSealed: wantSealed, filter: kind ? ((n) => normKind(n.kind) === kind) : null }).map((h) => h.node)
       : rankNodes(searchable, t, {
           limit,
           includeSealed: wantSealed,

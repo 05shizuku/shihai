@@ -1371,7 +1371,7 @@ export function renderCuriositySection(
 export function searchNodes(
   nodes,
   query,
-  { limit = 5, now = Date.now(), scoreOf, byId, includeSealed = false } = {},
+  { limit = 5, now = Date.now(), scoreOf, byId, includeSealed = false, filter = null } = {},
 ) {
   const q = cleanText(query, 200).toLowerCase()
   const dir = byId || indexNodes(nodes)
@@ -1388,6 +1388,11 @@ export function searchNodes(
   for (const n of list) {
     const rel = rels.get(n)
     if (!rel || rel.relevance < MIN_RELEVANCE) continue
+    // R6（R1D-15 修）：契约过滤（kind/受众族）住这层——打分用全语料（idf 诚实），
+    // 过滤在门槛之后、limit 截断之前（「过滤必须先于检索截断」的检索内面）；
+    // 缺省 null 零行为变化。⚠️ 不要把这类过滤挪到调用方预滤——语料一缩 idf 就塌，
+    // 预滤后的条会被门槛误杀（R1D-15 第一次修的钉子抓回来的教训）。
+    if (typeof filter === 'function' && !filter(n)) continue
     hits.push({ node: n, score: rank(n, now) * 0.25 + rel.relevance, relevance: rel.relevance })
   }
   hits.sort((a, b) => b.score - a.score)

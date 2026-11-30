@@ -344,3 +344,30 @@ test('recall 命令层：echoed/origins/resurrect 条件字段 + 情绪流听翻
   // ③ 首翻可能带出 resurrect（老账从未被现行）——条件字段存在时必是 id
   if (out1.resurrect !== undefined) assert.ok(String(out1.resurrect).startsWith('r_'), 'resurrect 是条件字段，出现即 id')
 })
+
+// ------------------------------------------------- R6 钉（R1D-15 修）：kind 预滤先于检索截断
+test('R6 钉（R1D-15 修）：query+kind 组合检索不再欠额——kind 命中条不被无关条挤出', () => {
+  const base = rig({ enabled: true, recallAudience: 'off' })
+  const cfg = () => ({ enabled: true, recallAudience: 'off' })
+  const ledger = createLedgerCommands({ book: base.book, log: () => {}, cfg, now: () => T0, pulls: base.commands })
+  const recall = createRecallCommands({ book: base.book, log: () => {}, cfg, now: () => T0, pulls: base.commands, ledger, emo: base.commands })
+  // 六条高权重 fact 文本与查询词高密度重合（纯相关性 top5 会被它们占满）+ 一条 lesson 相关但低权重老账
+  for (let i = 1; i <= 6; i++) {
+    const n = nodeOf(`r_f${i}`, `桥梁工程桥梁工程第 ${i} 批资料`, 'any')
+    n.kind = 'fact'
+    n.weight = 0.9
+    n.at = T0 - i * 60_000
+    n.lastAt = n.at
+    base.book.nodes.push(n)
+  }
+  const lesson = nodeOf('r_l1', '桥梁工程验收要注意伸缩缝', 'any')
+  lesson.kind = 'lesson'
+  lesson.weight = 0.5
+  lesson.at = T0 - 45 * 24 * 60 * 60 * 1000
+  lesson.lastAt = lesson.at
+  base.book.nodes.push(lesson)
+  // 旧行为：纯相关 top5 全是 fact → kind=lesson 过滤后欠额为空；修后：kind 预滤 → lesson 翻得到
+  const out = recall.recall({ query: '桥梁工程', kind: 'lesson', limit: 5 }, { cwd: 'D:\\work', sessionId: 's-kind' })
+  assert.equal(out.ok, true)
+  assert.ok(out.items.some((l) => l.startsWith('r_l1 ')), 'kind 命中条翻得到（旧行为欠额为空）')
+})
