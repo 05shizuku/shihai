@@ -56,7 +56,7 @@
   - 常驻（日志重定向 + 记下服务 pid，推荐用于过夜）：
 
     ```powershell
-    $p = Start-Process -FilePath node -ArgumentList 'service\server.mjs' -WorkingDirectory <仓根> -RedirectStandardOutput overnight-stdout.log -RedirectStandardError overnight-stderr.log -PassThru -WindowStyle Hidden
+    $p = cmd /c start "shihai-service" /min "E:\大肥鱼\shihai\service\run-service.cmd"（独立最小化窗口拥有 node——宿主重启不连坐，R6 实测教训）
     $p.Id   # 记进值班记录
     ```
 
