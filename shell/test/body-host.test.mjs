@@ -26,8 +26,8 @@ import { tempHome, cleanup } from './helpers.mjs'
 
 /** 确定性时刻：2026-12-01 12:00 +08（东八区日界内，白昼）。 */
 const T1 = new Date('2026-12-01T12:00:00+08:00').getTime()
-const T2 = T1 + 5 * 60_000
-const T3 = T2 + 5 * 60_000
+const T2 = T1 + 60_000
+const T3 = T2 + 60_000
 
 /** v1 state 夹具（body.js defaultState 形状；mood 非零好断迁移零跳变）。 */
 function v1State(atMs) {
@@ -70,7 +70,7 @@ function bodyHomeFixture() {
     moodRow(T1 - 20 * 60_000, 'praise', '', 0, ''),
   ]
   writeFileSync(join(bodyHome, 'mood-events.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8')
-  atomicWriteJson(join(bodyHome, 'state.json'), v1State(T1 - 5 * 60_000), 0o600)
+  atomicWriteJson(join(bodyHome, 'state.json'), v1State(T1 - 60_000), 0o600)
   // 现役形状的 v1 config（C0-9：不改一字照跑；键来自设计稿 §0-9 与 dsh-body DEFAULTS 同族）
   atomicWriteJson(join(bodyHome, 'config.json'), {
     tickMs: 300000,
@@ -215,7 +215,7 @@ test('校准旗（R1C-03 同族）：mood-events 读不动挂旗零消费；恢�
 })
 
 test('v1 迁移零跳变（C0-9 后半）：mood 读数迁移瞬间逐位不变；seq 相位=日种子（同输入两次迁移逐位同）', () => {
-  const raw = v1State(T1 - 5 * 60_000)
+  const raw = v1State(T1 - 60_000)
   const seed = daySeedOf(dayKeyFromMs(T1, 480), 0) >>> 0
   const m1 = migrateStateV1toV2(raw, T1, seed)
   const m2 = migrateStateV1toV2(raw, T1, seed)
@@ -331,13 +331,13 @@ test('挂载位钉（server.mjs 追加位）：不点名身体家 = 不挂；点
   }
 })
 
-test('startBodyHost：alive 假 = 自停；BODY_TICK_MS = 5 分钟拍（设计稿 §3.0 实时 ≈5 分钟）', async () => {
+test('startBodyHost：alive 假 = 自停；BODY_TICK_MS = 60 秒拍（R9 收紧：v1 同款节奏，掉线感修复）', async () => {
   const fx = bodyHomeFixture()
   try {
     let alive = true
     const host = startBodyHost({ bodyHome: fx.bodyHome, log: () => {}, now: () => T1, intervalMs: 3600_000, alive: () => alive })
     const stop = host.start({ immediate: true })
-    assert.equal(BODY_TICK_MS, 300_000)
+    assert.equal(BODY_TICK_MS, 60_000)
     assert.ok(existsSync(join(fx.bodyHome, 'shell-host.json')), 'immediate 首拍已落侧账')
     alive = false
     await host.tick() // 下一次显式 tick：alive 假 → 自停
