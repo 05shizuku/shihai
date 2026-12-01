@@ -32,7 +32,7 @@
 
 import { RETRY_DEFAULTS } from './config.mjs'
 
-const REQUEST_TIMEOUT_MS = 60_000
+const REQUEST_TIMEOUT_MS = 120_000 // R8 实测：GLM 推理型模型对长 prompt（七段+OS+工具纪律）可超 60s——与 syncTimeoutMs 120s 对齐，避免「同步等得及、通道先掐」的错位（2026-12-01 壳首跑实测 60.1s 恰撞旧值）
 const IGNORE_CODES = new Set(['ABORTED', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED'])
 const BREAKER_EXTEND_CAP_MS = 30 * 60_000
 
