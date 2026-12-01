@@ -1,0 +1,257 @@
+<!doctype html>
+<!--
+  shell/web/index.html —— Web 聊天页（R6 壳批 D，施工稿 §3.2「Web 聊天页」行 / §五批 D）。
+  单文件 · 原生 JS · 零依赖 · 零构建（无 CDN 无外链无 node_modules——全链零依赖不变量，定案 G §一.4）。
+  她的对话面（同伴浏览器直达）：对话流 = 会话账回放（GET /web/session，盘上是唯一事实——刷新不失史钉）
+  + 输入框（POST /chat，事件对象 v:1 由壳合成，scene=private:companion 同伴白名单场——受众显式传参 §0.3）
+  + 会话册名（首句截断，§2.1 #5）+ 星图入口（服务 /ui?token= 先例）+ 健康角标（/health）。
+  样式对齐识海星图深夜底色家族（dsh-remember/ui.html 同族色板，独立页定值）。
+  显示面纪律（核对结论，§0.8 / P0② 契约 6）：本页是她的对话面——对话流渲染 user/assistant 原文
+  （包裹是模型上下文出口的护甲，本就不在她的话里）；工具行只显示动作与结果状态、不展开回执 note
+  （包裹不进同伴显示面，设置页/星图「同伴仪表盘不包裹」边界同族）；本页不包裹、不剥任何文本
+  （壳内不写第二套包裹/剥标签文案）。system 行逐字回放——真话面。
+  隐私随仓公开：无真昵称进仓——同伴显示名 companionName 配置驱动（shell/web.mjs 读 config，缺省「同伴」）。
+-->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>识海 · 对话</title>
+<style>
+  :root { --acc:#6c5ce7; --ink:#cdd3e8; --dim:#8fa0c9; --panel:rgba(7,11,24,.82); --line:rgba(108,92,231,.35);
+    --warn:#ff7675; --ok:#2ecc71; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:#070b18; color:var(--ink);
+    font-family:'Segoe UI','Microsoft YaHei',system-ui,sans-serif; overflow:hidden; }
+  #top { position:fixed; top:0; left:0; right:0; height:52px; display:flex; align-items:center; gap:10px;
+    padding:0 14px; background:rgba(7,11,24,.9); border-bottom:1px solid var(--line);
+    backdrop-filter:blur(8px); z-index:20; }
+  #top .brand { font-size:16px; font-weight:650; letter-spacing:.04em; flex:none; }
+  #top .brand .en { font-size:10px; font-weight:500; letter-spacing:.18em; color:var(--dim);
+    text-transform:uppercase; margin-left:7px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:999px;
+    padding:3px 11px; font-size:12px; background:rgba(108,92,231,.08); white-space:nowrap;
+    max-width:44vw; overflow:hidden; text-overflow:ellipsis; }
+  .dot { width:8px; height:8px; border-radius:999px; display:inline-block; flex:none;
+    background:var(--dim); transition:background .3s; }
+  .dot.ok { background:var(--ok); } .dot.bad { background:var(--warn); }
+  #top .grow { flex:1; }
+  .btn { font-size:12.5px; padding:5px 12px; border-radius:9px; border:1px solid var(--line);
+    background:transparent; color:var(--ink); cursor:pointer; transition:all .15s;
+    text-decoration:none; display:inline-flex; align-items:center; flex:none; }
+  .btn:hover { background:rgba(108,92,231,.16); }
+  #flow { position:fixed; top:52px; bottom:0; left:0; right:0; overflow-y:auto; padding:14px 12px 120px;
+    scrollbar-width:thin; }
+  #flow::-webkit-scrollbar { width:6px; } #flow::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
+  .row { margin:7px 0; display:flex; }
+  .row.me { justify-content:flex-end; }
+  .bubble { max-width:min(78%, 560px); padding:8px 12px; border-radius:13px; font-size:14px; line-height:1.55;
+    word-break:break-word; white-space:pre-wrap; }
+  .row.me .bubble { background:rgba(108,92,231,.22); border:1px solid rgba(108,92,231,.45);
+    border-bottom-right-radius:4px; }
+  .row.her .bubble { background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .lbl { font-size:10.5px; color:var(--dim); margin-bottom:3px; }
+  .row.me .lbl { text-align:right; }
+  .act { text-align:center; font-size:11px; color:var(--dim); margin:5px auto; max-width:80%; }
+  .act .tname { color:#9fb3ff; }
+  .sys { text-align:center; font-size:11.5px; color:var(--dim); font-style:italic; margin:8px auto;
+    max-width:86%; line-height:1.5; }
+  .banner { text-align:center; font-size:11.5px; color:var(--warn); margin:6px auto; max-width:86%; }
+  #bar { position:fixed; left:0; right:0; bottom:0; display:flex; align-items:flex-end; gap:8px;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:rgba(7,11,24,.92);
+    border-top:1px solid var(--line); backdrop-filter:blur(8px); z-index:20; }
+  #in { flex:1; resize:none; border:1px solid var(--line); border-radius:11px; background:rgba(255,255,255,.05);
+    color:var(--ink); font-family:inherit; font-size:16px; line-height:1.45; padding:9px 12px;
+    max-height:38vh; outline:none; }
+  #in:focus { border-color:rgba(108,92,231,.75); }
+  #in::placeholder { color:var(--dim); }
+  #send { font-size:13.5px; padding:9px 16px; border-radius:11px; border:1px solid rgba(108,92,231,.55);
+    background:rgba(108,92,231,.18); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
+  #send:hover { background:rgba(108,92,231,.32); }
+  #send:disabled { opacity:.45; cursor:default; }
+  @media (max-width:640px) { #top .brand .en { display:none; } .pill { max-width:38vw; } }
+</style>
+</head>
+<body>
+<div id="top">
+  <span class="brand">识海<span class="en">Chat</span></span>
+  <span class="pill" id="book" title="会话册名（首句截断）——刷新不失史：对话流是会话账的回放">册：…</span>
+  <span class="grow"></span>
+  <span class="pill" id="health" title="壳健康（/health 三项：进程 / 锁 / 会话账可写）"><span class="dot" id="hdot"></span><span id="htext">…</span></span>
+  <a class="btn" id="star" href="#" target="_blank" rel="noopener" title="识海星图（服务 /ui?token= 入口，新开页）">星图</a>
+</div>
+<div id="flow"></div>
+<div id="bar">
+  <textarea id="in" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+  <button id="send">送出</button>
+</div>
+<script>
+'use strict';
+/* R6 壳批 D：聊天页逻辑（原生 JS，零依赖）。数据面 = /web/session（册尾回放）+ /chat（同一循环）。 */
+const SCENE = 'private:companion'; // 同伴白名单场（§0.3 受众显式传参——页上说话的是同伴，§五批 D）
+const flow = document.getElementById('flow');
+const input = document.getElementById('in');
+const sendBtn = document.getElementById('send');
+const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+if (coarse) input.placeholder = '说点什么…（按「送出」发送）';
+let sending = false;
+let lastTotal = -1;
+
+function el(tag, cls, text) {
+  const n = document[tag === 'text' ? 'createTextNode' : 'createElement'](tag === 'text' ? 'span' : tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text; // 全部文本走 textContent——显示面不掺渲染，天然免注入
+  return n;
+}
+function fmtAt(at) {
+  const d = new Date(Number(at) || Date.now());
+  const p = (x) => String(x).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function nearBottom() { return flow.scrollHeight - flow.scrollTop - flow.clientHeight < 90; }
+function toBottom(force) { if (force || nearBottom()) flow.scrollTop = flow.scrollHeight; }
+
+function clear(flowNode) { while (flowNode.firstChild) flowNode.removeChild(flowNode.firstChild); }
+
+function renderFlow(rows, meta) {
+  const stick = nearBottom();
+  clear(flow);
+  if (meta.unreadable) flow.appendChild(el('div', 'banner', '会话账读不出（文件在但读不出是事故，〇-B L60）——先修权限再来看。'));
+  else if (meta.bad > 0) flow.appendChild(el('div', 'banner', `账里有 ${meta.bad} 行读不出来（显示面如实记着，不假装没看见）。`));
+  if (!rows.length) flow.appendChild(el('div', 'sys', '（还没有对话——说第一句吧。）'));
+  for (const r of rows) {
+    if (r.kind === 'user') {
+      const row = el('div', 'row me');
+      const wrap = el('div', 'wrap');
+      wrap.appendChild(el('div', 'lbl', `${meta.companionName || r.from || '同伴'} · ${fmtAt(r.at)}`));
+      wrap.appendChild(el('div', 'bubble', r.text));
+      row.appendChild(wrap);
+      flow.appendChild(row);
+    } else if (r.kind === 'assistant') {
+      if (!String(r.text ?? '').trim()) continue; // 调工具的中间行：动作由工具行交代，不渲染空话
+      const row = el('div', 'row her');
+      const wrap = el('div', 'wrap');
+      wrap.appendChild(el('div', 'lbl', `她 · ${fmtAt(r.at)}`));
+      wrap.appendChild(el('div', 'bubble', r.text));
+      row.appendChild(wrap);
+      flow.appendChild(row);
+    } else if (r.kind === 'tool') {
+      // 工具行只显示动作与结果状态——回执 note（含护甲包裹）不进同伴显示面（显示面纪律，见头注）
+      flow.appendChild(el('div', 'act', `· ${r.name} · ${r.ok ? 'ok' : (r.code || '没成')} · ${fmtAt(r.at)}`));
+    } else if (r.kind === 'system') {
+      const text = r.sub === 'compaction'
+        ? (r.summary ? `（早先的对话已折叠，摘要：${r.summary}）` : '（早先的对话已折叠。）')
+        : (r.text || `（${r.sub || 'system'}）`);
+      flow.appendChild(el('div', 'sys', text)); // system 行逐字回放——真话面（打断收尾/没回上的话）
+    }
+  }
+  toBottom(stick);
+}
+
+function renderHeader(data) {
+  const book = document.getElementById('book');
+  const name = data.title || data.sid;
+  book.textContent = `册：${name} · ${data.total} 行`;
+  book.title = `会话册 sid=${data.sid}（首句截断当册名）——对话流是会话账的回放，刷新不失史`;
+  const star = document.getElementById('star');
+  star.href = data.starUrl || '#';
+  star.title = data.starUrl && data.starUrl.includes('/ui?token=')
+    ? '识海星图（服务 /ui?token= 入口，新开页）'
+    : '识海星图（服务 token 不在——打开后按服务侧提示带 token）';
+}
+
+async function loadSession(force) {
+  let res;
+  try {
+    res = await fetch('/web/session');
+  } catch (e) {
+    document.getElementById('htext').textContent = '壳连不上';
+    return;
+  }
+  if (res.status === 401) {
+    clear(flow);
+    flow.appendChild(el('div', 'banner', '会话过期：带 ?token= 重开本页（token 文件在 shihai-shell/web-token.json）。'));
+    return;
+  }
+  let data;
+  try { data = await res.json(); } catch { return; }
+  if (!data || !data.ok) return;
+  if (!force && data.total === lastTotal && lastTotal >= 0) { renderHeader(data); return; }
+  lastTotal = data.total;
+  renderHeader(data);
+  renderFlow(data.rows || [], data);
+}
+
+async function sendFlow() {
+  const text = input.value.trim();
+  if (!text || sending) return;
+  sending = true;
+  sendBtn.disabled = true;
+  input.value = '';
+  input.style.height = 'auto';
+  // 乐观上屏：自己的话先进流；权威回放随后覆盖（盘上是唯一事实）
+  const row = el('div', 'row me');
+  const wrap = el('div', 'wrap');
+  wrap.appendChild(el('div', 'lbl', `我 · ${fmtAt(Date.now())}`));
+  wrap.appendChild(el('div', 'bubble', text));
+  row.appendChild(wrap);
+  flow.appendChild(row);
+  toBottom(true);
+  try {
+    const res = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, scene: SCENE }),
+    });
+    const json = await res.json();
+    if (!json || json.ok !== true) {
+      flow.appendChild(el('div', 'sys', json?.note || json?.error || '这轮没回上（真话在响应里）。'));
+      toBottom(true);
+    }
+  } catch (e) {
+    flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
+    toBottom(true);
+  }
+  sending = false;
+  sendBtn.disabled = false;
+  input.focus();
+  await loadSession(true); // 回话落账后以盘上账为准整册重放（工具行/系统行一并回真话）
+}
+
+async function pollHealth() {
+  try {
+    const res = await fetch('/health');
+    const h = await res.json();
+    const dot = document.getElementById('hdot');
+    const tx = document.getElementById('htext');
+    if (h && h.ok) { dot.className = 'dot ok'; tx.textContent = '安好'; }
+    else {
+      dot.className = 'dot bad';
+      const fails = [];
+      const c = (h && h.checks) || {};
+      if (c.lock && c.lock.ok === false) fails.push('锁');
+      if (c.sessionsWritable && c.sessionsWritable.ok === false) fails.push('会话账');
+      if (c.serviceToken && c.serviceToken.ok === false) fails.push('服务token');
+      tx.textContent = fails.length ? `有恙：${fails.join('/')}` : '有恙';
+    }
+  } catch {
+    document.getElementById('hdot').className = 'dot bad';
+    document.getElementById('htext').textContent = '壳够不着';
+  }
+}
+
+sendBtn.addEventListener('click', sendFlow);
+input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px'; });
+input.addEventListener('keydown', (e) => {
+  if (coarse) return; // 移动端软键盘 Enter 留给换行，发送走「送出」
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFlow(); }
+});
+window.addEventListener('resize', () => toBottom(false));
+
+loadSession(true);
+pollHealth();
+setInterval(pollHealth, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
+</script>
+</body>
+</html>

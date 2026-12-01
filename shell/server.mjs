@@ -37,6 +37,7 @@ import { createLoop, validateEvent } from './agent-loop.mjs'
 import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
+import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -208,6 +209,15 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     log('身体托管挂载位在、未接（本批不切生产）：SHIHAI_BODY_HOME / opts.bodyHome 点名身体家才起拍——生产 .dsh-body 归 v1 在役 tick。')
   }
 
+  /* ---------------- R6 壳批 D 追加：Web 聊天页挂载位（#29，§五批 D；本块为批 A 件的追加，零改动既有字节） ----------------
+   * 页面托管 GET / 与 /web（shell/web/index.html 单文件零依赖）——鉴权形状照识海服务 /ui 先例
+   * （?token= 验签 → 派发会话 cookie → 出页面；无 token 401 真话页；token 文件
+   * <shellDir>/web-token.json 0600，首启生成、删掉即轮换）。数据面 GET /web/session（册尾回放，
+   * cookie 或 X-Shihai-Token 头）。cookie 名 shihai_shell_token 与服务的 shihai_token 刻意不同名
+   * （cookie 不隔离端口，同主机两服务同名会互相踩）。/chat 仍走批 A 形状（页面显式传 scene，
+   * 受众显式传参 §0.3）；路由细节与显示面纪律见 web.mjs 头注。 */
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log })
+
   /* ---------------- HTTP 面 ---------------- */
 
   const startedAt = Date.now()
@@ -331,6 +341,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
         send(res, 200, reply)
         return
       }
+      // R6 壳批 D 追加：Web 聊天页路由（GET / 与 /web 页面托管 + GET /web/session 册尾回放）——
+      // 批 A 件的追加挂载位；web.handle 只认自己的路，不是则返回 false 继续走批 A 面 / 404。
+      if (await web.handle(req, res, { url, path, method })) return
       send(res, 404, { ok: false, error: `没有这条路：${path.slice(0, 80)}` })
     } catch (err) {
       log(`请求处理异常 ${method} ${path}：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
