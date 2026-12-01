@@ -32,9 +32,27 @@
  *     HTTP 状态与应答 error.message 截 140。
  *   · yaml（.credentials.yaml）只读永不写——本模块无任何指向它的写路径；对 credentialRef 通道的
  *     密钥写面由 web.mjs 409 拦截（判官钉）。
+ *
+ * R9 模型通道配置面（A线增量，docs/模型通道配置面-施工稿.md §2.1/§2.2/§2.3/§2.5——列表升级仪表盘，
+ * 回答三个问题：它在链里排第几 / 它现在活着吗（延迟）/ 它今天吃了多少（余额·消耗））：
+ *   · GET /web/channels 行升级仪表盘数据：+alias（人话层，§2.3）/latency（最后一次调用的
+ *     latencyMs——usage.jsonl 尾读；model-channel.call 归一返回每次都带 latencyMs，落账在
+ *     usage.jsonl，这里读观测账而不是碰引擎）/usage（今日调用数与令牌——§2.5 今日消耗，
+ *     usage.jsonl 按通道过滤）。观察面零值不破（key 仍零回显；令牌数与余额是消费数据可显示）。
+ *   · POST /web/channels/balance（M-6，deepseek 卡专属）：只对接 deepseek 官方余额端点
+ *     GET https://api.deepseek.com/user/balance（用该通道凭证 Bearer 上行，头零回显零日志）——
+ *     OpenAI 兼容通道（nvidia 等）没有此端点 → 真话 ok:false，卡片显示「—」。
+ *   · alias 人话层（§2.3）：config.json 通道行 +alias 字段，写面唯一 = POST /web/channels 显式
+ *     alias（改即覆盖 / 空串即清，≤64 字）。盘上单一事实：sanitizeConfig（config.mjs）不认得
+ *     alias，重启后内存通道对象不带它——mount 时从盘播种 aliasByName，每次写盘按它回注序列化
+ *     （设主力/改 model 的写回都不洗 alias，重启存活）；引擎与 model-channel 不读（显示层字段，
+ *     链上无语义，零消费面扩散）。
+ *   · 大 key 同源（§2.2 v1 口径，对齐复核）：credentialRef 通道面板标「同源：.credentials.yaml」
+ *     + DSH 侧轮换指路；本地通道标「本地」——服务端 sourceOf 既有语义零改（dsh-refs:名|本地|缺）。
  */
 
 import { join } from 'node:path'
+import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 
 const APIS = ['openai-completions', 'deepseek-account']
@@ -45,6 +63,16 @@ const BODY_MAX = 8192
 const MODELS_TIMEOUT_MS = 15_000
 /** apiKey 长度上限（web.mjs CRED_KEY_MAX 同档：真 key 远短于此，超长一律当坏形状拒）。 */
 const KEY_MAX = 512
+
+/* ---------------- R9 模型通道配置面：增量常数 ---------------- */
+/** usage.jsonl 尾读窗口（观测面够用；不整读不整账——账会一直长，仪表盘只看最近的调用）。 */
+const USAGE_TAIL_BYTES = 131_072
+/** 余额单次超时（快操作；真话：超时=网络不可达或端点太慢）。 */
+const BALANCE_TIMEOUT_MS = 10_000
+/** alias 人话名长度上限（显示层短名——§2.3「alias 只是人话层」）。 */
+const ALIAS_MAX = 64
+/** M-6：deepseek 官方余额端点（只对接这一个；OpenAI 兼容通道没有余额面，卡片显「—」）。 */
+const DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance'
 
 function sendJson(res, code, obj) {
   try {
