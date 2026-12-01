@@ -9,7 +9,9 @@
  *   ② 历史泄漏哨兵：已知泄漏字符串的「打码形」黑名单（原文已从历史清理 R1B-12，
  *      黑名单只放打码形——每个 * 通配一个字，原文形态与打码形态都能命中）。
  *   ③ Windows 用户名绝对路径：[A-Za-z]:[\\/]Users[\\/] 形。
- *   ④ 敏感文件名被追踪：*_token*、*.key、service-token.json、messages-private-<6位以上数字>*。
+ *   ④ 敏感文件名被追踪：*_token*、*.key、service-token.json、credentials.json（壳凭证，
+ *      R6 壳批 E——真值只住 <home>/shihai-shell/credentials.json 0600，仓里出现同名即红）、
+ *      messages-private-<6位以上数字>*。
  *   ⑤ 不该追踪的路径被追踪：data/、*.log、photos/、stickers/、*.cursor.json（git ls-files 实测）。
  *   ⑥ 密钥形值（只对跟踪中的 .json/.md）：token/key/secret 类键名赋 ≥16 位字面量、
  *      sk- 前缀长串、Bearer + 长串——只抓值不抓键名（桥 README 合法记载 httpToken 键名）。
@@ -148,6 +150,11 @@ function checkMaskedLine(checks, file, lineNo, line, maskedRegexes) {
 function checkTrackedPath(checks, file) {
   const base = file.slice(file.lastIndexOf('/') + 1)
   if (/(^|[-_])token/i.test(base) || /^token[-_.]/i.test(base) || /^service-token\.json$/i.test(base)) {
+    checks.push({ check: '④-敏感文件名', file, line: 0, match: base })
+  }
+  if (/^credentials\.json$/i.test(base)) {
+    // R6 壳批 E：壳凭证文件名（<home>/shihai-shell/credentials.json）进黑名单——
+    // 壳施工稿 §0 契约 6「share-check 密钥黑名单追加壳凭证文件名」的落刀行。
     checks.push({ check: '④-敏感文件名', file, line: 0, match: base })
   }
   if (/\.key$/i.test(base)) {
@@ -322,6 +329,9 @@ export function selftest() {
     ].join('\n') + '\n', 'utf8')
     writeFileSync(join(dirty, 'config.json'), JSON.stringify({ httpToken: 'a1b2c3d4e5f6g7h8i9j0' }, null, 2) + '\n', 'utf8')
     writeFileSync(join(dirty, 'service-token.json'), '{}\n', 'utf8')
+    // R6 壳批 E：壳凭证夹具（credentials 形值进扫即红——④ 文件名 + ⑥ 密钥形值双红）
+    mkdirSync(join(dirty, 'shihai-shell'), { recursive: true })
+    writeFileSync(join(dirty, 'shihai-shell', 'credentials.json'), JSON.stringify({ v: 1, channels: { 'deepseek-account': { token: 'TEST_SELFTOKEN_DRILL_9F2C' } } }, null, 2) + '\n', 'utf8')
     writeFileSync(join(dirty, 'appkey.key'), 'not-a-real-key\n', 'utf8')
     writeFileSync(join(dirty, 'messages-private-123456.jsonl'), '{}\n', 'utf8')
     mkdirSync(join(dirty, 'data'), { recursive: true })
@@ -337,6 +347,8 @@ export function selftest() {
     expect('②-抓到打码哨兵（原文形）', has('②-历史泄漏哨兵'))
     expect('③-抓到 Windows 用户路径', has('③-Windows用户路径'))
     expect('④-抓到 service-token.json', got.some((v) => v.check === '④-敏感文件名' && /service-token\.json$/.test(v.file)))
+    expect('④-抓到壳凭证 credentials.json（R6 壳批 E）', got.some((v) => v.check === '④-敏感文件名' && /credentials\.json$/i.test(v.file)))
+    expect('⑥-壳凭证密钥形值被扫红（credentials 形值进扫即红，R6 壳批 E）', got.some((v) => v.check === '⑥-密钥形值' && /credentials\.json$/i.test(v.file)))
     expect('④-抓到 *.key', got.some((v) => v.check === '④-敏感文件名' && /\.key$/i.test(v.file)))
     expect('④-抓到 messages-private-<6位+>', has('④-敏感文件名'))
     expect('⑤-抓到 data/*.log', got.some((v) => v.check === '⑤-不该追踪的路径' && /data\/cache\.log$/.test(v.file)))

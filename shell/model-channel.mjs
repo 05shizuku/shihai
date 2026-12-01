@@ -23,6 +23,11 @@
  * （credentials.json 0600 重写去键）+ onOutage 回调置旗；链上还有活通道就接着走（她的回话优先），
  * 全死则抛 ChannelError(code='AUTH')，文案固定真话位（批 E 换文案）。
  * describe 语义：错误只带 code + HTTP 状态 + 应答里的 error.message 截 140 字——零密钥（§0.6）。
+ *
+ * R6 壳批 E 追记（断供钉字面化，十四⑥）：全链失败（401/网络断/熔断全歇——非 IGNORE 族的
+ * 最后失败）→ raiseOutage 置位 + onOutage 回调（server 落 outage.json 旗标，判定与行动分离）；
+ * 「链上无活通道」的 ChannelError 文案落固定真话字面（OUTAGE_FIXED_TEXT，文案单源在本文件，
+ * responder / agent-loop 引用，drill-keyloss 钉断言同字面）；outageActive() 供观测与演练钉。
  */
 
 import { RETRY_DEFAULTS } from './config.mjs'
@@ -30,6 +35,12 @@ import { RETRY_DEFAULTS } from './config.mjs'
 const REQUEST_TIMEOUT_MS = 60_000
 const IGNORE_CODES = new Set(['ABORTED', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED'])
 const BREAKER_EXTEND_CAP_MS = 30 * 60_000
+
+/**
+ * 断供固定真话（R6 壳批 E 字面化——十四⑥①「固定真话」：不假装在、不静默、不拿旧话顶新问）。
+ * 文案单源在本文件；responder / agent-loop 引用；改文案 = 改这里 + 同步 drill 钉（她的拍板落处）。
+ */
+export const OUTAGE_FIXED_TEXT = '服务暂时够不着。你这句我记下了，等恢复了补告你。'
 
 export class ChannelError extends Error {
   constructor(message, code, info = {}) {
@@ -317,6 +328,15 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
   let active = null // { name, until } —— 冷却回主的备选驻留
   let outageOn = false
 
+  /** 断供置位（R6 壳批 E）：全链失败才立竿——AUTH 已在逐通道处置里置过，这里幂等。 */
+  function raiseOutage(code, note) {
+    if (outageOn) return
+    outageOn = true
+    try {
+      onOutage?.(code, note)
+    } catch { /* 旗标回调出错不挡失败上抛 */ }
+  }
+
   const primary = () => channels[0]
 
   function adapterOf(ch) {
@@ -440,14 +460,17 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         if (switched > cfg.maxSwitches) {
           active = null // 切到上限放弃：松开备选，下回合从主路由重新出发（README 原口径）
           log(`failover：切到上限（${cfg.maxSwitches}）放弃——备选松开，下回合从主路由重新出发`)
+          raiseOutage(r.failure.code, `链上全失败（切到上限 ${cfg.maxSwitches}，最后失败 ${r.failure.code}）——断供成立，等探活恢复（R6 壳批 E）。`)
           throw new ChannelError(`模型调用失败（failover 上限）：最后失败 ${r.failure.code}：${r.failure.truth}`, r.failure.code, { channel: ch.name })
         }
         log(`failover：${ch.name} 失败（${r.failure.code}${r.failure.status ? `，HTTP ${r.failure.status}` : ''}），切下一条`)
         break // 换下一个候选
       }
     }
+    // R6 壳批 E：全链失败 → 断供置位（旗标由 server 落盘）+ 文案落固定真话字面（十四⑥①）。
+    raiseOutage(lastFailure?.code ?? 'UNKNOWN', `链上无活通道（最后失败 ${lastFailure?.code ?? 'UNKNOWN'}）——断供成立，等探活恢复。`)
     throw new ChannelError(
-      `模型调用失败（链上无活通道）：最后失败 ${lastFailure?.code ?? 'UNKNOWN'}：${lastFailure?.truth ?? ''}——断供固定真话位（批 E 换文案）。`,
+      `模型调用失败（链上无活通道）：最后失败 ${lastFailure?.code ?? 'UNKNOWN'}：${lastFailure?.truth ?? ''}——断供成立：壳走规则应答（${OUTAGE_FIXED_TEXT}），恢复后补告（R6 壳批 E）。`,
       lastFailure?.code ?? 'UNKNOWN',
       {},
     )
@@ -467,5 +490,5 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
     }))
   }
 
-  return { call, snapshot }
+  return { call, snapshot, outageActive: () => outageOn }
 }

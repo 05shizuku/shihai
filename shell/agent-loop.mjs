@@ -16,10 +16,21 @@
  * 失败真话：模型断供（ChannelError）→ system/note 行落账 + 返回 {ok:false, code, note}，
  * 不假装回过话；下一步的恢复补告/规则应答器是批 E（outage 旗标位已在 model-channel 置位）。
  * 工具轮上限 maxToolRounds=8（快操作语义，超限 = 最终一轮不带工具问直答，仍要工具 → 真话收轮）。
+ *
+ * R6 壳批 E 追加（断供契约钉，说明书十四⑥ / responder.mjs）：**outage 闸**——旗标/竿在 →
+ * 不走模型：灯票攒着不叫（origin=self → OUTAGE_HELD，不回不记）；来话走规则应答（固定真话，
+ * 每日 ≤3 防轰炸；闸在 user 落账之前，user 行由应答器补记，形状逐字同本循环）；探活拍
+ * （默认 10 分钟）到拍的下一轮即探活（真实流量探活，不造假探针）——探活成功 → 收行 +
+ * 恢复补告「断供 X 分钟，期间记了 N 句未回」随第一轮回话送达；断供型失败（ChannelError 非
+ * 溢出/请求形状/图片族）的失败面 payload 从空话换固定真话字面（批 A 失败形状「payload:{text:固定真话}」
+ * 的兑现——R6 壳批 E 字面化）。
  */
 
 import { ChannelError } from './model-channel.mjs'
 import { estimateTurn, shouldCompress } from './estimate.mjs'
+import { dirname } from 'node:path' // R6 壳批 E：断供状态账的家 = <shellDir>（由 sessionsDir 推）
+import { OUTAGE_FIXED_TEXT } from './model-channel.mjs'
+import { createOutageResponder } from './responder.mjs'
 
 const MAX_TOOL_ROUNDS = 8
 const EVENT_KINDS = new Set(['message', 'group-stream'])
@@ -72,12 +83,15 @@ export function rowsToHistory(rows) {
  *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
  * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
  */
-export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now() } = {}) {
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null } = {}) {
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
   const threshold = cfg.compaction.thresholdRatio
   const keepTail = cfg.compaction.keepTail
+
+  // ---- R6 壳批 E：断供规则应答器（十四⑥）——旗标/竿在则不走模型；状态/起止两行/限额住 <shellDir>/ ----
+  const outage = responder ?? createOutageResponder({ shellDir: dirname(sessions.sessionsDir), sessions, log, now })
 
   /** 派生 + 估水位（折叠摘要合成首行——遮蔽不删除，摘要进上下文可追溯）。 */
   function measure(sid, system, toolsSchema) {
@@ -128,6 +142,14 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     const pre = sessions.deriveRows(sid)
     if (pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
       return { v: 1, kind: 'reply', ok: false, code: 'DUPLICATE_EVENT', at: now(), scene: event.scene, payload: { text: '' }, originRefs: [event.id], note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
+    }
+    // ---- R6 壳批 E 断供闸（十四⑥规则应答器）：旗标/竿在 → 不走模型 ----
+    let outageOpenAtStart = false
+    if (outage.shouldGate()) {
+      if (event.origin === 'self') return outage.held(event) // 灯票攒着不叫（十四⑥②；不回不记）
+      if (!outage.probeDue()) return outage.respond({ event, sid }) // 规则应答快路（含 user 行自记）
+      outage.markProbeStart() // 这一轮就是探活（真实流量探活，不造假探针）
+      outageOpenAtStart = true
     }
     sessions.open(sid) // 崩溃收尾在这一步（open 时账尾不完整 → 补 interrupted_turn 行）
     sessions.append(sid, { kind: 'user', text: event.text, event: { id: event.id, channel: event.channel, scene: event.scene, from: event.from ?? '', origin: event.origin ?? '' } })
@@ -218,6 +240,13 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         channel: calls[calls.length - 1]?.channel ?? '',
         model: calls[calls.length - 1]?.model ?? '',
       })
+
+      // ---- R6 壳批 E：探活成功 → 收行 + 恢复补告随第一轮回话送达（十四⑥③；补告记录行由 recovered 落账）----
+      if (outageOpenAtStart) {
+        const notice = outage.recovered({ sid })
+        if (notice) finalText = `${notice}\n${finalText}`
+      }
+
       return {
         v: 1,
         kind: 'reply',
@@ -236,6 +265,20 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       const code = err instanceof ChannelError ? err.code : 'LOOP_THREW'
       const note = String(err?.message ?? err).slice(0, 200)
       sessions.append(sid, { kind: 'system', sub: 'note', text: `这一轮没回上（${code}）：${note}` })
+
+      // ---- R6 壳批 E：断供字面化（十四⑥①）——断供型失败回固定真话，不回空话（限额内；批 A 失败形状兑现）----
+      let payloadText = ''
+      let ruleNote = ''
+      if (outage.isOutageWorthy(err)) {
+        const rule = outage.failed({ sid, code, note })
+        if (rule === 'reply') {
+          payloadText = OUTAGE_FIXED_TEXT
+          ruleNote = '；已回固定真话（断供字面，R6 壳批 E）。'
+        } else if (rule === 'quiet') {
+          ruleNote = '；断供防轰炸限额（每日 3）已用完——只记账，恢复后补告。'
+        }
+      }
+
       return {
         v: 1,
         kind: 'reply',
@@ -245,9 +288,9 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         at: now(),
         scene: event.scene,
         target: event.from ?? '',
-        payload: { text: '' },
+        payload: { text: payloadText },
         originRefs: [event.id],
-        note,
+        note: `${note}${ruleNote}`,
         sid,
       }
     }

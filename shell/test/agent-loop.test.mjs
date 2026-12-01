@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createLoop, validateEvent, rowsToHistory } from '../agent-loop.mjs'
-import { ChannelError } from '../model-channel.mjs'
+import { ChannelError, OUTAGE_FIXED_TEXT } from '../model-channel.mjs'
 import { createSessions } from '../sessions.mjs'
 import { createTools } from '../tools.mjs'
 import { createPrompt } from '../prompt.mjs'
@@ -210,18 +210,25 @@ test('事件幂等钉：同 event.id 重放 → DUPLICATE_EVENT，不再落轮',
   }
 })
 
-test('断供真话钉：模型通道失败 → ok:false + system/note 落账，不假装回话', async () => {
+test('断供真话钉：模型通道失败 → ok:false + 固定真话字面 + note/规则行落账，不假装回话（R6 壳批 E 字面化——批 A 空话 → 十四⑥①固定真话）', async () => {
   const ctx = await setup({ scripts: [new ChannelError('链上无活通道', 'SERVER')] })
   try {
     const reply = await ctx.loop.handleEvent(EVENT())
     assert.equal(reply.ok, false)
     assert.equal(reply.code, 'SERVER')
-    assert.equal(reply.payload.text, '', '失败面零编造')
+    assert.equal(reply.payload.text, OUTAGE_FIXED_TEXT, '断供固定真话字面（R6 壳批 E：批 A 的失败面空话换字面，十四⑥①）')
     const { rows } = ctx.sessions.deriveRows('qq-private-u0001')
     const note = rows.find((r) => r.kind === 'system' && r.sub === 'note')
     assert.ok(note, '失败真话落账')
     assert.match(note.text, /没回上（SERVER）/)
-    assert.ok(!rows.some((r) => r.kind === 'assistant'), '没有假装的 assistant 行')
+    const ruleRow = rows.find((r) => r.kind === 'assistant' && r.channel === 'rule-responder')
+    assert.ok(ruleRow, '规则应答行落账（她的真话，channel 标明 rule-responder——不是假装的模型行）')
+    assert.equal(ruleRow.text, OUTAGE_FIXED_TEXT)
+    // 起行账（responder 自有账；outage.json 旗标归 server 回调，e2e 钉在 drill-keyloss）
+    const outageLedger = readFileSync(join(ctx.shellDir, 'outage.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(outageLedger.length, 1, 'outage.jsonl 起行一行（十四⑥落账）')
+    assert.equal(outageLedger[0].kind, 'outage')
+    assert.equal(outageLedger[0].code, 'SERVER')
   } finally {
     await ctx.svc.close()
     cleanup(ctx.home)
