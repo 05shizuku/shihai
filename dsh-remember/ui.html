@@ -58,13 +58,15 @@
   #logbox { max-height:150px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:10.5px; line-height:16px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
   #tlbox { max-height:128px; overflow:auto; }
   .hint { color:var(--dim); font-size:11px; line-height:16px; }
-  #downstrip { position:fixed; bottom:0; left:0; right:0; z-index:20; display:grid; grid-template-columns:1fr 1fr; gap:10px;
+  #downstrip { position:fixed; bottom:0; left:0; right:0; z-index:20; display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;
     padding:0 12px 12px; }
   #downstrip .panel { position:relative; max-height:200px; overflow:auto; }
   /* 星档案（右栏）：点星拉近后在这里摊开——上面档案可滚，下面时间线定高 */
-  /* R6（维护者拍板）：时间线挪左栏（左边太空），右栏星档案独占放长——档案摊开更长更好读 */
+  /* R6（维护者拍板）：时间线挪左栏（左边太空），右栏星档案独占放长——档案摊开更长更好读
+     R9（维护者改拍板）：时间线再挪右下角——左栏让给 R9 身体观察面板独占（上），账本面板居底 */
   #p-star { right:14px; top:14px; width:330px; max-height:calc(100vh - 226px); overflow:auto; scrollbar-width:thin; }
-  #p-tl { left:14px; bottom:224px; width:330px; max-height:170px; overflow:auto; }
+  /* R9（维护者拍板）：时间线挪右下角——#downstrip 三格并排（日志 | 上次的笔记 | 时间线），
+     独立悬浮面板取消；左栏完整让给 R9 身体观察面板 */
   .sd-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px; }
   .kindchip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11px;
     border:1px solid var(--line); background:rgba(108,92,231,.1); }
@@ -97,6 +99,28 @@
   .rel .rk { color:var(--dim); font-size:10.5px; }
   .touch { display:flex; gap:8px; font-size:11px; line-height:16px; padding:2px 0; }
   .touch .at { color:var(--dim); flex:none; }
+  /* R9 身体观察面板（Amikar 设计）：三层观察面——深夜底色家族同源色板（本页 :root 定值）。
+     第一层五条+曲线+句子+喂食+用量常显；第二层机制灯异常才亮（安静时整块不渲染，不占位）；
+     第三层诊断 details 折叠。零依赖：曲线内联 SVG，无 Canvas 无外链。
+     #p-body 高度收口（维护者拍板：跟底部面板同量级 240px），长了面板内滚。 */
+  #p-body { max-height:240px; overflow-y:auto; scrollbar-width:thin; }
+  .bsect { margin-top:9px; padding-top:7px; border-top:1px solid rgba(108,92,231,.18); }
+  .bsect .bt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:5px; }
+  .bcurve { width:100%; height:56px; display:block; }
+  .legend i { display:inline-block; width:8px; height:2.5px; border-radius:2px; margin-right:3px; vertical-align:middle; }
+  .saying { font-size:11.5px; line-height:17px; color:#dfe6ff; padding:1px 0; word-break:break-word; }
+  .saying .at { color:var(--dim); font-size:10px; margin-right:6px; font-family:ui-monospace,Consolas,monospace; }
+  .lamps { display:flex; flex-direction:column; gap:4px; }
+  .lamp { display:flex; align-items:center; gap:7px; font-size:11px; line-height:15px; color:#ffcf9e; }
+  .lamp .d { width:8px; height:8px; border-radius:999px; background:#e17055; flex:none; box-shadow:0 0 6px rgba(225,112,85,.8); }
+  .lamp.amber .d { background:#fdcb6e; box-shadow:0 0 6px rgba(253,203,110,.8); }
+  details.diag { margin-top:9px; font-size:11px; }
+  details.diag summary { cursor:pointer; color:var(--dim); font-size:10.5px; letter-spacing:.08em; user-select:none; }
+  details.diag summary:hover { color:#9fb3ff; }
+  details.diag .din { margin-top:6px; }
+  .feedrow { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+  .feedrow .chip { margin:0; font-size:10.5px; padding:1px 8px; }
+  .feedrow .chip.off { opacity:.45; }
 </style>
 </head>
 <body>
@@ -117,8 +141,8 @@
 <div id="skywrap">
   <canvas id="sky"></canvas>
   <div id="tip"></div>
-  <div class="panel" style="left:14px; top:14px; width:216px;" id="p-body">
-    <div class="kicker">身体</div>
+  <div class="panel" style="left:14px; top:14px; width:264px;" id="p-body">
+    <div class="kicker">身体<span class="btn kbtn" id="body-day" style="text-transform:none;letter-spacing:0;color:var(--dim);pointer-events:none;font-size:10px;"></span></div>
     <div id="bodybars"><div class="hint">身体没起来——去总控点亮它</div></div>
     <div class="meta" id="hb-note" style="margin-top:6px;"></div>
   </div>
@@ -137,10 +161,6 @@
     <div class="meta" id="four-mech"></div>
     <div class="legend" id="legend"></div>
   </div>
-  <div class="panel" id="p-tl">
-    <div class="kicker">时间线</div>
-    <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
-  </div>
 </div>
 
 <div id="downstrip">
@@ -151,6 +171,11 @@
   <div class="panel" id="p-note">
     <div class="kicker">上次的笔记</div>
     <div id="emo-note"><div class="hint">此刻是平静的（calm 的时候不写笔记）。</div></div>
+  </div>
+  <!-- R9（维护者拍板）：时间线挪右下角——#downstrip 第三格（最右下），独立悬浮面板取消 -->
+  <div class="panel" id="p-tl">
+    <div class="kicker">时间线</div>
+    <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
   </div>
 </div>
 
@@ -857,17 +882,152 @@
     }
     $('pills').innerHTML = out
   }
+  // ================= R9 身体观察面板（Amikar 设计）——三层 =================
+  // 第一层（她随时该看的四样）：① 五根条+今日曲线 ② 今天长出来的话 ③ 喂食侧 ④ 日净变幅用量。
+  // 第二层（机制三灯，异常才亮，绿=安静不占位）：弹簧活性 / 正负包络 / 悬而未决。
+  // 第三层（诊断/复现，details 平时折叠）：seq/dayKey/v/atMs/采样环/recentTexts 全量。
+  // 不放的两样（合同明文）：①预测型显示（明天几点会饿——把身体当仪表是 v2 要治的病）；
+  // ②数字不进注入面——面板是她和维护者的观察面，注入面（C0-10）不在本页。
+  function bodyBar(lb, frac, color, tx) {
+    return '<div class="hudbar"><span class="lb">' + lb + '</span><div class="rail"><div class="fill" style="width:' +
+      (clamp01(frac) * 100) + '%;background:' + color + '"></div></div><span class="tx">' + tx + '</span></div>'
+  }
+  function bodySect(t, inner) { return '<div class="bsect"><div class="bt">' + esc(t) + '</div>' + inner + '</div>' }
+  function bodyDayStart() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() }
+  // 第一层 ①：今日曲线（内联 SVG 五线，零依赖；mood 按 [-100,100] 归一，其余按 [0,100]）
+  function bodyCurve(v2) {
+    var defs = [
+      ['hunger', v2.histH, '#e17055', '饿'],
+      ['energy', v2.histE, '#00b894', '力'],
+      ['mood', v2.histM, '#a29bfe', '心±'],
+      ['anger', v2.histA, '#ff7675', '躁'],
+      ['sadness', v2.histS, '#74b9ff', '落'],
+    ]
+    var tMin = Infinity, tMax = -Infinity
+    for (var i = 0; i < defs.length; i++) {
+      var a = defs[i][1] || []
+      for (var j = 0; j < a.length; j++) {
+        var t = Number(a[j] && a[j].t)
+        if (Number.isFinite(t)) { if (t < tMin) tMin = t; if (t > tMax) tMax = t }
+      }
+    }
+    if (!Number.isFinite(tMin) || tMax <= tMin) return '<div class="hint">曲线还没长出来——今天第一拍还没落</div>'
+    var W = 240, H = 56, polys = '', legend = ''
+    for (var i = 0; i < defs.length; i++) {
+      var name = defs[i][0], arr = defs[i][1] || [], col = defs[i][2], lb = defs[i][3]
+      var pts = []
+      for (var j = 0; j < arr.length; j++) {
+        var tt = Number(arr[j] && arr[j].t), v = Number(arr[j] && arr[j].v)
+        if (!Number.isFinite(tt) || !Number.isFinite(v)) continue
+        var x = ((tt - tMin) / (tMax - tMin)) * (W - 2) + 1
+        var y = H - 2 - (name === 'mood' ? (v + 100) / 200 : v / 100) * (H - 4)
+        pts.push(x.toFixed(1) + ',' + y.toFixed(1))
+      }
+      if (pts.length < 2) continue
+      polys += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + col + '" stroke-width="1.3" opacity="0.9"/>'
+      legend += '<span><i style="background:' + col + '"></i>' + lb + '</span>'
+    }
+    if (!polys) return '<div class="hint">曲线还没长出来——今天第一拍还没落</div>'
+    return '<svg class="bcurve" viewBox="0 0 240 56" preserveAspectRatio="none" role="img" aria-label="今日五驱力曲线">' + polys + '</svg><div class="legend">' + legend + '</div>'
+  }
+  // 第一层 ②：今天长出来的话（v2「身体自己说话」的唯一窗口，兼话痨监控）
+  function bodySayings(v2) {
+    var texts = (v2.recentTexts || []).filter(function (r) { return r && Number(r.t) >= bodyDayStart() })
+    var head = '<div class="meta" style="margin-bottom:4px;">今天身体自己说了 <span class="mono">' + (Number(v2.stateEmitCountToday) || 0) + '</span> 句</div>'
+    if (!texts.length) return head + '<div class="hint">还没说——话痨监控安静中</div>'
+    var out = ''
+    var n = Math.min(texts.length, 8)
+    for (var i = texts.length - 1; i >= texts.length - n; i--) {
+      var d = new Date(Number(texts[i].t))
+      out += '<div class="saying"><span class="at">' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + '</span>' + esc(texts[i].text) + '</div>'
+    }
+    return head + out
+  }
+  // 第一层 ③：喂食侧（余额 / 加饭 / 漏餐清单）
+  function bodyFeed(v2) {
+    var top = v2.topUp || {}
+    var lastTop = top.last && top.last.atMs
+      ? '，最近 ' + esc(ago(top.last.atMs)) + '（' + esc(String(top.last.tierLabel || '加饭')) + '）'
+      : ''
+    var missed = v2.missed || {}
+    var missedTxt = Number(missed.countToday) > 0
+      ? '<span style="color:#ff7675">今日漏 ' + Number(missed.countToday) + ' 餐</span>' + (missed.lastAtMs ? '（最近 ' + esc(ago(missed.lastAtMs)) + '）' : '')
+      : '今日没漏餐'
+    var slots = { breakfast: '早', lunch: '午', dinner: '晚' }
+    var chips = ''
+    for (var k in slots) {
+      var eaten = (v2.mealsEaten || []).some(function (s) { return String(s).slice(0, 10) === String(v2.dayKey || '').slice(0, 10) && String(s).endsWith(':' + k) })
+      chips += '<span class="chip' + (eaten ? '' : ' off') + '">' + slots[k] + '</span>'
+    }
+    return '<div class="kv"><span class="k">余额</span><span class="v mono">' + (v2.balance == null ? '—（v2 不记账）' : esc(num(v2.balance, 2))) + '</span></div>' +
+      '<div class="kv"><span class="k">加饭</span><span class="v">累计 ' + (Number(top.count) || 0) + ' 次' + lastTop + '</span></div>' +
+      '<div class="kv"><span class="k">漏餐</span><span class="v">' + missedTxt + '</span></div>' +
+      (chips ? '<div class="feedrow">' + chips + '</div>' : '')
+  }
+  // 第一层 ④：日净变幅用量（dayMoodEventSum / 45——今天情绪被事件推了多少，离钳位还剩多少）
+  function bodyDayNet(v2) {
+    var sum = Number(v2.dayMoodEventSum) || 0
+    var txt = (sum > 0 ? '+' : '') + (Math.round(sum * 10) / 10) + ' / 45'
+    return bodyBar('用量', Math.abs(sum) / 45, sum >= 0 ? ACCENT : '#0984e3', txt)
+  }
+  // 第二层：机制三灯（异常才亮；无异常返回空串——绿=安静不占位）
+  function bodyLamps(v2) {
+    var lamps = []
+    var hm = v2.histM || []
+    if (Number(v2.moodV) === 0 && hm.length >= 8) {
+      var tail = hm.slice(-8), flat = true
+      for (var i = 1; i < tail.length; i++) if (Number(tail[i].v) !== Number(tail[0].v)) { flat = false; break }
+      if (flat) lamps.push(['', '弹簧没在动——近 40 分钟 mood 一条直线（死水回来了？）'])
+    }
+    if (Number(v2.echoPos) >= 1 && Number(v2.echoNeg) >= 1) {
+      lamps.push(['', '正负包络同时在挂（echoPos 与 echoNeg 双双非零）——不对称韧性存疑'])
+    }
+    var np = (v2.pendingA || []).length + (v2.pendingS || []).length
+    if (np > 0) lamps.push(['amber', '悬而未决的冲击——两段式缓释挂起 ' + np + ' 条'])
+    if (!lamps.length) return ''
+    var out = '<div class="bsect"><div class="bt">机制灯</div><div class="lamps">'
+    for (var i = 0; i < lamps.length; i++) out += '<div class="lamp' + (lamps[i][0] ? ' ' + lamps[i][0] : '') + '"><span class="d"></span>' + esc(lamps[i][1]) + '</div>'
+    return out + '</div></div>'
+  }
+  // 第三层：诊断/复现（details 平时折叠，出事才展开）
+  function bodyDiag(v2) {
+    var rows = ''
+    function drow(k, vHtml) { rows += '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + vHtml + '</span></div>' }
+    drow('seq', '<span class="mono">' + esc(String(v2.seq)) + '</span>')
+    drow('dayKey', '<span class="mono">' + esc(String(v2.dayKey || '—')) + '</span>')
+    drow('v', '<span class="mono">' + esc(String(v2.v == null ? '—' : v2.v)) + '</span>')
+    drow('atMs', '<span class="mono">' + esc(String(v2.atMs == null ? '—' : v2.atMs)) + '</span>' + (v2.atMs ? ' <span class="meta">' + esc(ago(v2.atMs)) + '</span>' : ''))
+    drow('采样环', '<span class="mono">H' + (v2.histH || []).length + ' · E' + (v2.histE || []).length + ' · M' + (v2.histM || []).length + ' · A' + (v2.histA || []).length + ' · S' + (v2.histS || []).length + '</span>')
+    var texts = (v2.recentTexts || [])
+    var tl = ''
+    for (var i = texts.length - 1; i >= 0; i--) {
+      tl += '<div class="saying"><span class="at">' + esc(fmtWhen(Number(texts[i].t))) + '</span>' + esc(texts[i].text) + '</div>'
+    }
+    return '<details class="diag"><summary>诊断 / 复现（平时折叠，出事才展开）</summary><div class="din">' + rows +
+      (tl ? '<div class="bt" style="margin-top:7px;">recentTexts（24h 内 ' + texts.length + ' 条）</div>' + tl : '') + '</div></details>'
+  }
   function renderBody() {
     var rd = S.body && S.body.readings
-    if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; return }
-    function bar(lb, frac, color, tx) {
-      return '<div class="hudbar"><span class="lb">' + lb + '</span><div class="rail"><div class="fill" style="width:' +
-        (clamp01(frac) * 100) + '%;background:' + color + '"></div></div><span class="tx">' + tx + '</span></div>'
+    if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; $('body-day').textContent = ''; return }
+    var v2 = (S.body && S.body.v2) || null
+    var html =
+      bodyBar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
+      bodyBar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
+      bodyBar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? ACCENT : '#0984e3', num(rd.mood, 0)) +
+      bodyBar('烦躁', rd.anger / 100, '#ff7675', num(rd.anger, 0)) +
+      bodyBar('低落', rd.sadness / 100, '#74b9ff', num(rd.sadness, 0))
+    if (v2) {
+      html += bodyDayNet(v2) +
+        bodySect('今日', bodyCurve(v2)) +
+        bodySect('身体的话', bodySayings(v2)) +
+        bodySect('喂食', bodyFeed(v2)) +
+        bodyLamps(v2) +
+        bodyDiag(v2)
+      $('body-day').textContent = String(v2.dayKey || '').slice(5) // MM-DD（今日观察窗标注）
+    } else {
+      $('body-day').textContent = ''
     }
-    $('bodybars').innerHTML =
-      bar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
-      bar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
-      bar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? ACCENT : '#0984e3', num(rd.mood, 0))
+    $('bodybars').innerHTML = html
     var hb = S.body.heartbeat || {}
     $('hb-note').textContent = hb.ageMs != null ? '上一拍 ' + Math.round(hb.ageMs / 60000) + ' 分钟前' : ''
   }

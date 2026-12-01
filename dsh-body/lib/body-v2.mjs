@@ -38,6 +38,12 @@
  *
  * 本批（V2-1）只落核与测试，不接线：dsh-body/index.js（v1 照跑）、core/、commands/、
  * service/*、dsh-remember/* 零触碰；隐私随仓公开，文本零真昵称/号码/聊天原文。
+ *
+ * R9 身体观察面板（Amikar 设计，2026-12-01）：state 纯追加 histM/histA/histS 三个观察环——
+ * mood（显示读数 = 弹簧+echo 的收口口径）/anger/sadness 的同拍采样，与 histH/histE 同拍点、
+ * 同环径（32），给观察面「今日曲线」当数据源。观察是纯读数：push 不在随机消费序上（不调
+ * drawU/drawXi、不动 seq），五驱力/词汇/钳位路径零触碰——既有钉（53+17+13）与 30 天观测
+ * 数字逐位不变（钉在 test/body-v2.test.mjs R9 观察环①–⑤）。
  */
 
 // ────────────────────────────── 基础工具（纯） ──────────────────────────────
@@ -423,6 +429,11 @@ export function defaultStateV2(nowMs = 0) {
     lastStateEmitMs: 0,
     histH: [],
     histE: [],
+    // R9 身体观察面板（Amikar 设计）：观察面今日曲线的三个环（mood=显示读数口径）——
+    // 与 histH/histE 同拍点同环径；纯追加，不动任何既有字段的取值路径
+    histM: [],
+    histA: [],
+    histS: [],
     recentTexts: [],
     topUpCount: 0,
     lastTopUp: null,
@@ -1012,6 +1023,15 @@ export function tick(prevState, input) {
     if (s.histH.length > 32) s.histH = s.histH.slice(-32)
     s.histE.push({ t: nowMs, v: s.energy })
     if (s.histE.length > 32) s.histE = s.histE.slice(-32)
+    // R9 身体观察面板（Amikar 设计）：mood（显示读数 = 弹簧+echo 的收口口径）/anger/sadness
+    // 同拍采样——观察面「今日曲线」的数据源。纯读数 push：不进随机消费序（seq 不动），
+    // 此刻 anger/sadness 已含两段式缓释的本拍释放，与拍尾收口读数同口径。
+    s.histM.push({ t: nowMs, v: computedMood() })
+    if (s.histM.length > 32) s.histM = s.histM.slice(-32)
+    s.histA.push({ t: nowMs, v: s.anger })
+    if (s.histA.length > 32) s.histA = s.histA.slice(-32)
+    s.histS.push({ t: nowMs, v: s.sadness })
+    if (s.histS.length > 32) s.histS = s.histS.slice(-32)
   }
 
   // ── ③ 阈值事件句（v1 threshold 骨架 + 滞后回臂） ──
@@ -1320,6 +1340,9 @@ export function migrateStateV1toV2(v1State, nowMs, daySeed) {
     lastStateEmitMs: 0,
     histH: [],
     histE: [],
+    histM: [], // R9 身体观察面板（Amikar 设计）：观察曲线环，迁移从零起采
+    histA: [],
+    histS: [],
     recentTexts: [],
     topUpCount: Math.max(0, Math.floor(num(v1State.topUpCount, 0))),
     lastTopUp: convTopUp(v1State.lastTopUp),

@@ -448,6 +448,38 @@ export async function startServer(opts = {}) {
   // R6：身体状态只读面（/dsh-body/status 的服务侧翻译）——身体器官本体在 DSH 侧 tick，
   // 但状态落盘在 <bodyHome>/state.json；服务只读它 + 文件心跳（tick 落盘时刻），让星图 HUD
   // 的身体条在换跑道后继续亮（只读别家写自己家，与快层读 body-events 同纪律）。
+  //
+  // R9 身体观察面板（Amikar 设计）：readings/heartbeat 形状不动（旧 UI 字节级兼容），新观察面
+  // 全挂 v2 键——v2 全字段从 state.json 直接透传（服务零计算：不在服务侧派生任何新语义量，
+  // 死水/包络/悬置判定都在 UI 观察面做）；今日曲线：histH/histE 随 state 透传，mood/anger/
+  // sadness 若 state 已长出 histM/histA/histS（R9 核）则透传之，否则用服务内存滚动环从每次
+  // 读到的 state 标量采样兜底（同拍去重按 atMs，跨 dayKey 清环，零新 IO——不碰 body-events，
+  // 不读第二份文件）。余额真话：v2 状态不记余额（适配层输入），lastSeenBalance 是 v1 遗留——
+  // 在就透传，不在就 null，不造数。
+  const bodySamples = { dayKey: '', atMs: 0, histM: [], histA: [], histS: [] }
+  const BODY_SAMPLE_MAX = 96 // 96 拍 × 5 分钟 ≈ 8 小时观察窗（核环 32 拍 ≈ 2.7h 的服务侧加长兜底）
+  function bodySampleFallback(st, now) {
+    const dayKey = String(st.dayKey ?? '')
+    const at = Number(st.atMs) || now
+    if (dayKey !== bodySamples.dayKey) {
+      bodySamples.dayKey = dayKey
+      bodySamples.histM = []
+      bodySamples.histA = []
+      bodySamples.histS = []
+      bodySamples.atMs = 0
+    }
+    if (at === bodySamples.atMs) return // 同一拍重复请求不重复采样
+    bodySamples.atMs = at
+    const push = (arr, v) => {
+      const n = Number(v)
+      arr.push({ t: at, v: Number.isFinite(n) ? Math.round(n * 100) / 100 : 0 })
+      if (arr.length > BODY_SAMPLE_MAX) arr.splice(0, arr.length - BODY_SAMPLE_MAX)
+    }
+    push(bodySamples.histM, st.mood)
+    push(bodySamples.histA, st.anger)
+    push(bodySamples.histS, st.sadness)
+  }
+
   function buildBodyStatus() {
     const stateFile = join(bodyHome, 'state.json')
     const st = readJsonSafe(stateFile, null)
@@ -460,6 +492,15 @@ export async function startServer(opts = {}) {
     }
     const now = Date.now()
     const round1 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : null)
+    // R9：观察曲线——state 自带环（R9 核）优先；没有（老 state 还没跑到新核）走内存派生环
+    bodySampleFallback(st, now)
+    const series = (fromState, fallback) => {
+      const a = Array.isArray(fromState) ? fromState : []
+      return a.length ? a : fallback
+    }
+    const arr = (v) => (Array.isArray(v) ? v : [])
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+    const numOr = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d)
     return {
       ok: true,
       mode: 'service-readonly',
@@ -475,6 +516,35 @@ export async function startServer(opts = {}) {
         lastAt: mtimeMs ? new Date(mtimeMs).toISOString() : null,
         ageMs: mtimeMs ? now - mtimeMs : null,
         note: '文件心跳（身体 tick 落盘时刻）——身体器官本体在 DSH 侧',
+      },
+      // R9 身体观察面板（Amikar 设计）：v2 全字段透传（state.json 直读，服务零计算/零新 IO）
+      v2: {
+        v: numOr(st.v, null),
+        seq: numOr(st.seq, 0),
+        dayKey: String(st.dayKey ?? ''),
+        atMs: numOr(st.atMs, null),
+        moodSpring: numOr(st.moodSpring, 0),
+        moodV: numOr(st.moodV, 0),
+        echoPos: numOr(st.echoPos, 0),
+        echoNeg: numOr(st.echoNeg, 0),
+        dayMoodEventSum: numOr(st.dayMoodEventSum, 0),
+        stateEmitCountToday: numOr(st.stateEmitCountToday, 0),
+        lastStateEmitMs: numOr(st.lastStateEmitMs, 0),
+        silenceCountToday: numOr(st.silenceCountToday, 0),
+        pendingA: arr(st.pendingA),
+        pendingS: arr(st.pendingS),
+        buckets: obj(st.buckets),
+        recentTexts: arr(st.recentTexts),
+        mealsEaten: arr(st.mealsEaten),
+        histH: arr(st.histH),
+        histE: arr(st.histE),
+        histM: series(st.histM, bodySamples.histM),
+        histA: series(st.histA, bodySamples.histA),
+        histS: series(st.histS, bodySamples.histS),
+        topUp: { count: numOr(st.topUpCount, 0), last: st.lastTopUp ?? null },
+        missed: { countToday: numOr(st.missedCountToday, 0), lastAtMs: st.lastMissedAtMs ?? null },
+        lastMeal: st.lastMeal ?? null,
+        balance: st.lastSeenBalance != null ? st.lastSeenBalance : null, // v2 不记余额（适配层输入）——v1 遗留在就带，不在就 null
       },
     }
   }

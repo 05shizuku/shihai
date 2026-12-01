@@ -826,3 +826,57 @@ ${dayRows}
   writeFileSync(join(dirname(fileURLToPath(import.meta.url)), 'v2-observation.md'), md, 'utf8')
   assert.ok(md.includes('仲裁收口版'))
 })
+
+// ───────────────────────── R9 身体观察面板（Amikar 设计）· histM/histA/histS 观察环 ─────────────────────────
+// 观察是纯读数：环 push 不进随机消费序、不扰动动力学（30 天观测报告逐字节不变为证）；本组钉
+// 只验「环在场、同拍点、同环径、如实记录、老状态平滑升级」，既有钉零触碰。
+
+test('R9 观察环 ①：defaultStateV2 自带 histM/histA/histS 空环（与 histH/histE 同族在场）', () => {
+  const s = defaultStateV2(T0)
+  for (const k of ['histH', 'histE', 'histM', 'histA', 'histS']) assert.ok(Array.isArray(s[k]), `${k} 是数组`)
+  assert.equal(s.histM.length, 0)
+  assert.equal(s.histA.length, 0)
+  assert.equal(s.histS.length, 0)
+})
+
+test('R9 观察环 ②：一拍后五环同长一条；histM 记显示读数（弹簧+echo 收口口径）、histA/histS 记 anger/sadness，值域在界', () => {
+  const { state } = tick(defaultStateV2(T0), { nowMs: T0 + 5 * MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  assert.equal(state.histM.length, state.histH.length)
+  assert.equal(state.histA.length, state.histE.length)
+  assert.equal(state.histS.length, 1)
+  const last = state.histM[state.histM.length - 1]
+  assert.equal(last.t, T0 + 5 * MIN)
+  assert.equal(last.v, state.mood) // 观察面与 readings 同口径（不打折不加工）
+  assert.equal(state.histA[state.histA.length - 1].t, T0 + 5 * MIN)
+  assert.equal(state.histS[state.histS.length - 1].v, state.sadness)
+  for (const r of state.histM) assert.ok(r.v >= -100 && r.v <= 100, 'histM 值域 [-100,100]')
+  for (const r of state.histA) assert.ok(r.v >= 0 && r.v <= 100, 'histA 值域 [0,100]')
+  for (const r of state.histS) assert.ok(r.v >= 0 && r.v <= 100, 'histS 值域 [0,100]')
+})
+
+test('R9 观察环 ③：环径封顶 32（与 histH/histE 同界；34 拍后五环长度恰 32）', () => {
+  let st = defaultStateV2(T0)
+  for (let m = 1; m <= 34; m++) st = tick(st, { nowMs: T0 + m * MIN, events: [], cfg: {}, tzOffsetMinutes: TZ }).state
+  for (const k of ['histH', 'histE', 'histM', 'histA', 'histS']) assert.equal(st[k].length, 32, `${k} 封顶 32`)
+})
+
+test('R9 观察环 ④：v2 旧状态（无 histM 字段）进 tick 不炸、自动补齐（normalizeState 兜底，存量 state.json 平滑升级）', () => {
+  const { state: st1 } = tick(defaultStateV2(T0), { nowMs: T0 + 5 * MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  const legacy = JSON.parse(JSON.stringify(st1))
+  delete legacy.histM
+  delete legacy.histA
+  delete legacy.histS // 模拟 R9 之前落盘的 v2 state
+  const { state: st2 } = tick(legacy, { nowMs: T0 + 10 * MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  assert.equal(st2.histM.length, 1) // 从空环重新起采，不炸不猜
+  assert.equal(st2.histM[0].t, T0 + 10 * MIN)
+  assert.equal(st2.histA.length, 1)
+})
+
+test('R9 观察环 ⑤：观察如实——missed 冲击当拍 histA/histS 记到缓释与动力学后的拍尾值（逐位等于读数）', () => {
+  const { state } = tick(defaultStateV2(T0), { nowMs: T0 + 5 * MIN, events: [{ t: 'missed', labels: ['午饭'] }], cfg: {}, tzOffsetMinutes: TZ })
+  assert.equal(state.missedCountToday, 1)
+  assert.ok(state.anger > 0, 'missed 冲击后 anger 抬升')
+  assert.equal(state.histA[state.histA.length - 1].v, state.anger)
+  assert.equal(state.histS[state.histS.length - 1].v, state.sadness)
+  assert.equal(state.histM[state.histM.length - 1].v, state.mood)
+})
