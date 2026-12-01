@@ -67,9 +67,29 @@
  *   · POST /web/credentials 对 credentialRef 通道 → **409**：yaml（.credentials.yaml）只读永不写，
  *     ref 优先级下本地 key 会被遮蔽；换 key = DSH 侧轮换（壳下一拍即用，mtime 热跟）——真话拒绝，
  *     不假装存上了。
+ *
+ * R9 壳批 D-1/D-2 增量（docs/壳聊天页与配置面-施工稿.md §2.1/§2.2/§4 D-1+D-2 行）：
+ *   GET /web/body    身体面板数据面（D-2）：服务端代理识海服务 GET /dsh-body/status——serviceUrl
+ *                    +token **服务端注入**，页面零密钥（照 /web/session 的代理先例形状；token 只在
+ *                    已过本壳闸的 loopback 请求里流转，与 starUrl 同纪律）。服务 200 → 原样转交
+ *                    （零改写：readings/heartbeat/v2 全透传，不在壳侧派生任何新语义量——死水/包络/
+ *                    悬置判定都在页面观察面做，service/server.mjs buildBodyStatus 同款口径）；
+ *                    服务 401（token 被拒）→ 502 人话；服务不在/超时 → 502 人话；服务侧其余
+ *                    4xx/5xx 原码转交（真话不过代理的嘴改写）。壳对身体目录零触碰（D0-4 只读钉：
+ *                    本路由只发一个 GET，不读不写任何 .dsh-body 文件——state.json 归服务读）。
+ *   GET /web/books   册列表（D-1 顶栏「册名点击展开册列表」的最小版；§2.4 全量版在 D-4）：读
+ *                    <shellDir>/sessions/*.jsonl 里 web 家族（sid 以 web- 开头），每册给
+ *                    sid/title（首句截断）/total/bad/lastAt——新册按钮切走的册从这里切回来，
+ *                    不 stranded。default 字段 = 聊天页默认册（sidFor({channel:'web',scene})）。
+ *   /web/session 响应追加 garbled 字段（D-1 乱码诚实提示）：册尾（本次回放的尾窗行）里「乱码行」
+ *                    计数——判定=文本含 U+FFFD 或连续 ?（≥3 个，半角；单问号是正常标点不冤枉）。
+ *                    工具测试残留之类原样在账（不删不遮，账不撒谎），页面据此挂「册尾有 N 行乱码」提示。
+ *   新册调用面：/chat 的 book 字段在 server.mjs 追加段（channel=`web-<book>` → sidFor 派生
+ *                    `web-<book>-private-companion`）——本文件不重复实现，只在 /web/books 的
+ *                    default 字段与页面 sid 镜像里保持同一拼法（sessions.mjs sidFor 唯一事实源）。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -227,6 +247,28 @@ function bookTitle(rows) {
   return ''
 }
 
+/* ---------------- R9 壳批 D-1：乱码诚实提示（账不撒谎——只提示，不删不遮） ----------------
+ * 判定（施工指令口径）：文本含 U+FFFD（替换符）或连续 ?（≥3 个半角问号；单/双问号是正常标点，
+ * 不冤枉）。乱码行照常回放（不删不遮），只在响应里如实报数——页面挂「册尾有 N 行乱码」提示。
+ * 计数范围 = 本次回放的尾窗行（页面「册尾」看到什么，数就说什么——不数看不见的行，不虚报）。 */
+const GARBLED_Q_RE = /\?{3,}/
+function isGarbledText(s) {
+  const t = String(s ?? '')
+  return t.includes('\uFFFD') || GARBLED_Q_RE.test(t)
+}
+function garbledCountOf(projectedRows) {
+  let n = 0
+  for (const r of projectedRows) {
+    for (const v of Object.values(r)) {
+      if (typeof v === 'string' && isGarbledText(v)) {
+        n += 1
+        break // 一行只记一次
+      }
+    }
+  }
+  return n
+}
+
 const NOTOKEN_PAGE =
   '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<title>识海 · 壳</title><p>需要令牌：在 URL 后带 <code>?token=…</code>（token 文件在 shihai-shell/web-token.json）。' +
@@ -245,7 +287,7 @@ const AUTHDOWN_PAGE =
 export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {} } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
-  if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
+  if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
 
   const defaultSid = () => sidFor({ channel: 'web', scene: WEB_SCENE })
 
@@ -332,6 +374,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       const { rows, bad } = readBookFile(join(shellDir, 'sessions', `${sid}.jsonl`))
       const companionName = String(readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ?? '').trim()
       const projected = rows.map(projectRow).filter(Boolean)
+      const tailRows = projected.slice(Math.max(0, projected.length - tail))
       sendJson(res, 200, {
         v: 1,
         ok: bad === -1 ? false : true,
@@ -341,12 +384,107 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         title: bookTitle(rows),
         total: rows.length,
         bad,
+        // R9 壳批 D-1：乱码诚实提示——册尾（本次回放的尾窗）乱码行计数（判定见 isGarbledText）；
+        // 乱码行本身照常在 rows 里原样回放（不删不遮，账不撒谎）。
+        garbled: garbledCountOf(tailRows),
         companionName,
         starUrl: serviceToken ? `${String(serviceUrl).replace(/\/+$/, '')}/ui?token=${encodeURIComponent(serviceToken)}` : `${String(serviceUrl).replace(/\/+$/, '')}/ui`,
         unreadable: bad === -1,
-        rows: projected.slice(Math.max(0, projected.length - tail)),
+        rows: tailRows,
       })
       return true
+    }
+
+    // ---- R9 壳批 D-1：册列表（顶栏「册名点击展开册列表」最小版；新册切走的册从这里切回） ----
+    if (method === 'GET' && path === '/web/books') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      let names = []
+      try {
+        names = readdirSync(join(shellDir, 'sessions'))
+      } catch {
+        names = [] // 会话目录还没建 = 合法首次启动（L60 判据：不存在不是事故）
+      }
+      const books = []
+      for (const name of names) {
+        if (!name.endsWith('.jsonl') || !name.startsWith('web-')) continue // 只列 web 家族——别家册（qq-*）不进聊天页
+        const sid = name.slice(0, -'.jsonl'.length)
+        if (!/^[A-Za-z0-9._-]+$/.test(sid)) continue
+        const { rows, bad } = readBookFile(join(shellDir, 'sessions', name))
+        books.push({
+          sid,
+          title: bookTitle(rows),
+          total: rows.length,
+          bad,
+          garbled: garbledCountOf(rows.map(projectRow).filter(Boolean)),
+          lastAt: rows.length ? rows[rows.length - 1].at : null,
+        })
+      }
+      // 默认册置顶，其余按最后活跃新→旧；上限 50（聊天页的列表够用，全量导出是 D-4 的事）
+      const def = defaultSid()
+      books.sort((a, b) => (a.sid === def ? -1 : b.sid === def ? 1 : (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0)))
+      sendJson(res, 200, {
+        v: 1,
+        ok: true,
+        at: new Date().toISOString(),
+        default: def,
+        books: books.slice(0, 50),
+      })
+      return true
+    }
+
+    // ---- R9 壳批 D-2：身体面板数据面（服务代理——页面零密钥，serviceUrl+token 服务端注入） ----
+    // 只发一个 GET 给识海服务 /dsh-body/status（壳对身体目录零触碰，D0-4 只读钉：state.json 归服务读）。
+    if (method === 'GET' && path === '/web/body') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (!serviceToken) {
+        // 壳侧没拿到服务令牌（server.mjs 启动序同款真话）——不做注定 401 的调用，直接人话
+        sendJson(res, 503, { ok: false, error: '壳没拿到识海服务 token——先起服务（12741）再开身体面板；工具与八段同样会被 401 拒。' })
+        return true
+      }
+      try {
+        const upstream = await fetch(`${serviceUrl}/dsh-body/status`, {
+          headers: { 'x-shihai-token': serviceToken }, // token 服务端注入，页面零密钥
+          signal: AbortSignal.timeout(5000),
+        })
+        if (upstream.status === 401) {
+          log('身体面板代理：服务把壳的令牌拒了（401）——零值（不记 token）。')
+          sendJson(res, 502, { ok: false, error: '识海服务把壳的令牌拒了（服务 token 不在或过期）——先起服务/换 token，身体面板等它回来。' })
+          return true
+        }
+        let data = null
+        try {
+          data = await upstream.json()
+        } catch {
+          data = null
+        }
+        if (upstream.ok && data) {
+          sendJson(res, 200, data) // 原样转交（零改写）：readings/heartbeat/v2 全透传，壳不派生新语义量
+          return true
+        }
+        // 服务侧其余 4xx/5xx 原码转交（真话不过代理的嘴改写）；body 读不出时给一句人话兜底
+        sendJson(res, upstream.status >= 400 ? upstream.status : 502, data ?? { ok: false, error: `识海服务应答异常（HTTP ${upstream.status}）——身体面板先亮真话。` })
+        return true
+      } catch (err) {
+        // 网络层失败（服务不在/超时）——固定人话，不漏堆栈不漏密钥形状（D0-5 错误人话钉）
+        const host = String(serviceUrl).replace(/^https?:\/\//, '').replace(/\/+$/, '')
+        log(`身体面板代理：服务没应答（${String(err?.name ?? err)}）——零值。`)
+        sendJson(res, 502, { ok: false, error: `识海服务不在（${host} 没应答）——身体面板等它回来。` })
+        return true
+      }
     }
 
     // ---- 模型密钥状态（R8 壳批 D 延伸：describe 语义、零值——响应里没有 key 字段）----

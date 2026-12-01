@@ -333,6 +333,14 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
           send(res, 400, { ok: false, error: '发过来的不是 JSON' })
           return
         }
+        // R9 壳批 D-1 追加（新册调用面，零改动既有字节）：/chat 可选 book 字段（[A-Za-z0-9_-]{1,64}）。
+        // 合成事件对象的既有字面量一个字节不动（它不带 book），所以先在这里记下；合成后拼进 channel
+        // ——channel=`web-<book>` 经 sessions.sidFor 派生 sid=`web-<book>-private-companion`
+        // （sessions.mjs open 首轮开新册；聊天页「+新册」按钮走这条）。只认 web 家族拼法，
+        // 别家册（qq-*）零触达；不带 book / 形状不对 = 空 webBook，channel 保持 'web'（默认册）。
+        const webBook = path === '/chat' && isObj(body) && typeof body.book === 'string'
+          ? (body.book.trim().match(/^[A-Za-z0-9_-]{1,64}$/)?.[0] ?? '')
+          : ''
         if (path === '/chat') {
           // Web 最小口子：合成事件对象走同一循环（批 D 换单页；solo 场、同伴亲口）。
           body = {
@@ -347,6 +355,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
             origin: 'companion',
           }
         }
+        if (webBook) body.channel = `web-${webBook}`
         if (!isObj(body)) {
           send(res, 400, { ok: false, error: '事件对象不是 JSON 对象' })
           return

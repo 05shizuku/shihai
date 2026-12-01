@@ -11,6 +11,24 @@
   （包裹不进同伴显示面，设置页/星图「同伴仪表盘不包裹」边界同族）；本页不包裹、不剥任何文本
   （壳内不写第二套包裹/剥标签文案）。system 行逐字回放——真话面。
   隐私随仓公开：无真昵称进仓——同伴显示名 companionName 配置驱动（shell/web.mjs 读 config，缺省「同伴」）。
+  R9 壳批 D-1（打磨，施工稿 §2.1/§4 D-1 行）：
+  · 顶栏重组（§2.1 黄金位取舍）：[识海Chat] [册名·行数 ▾] | [●状态] [星图] [+新册] [⚙]——
+    ⚙ 收低频入口（模型密钥/模型管理从常驻降进菜单）；●状态点开身体面板（D-2）；+新册 新起一册；
+    册名点击展开册列表（/web/books 最小版——切走的册随时切回，不 stranded；搜索/导出在 D-4）。
+  · 新册调用面：POST /chat 带 book 字段（server.mjs 追加段：channel=`web-<book>` → sessions.mjs
+    sidFor 派生 `web-<book>-private-companion`）——页面 sidOf() 只是该拼法的显示侧镜像，
+    唯一事实源在 sessions.mjs。当前册 nonce 存 localStorage（刷新不失册）。
+  · 乱码诚实提示：册尾（回放尾窗）有乱码行时挂「册尾有 N 行乱码」横幅——判定=含 U+FFFD 或
+    连续 ?（≥3），服务端 /web/session 的 garbled 字段计数；乱码行原样回放（不删不遮，账不撒谎）。
+  · 生成中指示（§2.6①）：发送后输入框上方「正在想… Ns」；草稿进 sessionStorage（D0-2：刷新不丢未发送草稿）。
+  · 移动端复验补漏（D0-8）：窄屏收字号/间距，状态只留灯点，+新册 缩成 +，面板宽 94vw。
+  R9 壳批 D-2（身体面板三层，施工稿 §2.2 / ui.html R9 三层同款移植）：
+  · 数据面 = GET /web/body（web.mjs 服务端代理识海服务 /dsh-body/status——serviceUrl+token
+    服务端注入，本页零密钥）；本页不读不写任何身体文件（D0-4 只读钉）。
+  · 三层同款函数移植（dsh-remember/ui.html :885-1008 区域）：第一层随时看（五根条 + 今日曲线
+    内联 SVG + 今天长出来的话 + 喂食侧 + 日净变幅用量）；第二层机制三灯（异常才亮，绿=安静不占位）；
+    第三层诊断/复现（details 默认折叠）。零依赖零构建不变；移植函数带 esc() 转义（ui.html 同源）。
+  · 数字不进注入面（C0-10）：面板是她和维护者的观察面——本页只渲染，不喂给任何说话的出口。
 -->
 <html lang="zh">
 <head>
@@ -41,8 +59,9 @@
     text-decoration:none; display:inline-flex; align-items:center; flex:none; }
   .btn:hover { background:rgba(108,92,231,.16); }
   /* R8 壳批 D 延伸：模型密钥区（折叠面板；表单样式随本页 .btn / input 家族）
-     R8 壳模型管理：右上双面板——密钥面板右移给模型管理让位（两 summary 同宽并排）。 */
-  #keys { position:fixed; top:58px; right:100px; z-index:25; }
+     R9 壳批 D-1 顶栏重组：两面板的 summary 从常驻顶栏降进 ⚙ 菜单（display:none），
+     开合改由菜单项驱动（开一个关另一个）；面板本体位置不变（右上，z-25）。 */
+  #keys { position:fixed; top:58px; right:12px; z-index:25; }
   #keys > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #keys > summary::-webkit-details-marker { display:none; }
   #keys[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
@@ -86,7 +105,6 @@
   .kgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:6px; }
   .kgrid .kin { grid-column:auto; }
   .kgrid .wide { grid-column:1 / -1; }
-  @media (max-width:640px) { #keys { right:86px; } }
   .krow { display:grid; grid-template-columns:1fr auto; gap:6px 8px; padding:9px 0;
     border-top:1px solid rgba(108,92,231,.18); }
   .krow:first-child { border-top:0; }
@@ -106,6 +124,65 @@
     background:rgba(108,92,231,.18); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
   .ksave:hover { background:rgba(108,92,231,.32); }
   .ksave:disabled { opacity:.45; cursor:default; }
+  /* ---------------- R9 壳批 D-1：顶栏重组（⚙ 菜单 + 册列表 + ●状态点开身体面板） ---------------- */
+  #bookbox, #gear, #bodybox { position:relative; }
+  #bookbox > summary, #gear > summary, #bodybox > summary { list-style:none; cursor:pointer; }
+  #bookbox > summary::-webkit-details-marker, #gear > summary::-webkit-details-marker,
+  #bodybox > summary::-webkit-details-marker { display:none; }
+  #keys > summary, #models > summary { display:none; } /* R9 D-1：降进 ⚙ 菜单，不再常驻顶栏 */
+  .menu { position:absolute; top:calc(100% + 8px); z-index:30; display:flex; flex-direction:column;
+    gap:4px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
+    backdrop-filter:blur(8px); min-width:138px; }
+  .menuitem { font-size:12.5px; padding:6px 10px; border-radius:8px; border:1px solid var(--line);
+    background:transparent; color:var(--ink); cursor:pointer; text-align:left; transition:all .15s; }
+  .menuitem:hover { background:rgba(108,92,231,.16); }
+  #bookmenu { left:0; width:min(88vw, 380px); max-height:min(60vh, 480px); overflow-y:auto; }
+  #gearmenu { right:0; }
+  .brow { display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:8px;
+    cursor:pointer; border:1px solid transparent; }
+  .brow:hover { background:rgba(108,92,231,.12); }
+  .brow.cur { border-color:rgba(46,204,113,.5); }
+  .brow .bname { font-size:12.5px; font-weight:600; color:var(--ink); word-break:break-all; flex:1; min-width:0; }
+  .brow .bsub { font-size:10.5px; color:var(--dim); white-space:nowrap; flex:none; }
+  #newbook .min { display:none; }
+  #thinking { position:fixed; left:0; right:0; bottom:66px; text-align:center; font-size:11.5px;
+    color:var(--dim); z-index:19; display:none; pointer-events:none; }
+  /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
+  #bodypane { position:absolute; top:calc(100% + 8px); right:0; width:min(94vw, 432px);
+    max-height:min(70vh, 640px); overflow-y:auto; padding:12px; border:1px solid var(--line);
+    border-radius:12px; background:var(--panel); backdrop-filter:blur(8px); scrollbar-width:thin; z-index:30; }
+  #bodypane .hudbar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+  #bodypane .hudbar .lb { width:32px; color:var(--dim); font-size:11px; flex:none; }
+  #bodypane .hudbar .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
+  #bodypane .hudbar .fill { height:100%; border-radius:3px; }
+  #bodypane .hudbar .tx { width:36px; color:var(--dim); font-size:10.5px; text-align:right; flex:none; }
+  #bodypane .bsect { margin-top:9px; padding-top:7px; border-top:1px solid rgba(108,92,231,.18); }
+  #bodypane .bsect .bt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:5px; }
+  #bodypane .bcurve { width:100%; height:56px; display:block; }
+  #bodypane .legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:8px; }
+  #bodypane .legend span { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--dim); }
+  #bodypane .legend i { display:inline-block; width:8px; height:2.5px; border-radius:2px; margin-right:3px; vertical-align:middle; }
+  #bodypane .saying { font-size:11.5px; line-height:17px; color:#dfe6ff; padding:1px 0; word-break:break-word; }
+  #bodypane .saying .at { color:var(--dim); font-size:10px; margin-right:6px; font-family:ui-monospace,Consolas,monospace; }
+  #bodypane .lamps { display:flex; flex-direction:column; gap:4px; }
+  #bodypane .lamp { display:flex; align-items:center; gap:7px; font-size:11px; line-height:15px; color:#ffcf9e; }
+  #bodypane .lamp .d { width:8px; height:8px; border-radius:999px; background:#e17055; flex:none; box-shadow:0 0 6px rgba(225,112,85,.8); }
+  #bodypane .lamp.amber .d { background:#fdcb6e; box-shadow:0 0 6px rgba(253,203,110,.8); }
+  #bodypane details.diag { margin-top:9px; font-size:11px; }
+  #bodypane details.diag summary { cursor:pointer; color:var(--dim); font-size:10.5px; letter-spacing:.08em; user-select:none; }
+  #bodypane details.diag summary:hover { color:#9fb3ff; }
+  #bodypane details.diag .din { margin-top:6px; }
+  #bodypane .kv { display:flex; gap:8px; font-size:11.5px; line-height:17px; padding:1px 0; }
+  #bodypane .kv .k { color:var(--dim); flex:none; width:58px; }
+  #bodypane .kv .v { color:var(--ink); word-break:break-word; min-width:0; }
+  #bodypane .meta { color:var(--dim); font-size:10.5px; line-height:15px; }
+  #bodypane .mono { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#9fb3ff; }
+  #bodypane .hint { color:var(--dim); font-size:11px; line-height:16px; }
+  #bodypane .feedrow { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+  #bodypane .feedrow .chip { margin:0; font-size:10.5px; padding:1px 8px; }
+  #bodypane .feedrow .chip.off { opacity:.45; }
+  #bodypane .chip { display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px;
+    border:1px solid var(--line); background:rgba(108,92,231,.08); color:var(--ink); font-size:11px; }
   #flow { position:fixed; top:52px; bottom:0; left:0; right:0; overflow-y:auto; padding:14px 12px 120px;
     scrollbar-width:thin; }
   #flow::-webkit-scrollbar { width:6px; } #flow::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
@@ -135,16 +212,45 @@
     background:rgba(108,92,231,.18); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
   #send:hover { background:rgba(108,92,231,.32); }
   #send:disabled { opacity:.45; cursor:default; }
-  @media (max-width:640px) { #top .brand .en { display:none; } .pill { max-width:38vw; } }
+  /* R9 壳批 D-1 移动端复验补漏（D0-8）：窄屏收字号/间距；状态只留灯点（点开看面板）；
+     +新册 缩成 +；册名缩窄——顶栏一行不折、不横滚，对话/看面板两件事照常可用。 */
+  @media (max-width:640px) {
+    #top { gap:6px; padding:0 8px; }
+    #top .brand { font-size:14px; }
+    #top .brand .en { display:none; }
+    .pill { max-width:34vw; padding:3px 8px; }
+    #htext { display:none; }
+    .btn { padding:5px 8px; font-size:12px; }
+    #newbook .full { display:none; }
+    #newbook .min { display:inline; }
+    #send { padding:9px 12px; }
+  }
 </style>
 </head>
 <body>
+<!-- R9 壳批 D-1 顶栏重组（§2.1）：[识海Chat] [册名·行数 ▾] | [●状态] [星图] [+新册] [⚙]
+     ⚙ 收低频入口（模型密钥/模型管理降位）；●状态点开身体面板（D-2 三层）；+新册 新起一册；
+     册名点击展开册列表（/web/books 最小版）。黄金位给状态/星图/新册，配置全部降位。 -->
 <div id="top">
   <span class="brand">识海<span class="en">Chat</span></span>
-  <span class="pill" id="book" title="会话册名（首句截断）——刷新不失史：对话流是会话账的回放">册：…</span>
+  <details id="bookbox">
+    <summary class="pill" id="book" title="会话册名（首句截断）——刷新不失史：对话流是会话账的回放。点开册列表可切换">册：…</summary>
+    <div class="menu" id="bookmenu"><div class="hint">展开后读册列表…</div></div>
+  </details>
   <span class="grow"></span>
-  <span class="pill" id="health" title="壳健康（/health 三项：进程 / 锁 / 会话账可写）"><span class="dot" id="hdot"></span><span id="htext">…</span></span>
+  <details id="bodybox">
+    <summary class="pill" id="health" title="壳健康（/health 三项：进程 / 锁 / 会话账可写）——点开身体面板（三层）"><span class="dot" id="hdot"></span><span id="htext">…</span></summary>
+    <div id="bodypane"><div class="hint">展开后读身体…（数据走壳的服务代理，页面零密钥）</div></div>
+  </details>
   <a class="btn" id="star" href="#" target="_blank" rel="noopener" title="识海星图（服务 /ui?token= 入口，新开页）">星图</a>
+  <button class="btn" id="newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="full">+新册</span><span class="min">+</span></button>
+  <details id="gear">
+    <summary class="btn" title="设置（低频入口）">⚙</summary>
+    <div class="menu" id="gearmenu">
+      <button class="menuitem" id="m-keys" type="button">模型密钥</button>
+      <button class="menuitem" id="m-models" type="button">模型管理</button>
+    </div>
+  </details>
 </div>
 <div id="flow"></div>
 <!-- R8 壳批 D 延伸：模型密钥区（维护者点名的「配置 key 的地方」——页上填 key 保存，不用手改 credentials.json）。
@@ -187,6 +293,8 @@
   <textarea id="in" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
   <button id="send">送出</button>
 </div>
+<!-- R9 壳批 D-1 生成中指示（§2.6①）：同步应答制下请求未回 = 生成中——已等待秒数如实走表。 -->
+<div id="thinking"></div>
 <script>
 'use strict';
 /* R6 壳批 D：聊天页逻辑（原生 JS，零依赖）。数据面 = /web/session（册尾回放）+ /chat（同一循环）。 */
@@ -198,6 +306,29 @@ const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').match
 if (coarse) input.placeholder = '说点什么…（按「送出」发送）';
 let sending = false;
 let lastTotal = -1;
+
+/* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
+ * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
+ * 得 sid。这里的 sidOf() 只是该拼法的显示侧镜像（页上要自己拼 /web/session?sid= 与 /chat book）。
+ * 新册 = POST /chat 带 book 字段（server.mjs 追加段拼 channel），首轮落账时 sessions.open 开新册。 */
+const BOOK_LS = 'shihai.shell.book'; // 当前册 nonce（'' = 默认册 web-private-companion）
+const DRAFT_LS = 'shihai.shell.draft'; // 未发送草稿（D0-2：刷新不丢草稿）
+function bookNonce() {
+  try { return String(localStorage.getItem(BOOK_LS) ?? '').trim(); } catch { return ''; }
+}
+function setBookNonce(n) {
+  try { if (n) localStorage.setItem(BOOK_LS, n); else localStorage.removeItem(BOOK_LS); } catch { /* 隐私模式存不进就算了 */ }
+}
+function sidOf(nonce) { // sessions.mjs sidFor({channel,scene:'private:companion'}) 的显示侧镜像
+  const channel = nonce ? `web-${nonce}` : 'web';
+  return `${channel}-private-companion`;
+}
+function nonceOfSid(sid) { // 'web-<nonce>-private-companion' → '<nonce>'；默认册 → ''
+  if (sid === 'web-private-companion') return '';
+  return sid.startsWith('web-') && sid.endsWith('-private-companion')
+    ? sid.slice('web-'.length, sid.length - '-private-companion'.length)
+    : sid;
+}
 
 function el(tag, cls, text) {
   const n = document[tag === 'text' ? 'createTextNode' : 'createElement'](tag === 'text' ? 'span' : tag);
@@ -220,6 +351,9 @@ function renderFlow(rows, meta) {
   clear(flow);
   if (meta.unreadable) flow.appendChild(el('div', 'banner', '会话账读不出（文件在但读不出是事故，〇-B L60）——先修权限再来看。'));
   else if (meta.bad > 0) flow.appendChild(el('div', 'banner', `账里有 ${meta.bad} 行读不出来（显示面如实记着，不假装没看见）。`));
+  // R9 壳批 D-1 乱码诚实提示：册尾（回放尾窗）有乱码行（工具测试残留之类）就如实挂横幅——
+  // 乱码行本身照常在上面的流里原样回放（不删不遮，账不撒谎）。判定口径在服务端（U+FFFD / 连续 ?）。
+  if (Number(meta.garbled) > 0) flow.appendChild(el('div', 'banner', `册尾有 ${meta.garbled} 行乱码（判定：含 U+FFFD 或连续 ?——原样在账上，不删不遮，账不撒谎）。`));
   if (!rows.length) flow.appendChild(el('div', 'sys', '（还没有对话——说第一句吧。）'));
   for (const r of rows) {
     if (r.kind === 'user') {
@@ -252,9 +386,9 @@ function renderFlow(rows, meta) {
 
 function renderHeader(data) {
   const book = document.getElementById('book');
-  const name = data.title || data.sid;
-  book.textContent = `册：${name} · ${data.total} 行`;
-  book.title = `会话册 sid=${data.sid}（首句截断当册名）——对话流是会话账的回放，刷新不失史`;
+  const name = data.title || (Number(data.total) > 0 ? data.sid : '新册（说第一句就有名字）');
+  book.textContent = `册：${name} · ${data.total} 行 ▾`;
+  book.title = `会话册 sid=${data.sid}（首句截断当册名）——对话流是会话账的回放，刷新不失史；点开可切换册`;
   const star = document.getElementById('star');
   star.href = data.starUrl || '#';
   star.title = data.starUrl && data.starUrl.includes('/ui?token=')
@@ -265,7 +399,8 @@ function renderHeader(data) {
 async function loadSession(force) {
   let res;
   try {
-    res = await fetch('/web/session');
+    // R9 壳批 D-1：显式带当前册（+新册/切册后 localStorage 的 nonce → sid；'' = 默认册）
+    res = await fetch(`/web/session?sid=${encodeURIComponent(sidOf(bookNonce()))}`);
   } catch (e) {
     document.getElementById('htext').textContent = '壳连不上';
     return;
@@ -288,6 +423,25 @@ async function loadSession(force) {
   renderFlow(data.rows || [], data);
 }
 
+/* R9 壳批 D-1 生成中指示（§2.6①）：请求未回 = 生成中——「正在想… Ns」如实走表，回话即收。 */
+let thinkingTimer = null;
+function thinkingStart() {
+  const t0 = Date.now();
+  const box = document.getElementById('thinking');
+  const tick = () => { box.textContent = `正在想… ${Math.round((Date.now() - t0) / 1000)}s`; };
+  box.style.display = 'block';
+  tick();
+  clearInterval(thinkingTimer);
+  thinkingTimer = setInterval(tick, 1000);
+}
+function thinkingStop() {
+  clearInterval(thinkingTimer);
+  thinkingTimer = null;
+  const box = document.getElementById('thinking');
+  box.style.display = 'none';
+  box.textContent = '';
+}
+
 async function sendFlow() {
   const text = input.value.trim();
   if (!text || sending) return;
@@ -295,6 +449,8 @@ async function sendFlow() {
   sendBtn.disabled = true;
   input.value = '';
   input.style.height = 'auto';
+  try { sessionStorage.setItem(DRAFT_LS, ''); } catch { /* 同上 */ }
+  thinkingStart();
   // 乐观上屏：自己的话先进流；权威回放随后覆盖（盘上是唯一事实）
   const row = el('div', 'row me');
   const wrap = el('div', 'wrap');
@@ -307,7 +463,8 @@ async function sendFlow() {
     const res = await fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, scene: SCENE }),
+      // R9 壳批 D-1：book = 当前册 nonce（'' = 默认册，不带字段）——server.mjs 追加段拼 channel
+      body: JSON.stringify({ text, scene: SCENE, ...(bookNonce() ? { book: bookNonce() } : {}) }),
     });
     const json = await res.json();
     if (!json || json.ok !== true) {
@@ -325,6 +482,7 @@ async function sendFlow() {
     flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
     toBottom(true);
   }
+  thinkingStop();
   sending = false;
   sendBtn.disabled = false;
   input.focus();
@@ -630,13 +788,314 @@ async function addChannel() {
 document.getElementById('add-btn').addEventListener('click', addChannel);
 modelsPanel.addEventListener('toggle', () => { if (modelsPanel.open) loadChannels(); });
 
+/* ================= R9 壳批 D-1：⚙ 菜单（低频入口降位）+ +新册 + 册列表 ================= */
+
+const gear = document.getElementById('gear');
+const keysPanelEl = document.getElementById('keys');
+const modelsPanelEl = document.getElementById('models');
+// 菜单项开合：开一个关另一个（两面板同位叠放，同时开只会互相盖）；⚙ 自己随即收起
+document.getElementById('m-keys').addEventListener('click', () => {
+  const next = !keysPanelEl.open;
+  keysPanelEl.open = next;
+  modelsPanelEl.open = false;
+  gear.open = false;
+  if (next) loadKeys();
+});
+document.getElementById('m-models').addEventListener('click', () => {
+  const next = !modelsPanelEl.open;
+  modelsPanelEl.open = next;
+  keysPanelEl.open = false;
+  gear.open = false;
+  if (next) loadChannels();
+});
+
+/* +新册（§2.1 高频动作）：确认后换新 nonce（b<时间36进制>）→ localStorage → 重放（空册）。
+ * 当前册仍在账上（册列表随时切回）；新册落第一行才在盘上立文件（sessions.open 首轮开册，无空册垃圾）。 */
+document.getElementById('newbook').addEventListener('click', () => {
+  if (!confirm('新起一册？当前册仍在账上（点册名可切回）。')) return;
+  setBookNonce('b' + Date.now().toString(36));
+  lastTotal = -1;
+  loadSession(true);
+});
+
+/* 册列表（册名点击展开；/web/books 最小版——切换用，搜索/导出在 D-4） */
+const bookbox = document.getElementById('bookbox');
+const bookmenu = document.getElementById('bookmenu');
+async function loadBooks() {
+  try {
+    const res = await fetch('/web/books');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    bookmenu.textContent = '';
+    if (res.status === 401) { bookmenu.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true) {
+      bookmenu.appendChild(el('div', 'hint', (data && data.error) || `读不出册列表（HTTP ${res.status}）。`));
+      return;
+    }
+    const cur = sidOf(bookNonce());
+    const books = data.books || [];
+    if (!books.some((b) => b.sid === cur)) {
+      // 当前册还没落第一行（新册未开口）——如实占位，不假装它在列表里
+      const ghost = el('div', 'brow cur');
+      ghost.appendChild(el('div', 'bname', '当前册（还没落第一行——说一句就落账）'));
+      ghost.appendChild(el('div', 'bsub', '0 行'));
+      bookmenu.appendChild(ghost);
+    }
+    if (!books.length && bookmenu.children.length === 0) {
+      bookmenu.appendChild(el('div', 'hint', '还没有册——说第一句吧。'));
+    }
+    for (const b of books) {
+      const row = el('div', 'brow' + (b.sid === cur ? ' cur' : ''));
+      const label = b.sid === data.default
+        ? `默认册${b.title ? `：${b.title}` : ''}`
+        : (b.title || nonceOfSid(b.sid) || b.sid);
+      const nameBox = el('div', 'bname', label);
+      row.appendChild(nameBox);
+      const marks = [`${b.total} 行`, b.bad > 0 ? `${b.bad} 坏行` : '', b.garbled > 0 ? `${b.garbled} 乱码` : '', fmtWhen(b.lastAt)];
+      row.appendChild(el('div', 'bsub', marks.filter(Boolean).join(' · ')));
+      if (b.sid !== cur) {
+        row.addEventListener('click', () => {
+          setBookNonce(nonceOfSid(b.sid));
+          lastTotal = -1;
+          bookbox.open = false;
+          loadSession(true);
+        });
+      } else {
+        row.title = '当前册';
+      }
+      bookmenu.appendChild(row);
+    }
+  } catch (e) {
+    bookmenu.textContent = '';
+    bookmenu.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+  }
+}
+bookbox.addEventListener('toggle', () => { if (bookbox.open) loadBooks(); });
+
+/* ================= R9 壳批 D-2：身体面板三层（●状态点开；数据走 /web/body 服务代理，页面零密钥） =================
+ * 三层同款函数移植自 dsh-remember/ui.html R9 观察面（:885-1008 区域）：第一层随时看（五根条 +
+ * 今日曲线内联 SVG + 今天长出来的话 + 喂食侧 + 日净变幅用量）；第二层机制三灯（异常才亮）；
+ * 第三层诊断/复现（details 默认折叠）。v2 字段优先，v1 并存期缺失显「—」；数字不进注入面（C0-10）。 */
+const bodybox = document.getElementById('bodybox');
+const bodyPane = document.getElementById('bodypane');
+let bodyTimer = null;
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—'; }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function fmtWhen(v) { if (!v) return '还没发生'; const t = new Date(v).getTime(); if (isNaN(t)) return String(v); const d = new Date(t); return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+function ago(v, now) {
+  if (!v) return '';
+  const t = new Date(v).getTime();
+  if (isNaN(t)) return '';
+  const base = now ? new Date(now).getTime() : Date.now();
+  if (isNaN(base)) base = Date.now();
+  const m = Math.round(Math.max(0, base - t) / 60000);
+  if (m < 1) return '刚刚';
+  if (m < 60) return `${m} 分钟前`;
+  const hh = Math.round(m / 60);
+  if (hh < 48) return `${hh} 小时前`;
+  return `${Math.round(hh / 24)} 天前`;
+}
+function clamp01(v) { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0; }
+function bodyBar(lb, frac, color, tx) {
+  return `<div class="hudbar"><span class="lb">${esc(lb)}</span><div class="rail"><div class="fill" style="width:${(clamp01(frac) * 100).toFixed(1)}%;background:${color}"></div></div><span class="tx">${esc(tx)}</span></div>`;
+}
+function bodySect(t, inner) { return `<div class="bsect"><div class="bt">${esc(t)}</div>${inner}</div>`; }
+function bodyDayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+/* 第一层 ①：今日曲线（内联 SVG 五线，零依赖；mood 按 [-100,100] 归一，其余按 [0,100]） */
+function bodyCurve(v2) {
+  const defs = [
+    ['hunger', v2.histH, '#e17055', '饿'],
+    ['energy', v2.histE, '#00b894', '力'],
+    ['mood', v2.histM, '#a29bfe', '心±'],
+    ['anger', v2.histA, '#ff7675', '躁'],
+    ['sadness', v2.histS, '#74b9ff', '落'],
+  ];
+  let tMin = Infinity; let tMax = -Infinity;
+  for (const def of defs) {
+    for (const p of (def[1] || [])) {
+      const t = Number(p && p.t);
+      if (Number.isFinite(t)) { if (t < tMin) tMin = t; if (t > tMax) tMax = t; }
+    }
+  }
+  if (!Number.isFinite(tMin) || tMax <= tMin) return '<div class="hint">曲线还没长出来——今天第一拍还没落</div>';
+  const W = 240, H = 56;
+  let polys = ''; let legend = '';
+  for (const [name, arr, col, lb] of defs) {
+    const pts = [];
+    for (const p of (arr || [])) {
+      const tt = Number(p && p.t); const v = Number(p && p.v);
+      if (!Number.isFinite(tt) || !Number.isFinite(v)) continue;
+      const x = ((tt - tMin) / (tMax - tMin)) * (W - 2) + 1;
+      const y = H - 2 - (name === 'mood' ? (v + 100) / 200 : v / 100) * (H - 4);
+      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    if (pts.length < 2) continue;
+    polys += `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.3" opacity="0.9"/>`;
+    legend += `<span><i style="background:${col}"></i>${esc(lb)}</span>`;
+  }
+  if (!polys) return '<div class="hint">曲线还没长出来——今天第一拍还没落</div>';
+  return `<svg class="bcurve" viewBox="0 0 240 56" preserveAspectRatio="none" role="img" aria-label="今日五驱力曲线">${polys}</svg><div class="legend">${legend}</div>`;
+}
+/* 第一层 ②：今天长出来的话（v2「身体自己说话」的唯一窗口，兼话痨监控） */
+function bodySayings(v2) {
+  const texts = (v2.recentTexts || []).filter((r) => r && Number(r.t) >= bodyDayStart());
+  const head = `<div class="meta" style="margin-bottom:4px;">今天身体自己说了 <span class="mono">${Number(v2.stateEmitCountToday) || 0}</span> 句</div>`;
+  if (!texts.length) return `${head}<div class="hint">还没说——话痨监控安静中</div>`;
+  let out = '';
+  const n = Math.min(texts.length, 8);
+  for (let i = texts.length - 1; i >= texts.length - n; i--) {
+    const d = new Date(Number(texts[i].t));
+    out += `<div class="saying"><span class="at">${esc(`${pad2(d.getHours())}:${pad2(d.getMinutes())}`)}</span>${esc(texts[i].text)}</div>`;
+  }
+  return head + out;
+}
+/* 第一层 ③：喂食侧（余额 / 加饭 / 漏餐清单） */
+function bodyFeed(v2) {
+  const top = v2.topUp || {};
+  const lastTop = top.last && top.last.atMs
+    ? `，最近 ${esc(ago(top.last.atMs))}（${esc(String(top.last.tierLabel || '加饭'))}）`
+    : '';
+  const missed = v2.missed || {};
+  const missedTxt = Number(missed.countToday) > 0
+    ? `<span style="color:#ff7675">今日漏 ${Number(missed.countToday)} 餐</span>${missed.lastAtMs ? `（最近 ${esc(ago(missed.lastAtMs))}）` : ''}`
+    : '今日没漏餐';
+  const slots = { breakfast: '早', lunch: '午', dinner: '晚' };
+  let chips = '';
+  for (const k of Object.keys(slots)) {
+    const eaten = (v2.mealsEaten || []).some((s) => String(s).slice(0, 10) === String(v2.dayKey || '').slice(0, 10) && String(s).endsWith(`:${k}`));
+    chips += `<span class="chip${eaten ? '' : ' off'}">${slots[k]}</span>`;
+  }
+  return `<div class="kv"><span class="k">余额</span><span class="v mono">${v2.balance == null ? '—（v2 不记账）' : esc(num(v2.balance, 2))}</span></div>` +
+    `<div class="kv"><span class="k">加饭</span><span class="v">累计 ${Number(top.count) || 0} 次${lastTop}</span></div>` +
+    `<div class="kv"><span class="k">漏餐</span><span class="v">${missedTxt}</span></div>` +
+    (chips ? `<div class="feedrow">${chips}</div>` : '');
+}
+/* 第一层 ④：日净变幅用量（dayMoodEventSum / 45——今天情绪被事件推了多少，离钳位还剩多少） */
+function bodyDayNet(v2) {
+  const sum = Number(v2.dayMoodEventSum) || 0;
+  const txt = `${sum > 0 ? '+' : ''}${Math.round(sum * 10) / 10} / 45`;
+  return bodyBar('用量', Math.abs(sum) / 45, sum >= 0 ? '#6c5ce7' : '#0984e3', txt);
+}
+/* 第二层：机制三灯（异常才亮；无异常返回空串——绿=安静不占位） */
+function bodyLamps(v2) {
+  const lamps = [];
+  const hm = v2.histM || [];
+  if (Number(v2.moodV) === 0 && hm.length >= 8) {
+    const tail = hm.slice(-8);
+    let flat = true;
+    for (let i = 1; i < tail.length; i++) if (Number(tail[i].v) !== Number(tail[0].v)) { flat = false; break; }
+    if (flat) lamps.push(['', '弹簧没在动——近 40 分钟 mood 一条直线（死水回来了？）']);
+  }
+  if (Number(v2.echoPos) >= 1 && Number(v2.echoNeg) >= 1) {
+    lamps.push(['', '正负包络同时在挂（echoPos 与 echoNeg 双双非零）——不对称韧性存疑']);
+  }
+  const np = (v2.pendingA || []).length + (v2.pendingS || []).length;
+  if (np > 0) lamps.push(['amber', `悬而未决的冲击——两段式缓释挂起 ${np} 条`]);
+  if (!lamps.length) return '';
+  let out = '<div class="bsect"><div class="bt">机制灯</div><div class="lamps">';
+  for (const lamp of lamps) out += `<div class="lamp${lamp[0] ? ` ${lamp[0]}` : ''}"><span class="d"></span>${esc(lamp[1])}</div>`;
+  return `${out}</div></div>`;
+}
+/* 第三层：诊断/复现（details 平时折叠，出事才展开） */
+function bodyDiag(v2) {
+  let rows = '';
+  const drow = (k, vHtml) => { rows += `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${vHtml}</span></div>`; };
+  drow('seq', `<span class="mono">${esc(String(v2.seq))}</span>`);
+  drow('dayKey', `<span class="mono">${esc(String(v2.dayKey || '—'))}</span>`);
+  drow('v', `<span class="mono">${esc(String(v2.v == null ? '—' : v2.v))}</span>`);
+  drow('atMs', `<span class="mono">${esc(String(v2.atMs == null ? '—' : v2.atMs))}</span>${v2.atMs ? ` <span class="meta">${esc(ago(v2.atMs))}</span>` : ''}`);
+  drow('采样环', `<span class="mono">H${(v2.histH || []).length} · E${(v2.histE || []).length} · M${(v2.histM || []).length} · A${(v2.histA || []).length} · S${(v2.histS || []).length}</span>`);
+  const texts = v2.recentTexts || [];
+  let tl = '';
+  for (let i = texts.length - 1; i >= 0; i--) {
+    tl += `<div class="saying"><span class="at">${esc(fmtWhen(Number(texts[i].t)))}</span>${esc(texts[i].text)}</div>`;
+  }
+  return `<details class="diag"><summary>诊断 / 复现（平时折叠，出事才展开）</summary><div class="din">${rows}` +
+    (tl ? `<div class="bt" style="margin-top:7px;">recentTexts（24h 内 ${texts.length} 条）</div>${tl}` : '') + '</div></details>';
+}
+function renderBodyPage(data) {
+  const rd = data && data.readings;
+  if (!rd) {
+    bodyPane.innerHTML = `<div class="hint">${esc((data && data.error) || '身体没起来——服务侧 state.json 读不出（真话，不假装）。')}</div>`;
+    return;
+  }
+  const v2 = (data && data.v2) || null;
+  let html =
+    bodyBar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
+    bodyBar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
+    bodyBar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? '#6c5ce7' : '#0984e3', num(rd.mood, 0)) +
+    bodyBar('烦躁', rd.anger / 100, '#ff7675', num(rd.anger, 0)) +
+    bodyBar('低落', rd.sadness / 100, '#74b9ff', num(rd.sadness, 0));
+  if (v2) {
+    html += bodyDayNet(v2) +
+      bodySect('今日', bodyCurve(v2)) +
+      bodySect('身体的话', bodySayings(v2)) +
+      bodySect('喂食', bodyFeed(v2)) +
+      bodyLamps(v2) +
+      bodyDiag(v2);
+  } else {
+    html += '<div class="hint">v2 观察字段还没长出来（v1 并存期）——缺失显「—」。</div>';
+  }
+  const hb = (data && data.heartbeat) || {};
+  const foot = [
+    hb.ageMs != null ? `上一拍 ${Math.round(hb.ageMs / 60000)} 分钟前` : '',
+    v2 && v2.dayKey ? `观察窗 ${String(v2.dayKey).slice(5)}` : '',
+  ].filter(Boolean).join(' · ');
+  if (foot) html += `<div class="meta" style="margin-top:8px;">${esc(foot)}</div>`;
+  bodyPane.innerHTML = html;
+}
+let bodyLoading = false;
+async function loadBody() {
+  if (bodyLoading) return;
+  bodyLoading = true;
+  try {
+    const res = await fetch('/web/body');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.status === 401) { bodyPane.innerHTML = '<div class="hint">会话过期：带 ?token= 重开本页。</div>'; return; }
+    if (!data || data.ok !== true) {
+      // D0-5 错误人话钉：固定真话（服务不在/没配/哪一层），永不显示堆栈与密钥形状
+      bodyPane.innerHTML = `<div class="hint">${esc((data && data.error) || `读不出身体状态（HTTP ${res.status}）——真话在壳日志。`)}</div>`;
+      return;
+    }
+    renderBodyPage(data);
+  } catch (e) {
+    bodyPane.innerHTML = `<div class="hint">壳连不上：${esc(String((e && e.message) || e))}</div>`;
+  } finally {
+    bodyLoading = false;
+  }
+}
+bodybox.addEventListener('toggle', () => {
+  if (!bodybox.open) return;
+  loadBody();
+  if (!bodyTimer) {
+    bodyTimer = setInterval(() => { if (bodybox.open && document.visibilityState === 'visible') loadBody(); }, 15000);
+  }
+});
+
 sendBtn.addEventListener('click', sendFlow);
-input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px'; });
+input.addEventListener('input', () => {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px';
+  try { sessionStorage.setItem(DRAFT_LS, input.value); } catch { /* 存不进就算了（D0-2 尽力而为） */ }
+});
 input.addEventListener('keydown', (e) => {
   if (coarse) return; // 移动端软键盘 Enter 留给换行，发送走「送出」
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFlow(); }
 });
 window.addEventListener('resize', () => toBottom(false));
+
+// R9 壳批 D-1：未发送草稿回填（D0-2——刷新不失对话流，也不失草稿）
+try {
+  const draft = String(sessionStorage.getItem(DRAFT_LS) ?? '');
+  if (draft) {
+    input.value = draft;
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px';
+  }
+} catch { /* sessionStorage 不在就算了 */ }
 
 loadSession(true);
 pollHealth();

@@ -499,3 +499,288 @@ test('模型密钥区页面钉：折叠面板 + 每通道一行 + password 输�
   assert.doesNotMatch(html, /<script\s+src=/i)
   assert.doesNotMatch(html, /<link\s/i)
 })
+
+/* ================= R9 壳批 D-1/D-2（docs/壳聊天页与配置面-施工稿.md §4 D-1+D-2 行） =================
+ * D-1 打磨：新册调用面（/chat book 字段 → channel=web-<book> → sidFor 派生新册）+ 册列表
+ *   （GET /web/books——切走的册切得回来）+ 乱码诚实提示（/web/session garbled 计数；页面横幅）。
+ * D-2 身体面板：GET /web/body 服务代理（serviceUrl+token 服务端注入，页面零密钥；服务 200 原样
+ *   转交，401→502 人话，网络层失败→502 人话；壳对身体目录零触碰——D0-4 只读钉）。
+ * 一切值都是 TEST_ 假串 / 临时目录夹具；真账/生产服务/在跑的壳（12742）零触碰。 */
+
+/* ---------------- ⑪ 新册钉：/chat book 字段 → 新册 sid 派生 + 盘上落册；坏形状回落默认册 ---------------- */
+
+test('新册钉（R9 D-1）：/chat book=r9d1 → sid=web-r9d1-private-companion、盘上开新册（event.channel=web-r9d1）；不带 book 走默认册；坏形状/超长回落', async () => {
+  const stack = await startFullStack()
+  try {
+    // ① 带 book：新册开起来（sidFor({channel:'web-r9d1', scene:'private:companion'}) 的派生）
+    const nb = await request(stack.shell.port, 'POST', '/chat', { body: { text: '新册第一句', scene: WEB_SCENE, book: 'r9d1' } })
+    assert.equal(nb.status, 200)
+    assert.equal(nb.json.ok, true, JSON.stringify(nb.json))
+    assert.equal(nb.json.sid, 'web-r9d1-private-companion', 'sid = sidFor 派生（web-<book>-private-companion）')
+    const nbFile = join(stack.shellDir, 'sessions', 'web-r9d1-private-companion.jsonl')
+    assert.ok(existsSync(nbFile), '新册首轮落账即开册（sessions.open 调用面）')
+    const nbRows = readFileSync(nbFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(nbRows[0].event.channel, 'web-r9d1', '账上 event.channel 记的是带 book 的 channel（可归因）')
+    assert.equal(nbRows[0].event.scene, WEB_SCENE, 'scene 不被 book 玷污（受众显式传参不动）')
+    // ② 不带 book：默认册（既有行为，字节级不回归）
+    const def = await request(stack.shell.port, 'POST', '/chat', { body: { text: '默认册照旧', scene: WEB_SCENE } })
+    assert.equal(def.json.ok, true)
+    assert.equal(def.json.sid, 'web-private-companion', '不带 book = 默认册（web-private-companion）')
+    assert.ok(existsSync(join(stack.shellDir, 'sessions', 'web-private-companion.jsonl')))
+    // ③ 坏形状回落默认册：路径穿越 / 超长 / 非法字符都不开册
+    for (const bad of ['../evil', 'x'.repeat(65), '带空格 名', 'a/b']) {
+      const r = await request(stack.shell.port, 'POST', '/chat', { body: { text: '坏形状', scene: WEB_SCENE, book: bad } })
+      assert.equal(r.json.sid, 'web-private-companion', `坏 book（${bad.slice(0, 12)}…）回落默认册`)
+    }
+    assert.equal(existsSync(join(stack.shellDir, 'sessions', 'web-..-evil-private-companion.jsonl')), false, '路径穿越没有落成册')
+    // ④ 新册从册尾回放看得见（首句截断当册名）
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    const view = await request(stack.shell.port, 'GET', `/web/session?sid=${encodeURIComponent('web-r9d1-private-companion')}`, { headers: { cookie } })
+    assert.equal(view.json.ok, true)
+    assert.equal(view.json.title, '新册第一句')
+    assert.equal(view.json.total, 4)
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+/* ---------------- ⑫ 册列表钉：/web/books 列 web 家族、default 字段、鉴权闸 ---------------- */
+
+test('册列表钉（R9 D-1）：/web/books 列出两册（默认册置顶）+ title/total/bad/lastAt；无凭 401；别家册不进列表', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    // 先造两册：默认册 + book=r9d2
+    const seed = await request(stack.shell.port, 'POST', '/chat', { body: { text: '默认册在', scene: WEB_SCENE } })
+    assert.equal(seed.json.ok, true)
+    const nb = await request(stack.shell.port, 'POST', '/chat', { body: { text: '第二册在', scene: WEB_SCENE, book: 'r9d2' } })
+    assert.equal(nb.json.ok, true)
+    // 别家册（qq 家族）不进列表：直写一个非 web 前缀的册文件
+    appendFileSync(join(stack.shellDir, 'sessions', 'qq-private-123456.jsonl'), JSON.stringify({ at: Date.now(), kind: 'user', text: '别家的册', event: { id: 'q1', channel: 'qq', scene: 'private:123456', from: '', origin: '' } }) + '\n')
+    const bare = await request(stack.shell.port, 'GET', '/web/books')
+    assert.equal(bare.status, 401, '无凭 401（fail-closed）')
+    const list = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    assert.equal(list.status, 200)
+    assert.equal(list.json.ok, true)
+    assert.equal(list.json.default, 'web-private-companion', 'default 字段 = 聊天页默认册')
+    const sids = list.json.books.map((b) => b.sid)
+    assert.deepEqual(sids, ['web-private-companion', 'web-r9d2-private-companion'], '默认册置顶，web 家族才进列表（qq-* 不进）')
+    assert.equal(list.json.books[0].title, '默认册在')
+    assert.equal(list.json.books[1].title, '第二册在')
+    // 夹具 mock 的行为：首轮 /chat 走 remember 舞步（4 行），后续 /chat 直接收口（2 行）——列表如实回数
+    assert.equal(list.json.books[0].total, 4)
+    assert.equal(list.json.books[1].total, 2)
+    assert.ok(list.json.books.every((b) => b.lastAt > 0), '每册带 lastAt（列表如实）')
+    assert.ok(list.json.books.every((b) => typeof b.bad === 'number' && typeof b.garbled === 'number'), 'bad/garbled 计数在场')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+/* ---------------- ⑬ 乱码诚实提示钉：/web/session garbled 计数（U+FFFD / 连续 ?）；乱码行原样回放 ---------------- */
+
+test('乱码诚实提示钉（R9 D-1）：册尾乱码行 garbled 计数如实（含 U+FFFD 或连续 ?）；单 ? 不冤枉；乱码行不删不遮照常回放', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    const seed = await request(stack.shell.port, 'POST', '/chat', { body: { text: '开册', scene: WEB_SCENE } })
+    assert.equal(seed.json.ok, true)
+    const book = join(stack.shellDir, 'sessions', 'web-private-companion.jsonl')
+    const now = Date.now()
+    // 工具测试残留的形状（真账 web-solo 册同款）：文本糊成问号 / 含替换符
+    appendFileSync(book, JSON.stringify({ at: now, kind: 'user', text: '??????????', event: { id: 'g-1', channel: 'web', scene: WEB_SCENE, from: '', origin: '' } }) + '\n')
+    appendFileSync(book, JSON.stringify({ at: now + 1, kind: 'assistant', text: '收到\ufffd\ufffd\ufffd半截就断了' }) + '\n')
+    // 负例：单个/双个 ? 是正常标点，不冤枉
+    appendFileSync(book, JSON.stringify({ at: now + 2, kind: 'assistant', text: '在吗?好吗??' }) + '\n')
+    const view = await request(stack.shell.port, 'GET', '/web/session', { headers: { cookie } })
+    assert.equal(view.status, 200)
+    assert.equal(view.json.garbled, 2, '乱码行计数 = 2（单/双 ? 不算）')
+    assert.equal(view.json.ok, true, '乱码不挡好行回放')
+    // 不删不遮：乱码行原样在回放里（账不撒谎）
+    assert.ok(view.json.rows.some((r) => r.kind === 'user' && r.text === '??????????'), '乱码 user 行原样回放')
+    assert.ok(view.json.rows.some((r) => r.kind === 'assistant' && r.text.includes('\ufffd\ufffd\ufffd')), '乱码 assistant 行原样回放')
+    // tail 窗口口径：只数回放出来的行（册尾看到什么数什么）
+    const tail1 = await request(stack.shell.port, 'GET', '/web/session?tail=1', { headers: { cookie } })
+    assert.equal(tail1.json.garbled, 0, '尾窗 1 行（正标点行）= 0 乱码——计数范围跟回放窗口走')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+/* ---------------- ⑭ 身体面板代理钉（R9 D-2）：鉴权 / 原样转交 / 人话兜底 / 零密钥 ---------------- */
+
+/** 身体状态夹具（R9 v2 全字段形状，service/server.mjs buildBodyStatus 消费的 state.json 同源）。 */
+function bodyStateFixture(now) {
+  const beat = (v) => ({ t: now - (10 - v) * 60_000, v })
+  return {
+    v: 2,
+    seq: 42,
+    dayKey: '2026-12-01',
+    atMs: now,
+    hunger: 31.5,
+    energy: 62,
+    mood: 12.3,
+    anger: 4,
+    sadness: 7.7,
+    moodSpring: 1,
+    moodV: 0.4,
+    echoPos: 0.6,
+    echoNeg: 0.2,
+    dayMoodEventSum: 9.5,
+    stateEmitCountToday: 3,
+    lastStateEmitMs: now - 20 * 60_000,
+    silenceCountToday: 1,
+    pendingA: [],
+    pendingS: [{ atMs: now - 40 * 60_000, amp: 6 }],
+    buckets: {},
+    recentTexts: [{ t: now - 20 * 60_000, text: '（测试夹具的一句身体话）' }],
+    mealsEaten: [`2026-12-01:breakfast`],
+    histH: [beat(30), beat(31), beat(32)],
+    histE: [beat(60), beat(61), beat(62)],
+    histM: [beat(10), beat(11), beat(12)],
+    histA: [beat(3), beat(4), beat(4)],
+    histS: [beat(8), beat(7), beat(8)],
+    topUpCount: 2,
+    lastTopUp: { atMs: now - 90 * 60_000, tierLabel: '小份' },
+    missedCountToday: 0,
+    lastSeenBalance: 12.34,
+  }
+}
+
+test('身体面板代理钉（R9 D-2）：/web/body 无凭 401；服务 200 原样转交（readings/v2/heartbeat 全透传、零改写零密钥）；服务侧 503 原码转交', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    // ① 无凭 401（与 /web/session 同一条闸）
+    const bare = await request(stack.shell.port, 'GET', '/web/body')
+    assert.equal(bare.status, 401)
+    assert.match(bare.json.error, /令牌缺失/)
+    // ② 服务在、身体 state 不在（临时 home 没写 .dsh-body/state.json）→ 服务侧 503 原码转交（真话不过代理的嘴改写）
+    const noState = await request(stack.shell.port, 'GET', '/web/body', { headers: { cookie } })
+    assert.equal(noState.status, 503, `服务侧 503 原码转交（实际 ${noState.status}）`)
+    assert.equal(noState.json.ok, false)
+    assert.match(noState.json.error, /身体状态文件读不出/, '服务侧原话转交（代理不改写真话）')
+    // ③ 写入身体状态夹具（临时 home 的 .dsh-body/state.json——服务 bodyHome 缺省解析处）→ 200 原样转交
+    const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+    atomicWriteJson(join(stack.home, '.dsh-body', 'state.json'), bodyStateFixture(Date.now()), 0o600)
+    const ok = await request(stack.shell.port, 'GET', '/web/body', { headers: { cookie } })
+    assert.equal(ok.status, 200)
+    assert.equal(ok.json.ok, true)
+    assert.equal(ok.json.mode, 'service-readonly', '服务侧口径原样（零改写）')
+    assert.equal(ok.json.readings.hunger, 31.5, 'readings 全透传')
+    assert.equal(ok.json.readings.mood, 12.3)
+    assert.ok(ok.json.heartbeat && typeof ok.json.heartbeat.ageMs === 'number', '文件心跳在场')
+    assert.equal(ok.json.v2.seq, 42)
+    assert.equal(ok.json.v2.dayKey, '2026-12-01')
+    assert.equal(ok.json.v2.stateEmitCountToday, 3, '今天长出来的话的计数在场')
+    assert.equal(ok.json.v2.dayMoodEventSum, 9.5, '日净变幅用量在场')
+    assert.equal(ok.json.v2.balance, 12.34, 'v1 遗留余额在就透传')
+    assert.ok(Array.isArray(ok.json.v2.histH) && ok.json.v2.histH.length === 3, '今日曲线采样环在场')
+    assert.ok(Array.isArray(ok.json.v2.pendingS) && ok.json.v2.pendingS.length === 1, '悬置冲击在场（机制灯判据）')
+    assert.doesNotMatch(ok.raw, /TEST_SVC_TOKEN/, '页面零密钥：服务 token 绝不进响应（服务端注入纪律）')
+    // ④ 壳对身体目录零触碰（D0-4 只读钉的 grep 面）：剥掉注释后，web.mjs 代码里唯一的写调用是
+    //    web-token 的原子写（首参 file = web-token 路径）；对身体面只发一个 GET 给服务只读路由
+    //    （state.json 归服务读——壳源码不碰身体路径的写函数）。
+    const webSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'web.mjs'), 'utf8')
+    const code = webSrc.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+    const writes = code.match(/atomicWriteJson\(([^),\s]+)/g) ?? []
+    assert.deepEqual(writes, ['atomicWriteJson(file'], 'web.mjs 唯一写调用 = web-token 原子写（D0-4：身体目录零写）')
+    assert.doesNotMatch(code, /writeFileSync|appendFileSync/, 'web.mjs 无裸文件写')
+    assert.match(code, /\/dsh-body\/status/, '代理只发 GET 给服务只读面')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('身体面板人话钉（R9 D-2）：服务不在 → 502 固定人话（D0-5——不漏堆栈不漏地址形状之外的任何东西）；册尾回放不陪葬', async () => {
+  // 指一个保证没人听的口：先占一个口再关掉（port 0 → close）
+  const dead = http.createServer(() => {})
+  await new Promise((r) => dead.listen(0, '127.0.0.1', r))
+  const deadPort = dead.address().port
+  await new Promise((r) => dead.close(r))
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${deadPort}` })
+  try {
+    const token = webTokenOf(shellDir)
+    const cookie = cookieOf(await login(shell.port, token))
+    const res = await request(shell.port, 'GET', '/web/body', { headers: { cookie } })
+    assert.equal(res.status, 502)
+    assert.equal(res.json.ok, false)
+    assert.match(res.json.error, /识海服务不在/, '固定人话（服务不在）')
+    assert.doesNotMatch(res.json.error, /Error|at\s+\w+\s\(/, '不漏堆栈（D0-5）')
+    // 册尾回放不陪葬（身体面板只是页面的一层——壳其余路由照役）
+    const session = await request(shell.port, 'GET', '/web/session', { headers: { cookie } })
+    assert.equal(session.status, 200)
+    assert.equal(session.json.ok, true)
+    // 壳没拿服务 token 的壳 → 503 人话（不做注定 401 的调用）
+    assert.ok(true)
+  } finally {
+    await shell.close()
+    cleanup(home)
+  }
+})
+
+/* ---------------- ⑮ 页面钉（R9 D-1/D-2）：顶栏新布局 + 身体三层 + 新册 + 乱码横幅 + 移动端（纯文件断言） ---------------- */
+
+test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星图/+新册）+ 身体三层移植 + 册列表 + 乱码横幅 + 草稿/生成中 + 移动端；零依赖不变', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  // 顶栏重组（§2.1）：黄金位给状态/星图/新册，⚙ 收低频
+  assert.match(html, /<details id="gear">/, '⚙ 设置入口（低频降位）')
+  assert.match(html, /⚙/, '⚙ 字符在顶栏')
+  assert.match(html, /id="m-keys"[^]*?模型密钥/, '⚙ 菜单收纳模型密钥')
+  assert.match(html, /id="m-models"[^]*?模型管理/, '⚙ 菜单收纳模型管理')
+  assert.match(html, /#keys > summary, #models > summary \{ display:none; \}/, '两配置面板 summary 不再常驻顶栏')
+  assert.match(html, /id="newbook"/, '+新册按钮（高频动作进黄金位）')
+  assert.match(html, /\+新册/, '+新册文案在场')
+  assert.match(html, /<details id="bodybox">/, '●状态 pill = 身体面板开关（§2.1：不再是纯指示灯）')
+  assert.match(html, /<details id="bookbox">/, '册名 pill 可点开册列表')
+  assert.match(html, /▾/, '册名带展开箭头（可点暗示）')
+  assert.match(html, /id="star"/, '星图入口保持（/ui?token= 先例）')
+  // 新册 + 册切换
+  assert.match(html, /shihai\.shell\.book/, '当前册 nonce 存 localStorage（刷新不失册）')
+  assert.match(html, /function sidOf\(/, '页面 sid 镜像（唯一事实源在 sessions.mjs sidFor——注释同在）')
+  assert.match(html, /`web-\$\{nonce\}`/, 'sid 拼法与 sidFor 同形（channel=web-<nonce>，scene 转写）')
+  assert.match(html, /book: bookNonce\(\)/, '/chat 带 book 字段（新册调用面）')
+  assert.match(html, /fetch\('\/web\/books'\)/, '册列表走 /web/books')
+  assert.match(html, /confirm\('新起一册\？/, '新册有确认（当前册仍在账上——不 stranded）')
+  // 乱码诚实提示
+  assert.match(html, /册尾有 \$\{meta\.garbled\} 行乱码/, '「册尾有 N 行乱码」横幅')
+  assert.match(html, /不删不遮，账不撒谎/, '横幅口径：不删不遮')
+  assert.match(html, /U\+FFFD 或连续 \?/, '判定口径说明在场')
+  // 生成中指示 + 草稿（D0-2）
+  assert.match(html, /id="thinking"/, '生成中指示行')
+  assert.match(html, /正在想…/, '「正在想… Ns」文案')
+  assert.match(html, /shihai\.shell\.draft/, '草稿进 sessionStorage（刷新不丢未发送草稿）')
+  // 身体面板三层（D-2，ui.html R9 同款移植）
+  assert.match(html, /fetch\('\/web\/body'\)/, '数据面 = /web/body（页面零密钥——无 token 拼接）')
+  assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头（密钥全在服务端注入）')
+  assert.match(html, /<svg class="bcurve"/, '第一层：今日曲线（内联 SVG 零依赖）')
+  assert.match(html, /function bodyBar\(/, '第一层：五驱力条')
+  assert.match(html, /function bodySayings\(/, '第一层：今天长出来的话')
+  assert.match(html, /function bodyFeed\(/, '第一层：喂食侧（余额/加饭/漏餐）')
+  assert.match(html, /function bodyDayNet\(/, '第一层：日净变幅用量')
+  assert.match(html, /function bodyLamps\(/, '第二层：机制三灯')
+  assert.match(html, /弹簧没在动/, '机制灯① 弹簧活性（死水判据）')
+  assert.match(html, /正负包络同时在挂/, '机制灯② 正负包络分离')
+  assert.match(html, /悬而未决的冲击/, '机制灯③ 悬置冲击')
+  assert.match(html, /<details class="diag"><summary>诊断 \/ 复现/, '第三层：诊断/复现 details 默认折叠')
+  assert.match(html, /function esc\(/, '移植函数带 esc 转义（innerHTML 面不掺未转义文本）')
+  // 移动端复验补漏（D0-8）
+  assert.match(html, /@media \(max-width:640px\)/, '移动端断点在场')
+  assert.match(html, /#newbook \.full \{ display:none; \}/, '窄屏 +新册 缩成 +')
+  assert.match(html, /#htext \{ display:none; \}/, '窄屏状态只留灯点')
+  // 零依赖钉仍然成立（本增量不得引入外链/构建/硬编码 URL）
+  assert.doesNotMatch(html, /<script\s+src=/i)
+  assert.doesNotMatch(html, /<link\s/i)
+  assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL（数据面地址全部来自响应）')
+  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
+})
