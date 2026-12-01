@@ -76,7 +76,7 @@ export function createPrompt({ serviceUrl, token, fetchImpl = fetch } = {}) {
 
   async function assemble({ scene }) {
     const audience = audienceOf(scene)
-    const { status, json } = await fetchJson(`${base}/sections?audience=${encodeURIComponent(audience)}`, headers, fetchImpl)
+    const { status, json } = await fetchJson(`${base}/sections?audience=${encodeURIComponent(audience)}&os=1`, headers, fetchImpl)
     if (status !== 200 || !json?.ok || !json?.sections) {
       throw new PromptError(`/sections 拿不到段（HTTP ${status}）——prompt 段唯一出口不可达就没有轮（§0.2）。`)
     }
@@ -84,9 +84,9 @@ export function createPrompt({ serviceUrl, token, fetchImpl = fetch } = {}) {
     // ---- 固定顺序（§4.4）：OS 段 → 情绪/身体段 → 账本段 → 工具纪律段 ----
     const used = []
     const parts = []
-    // [OS 段] —— 批 B 组装位：GET /sections?audience=<aud>&os=1&topic=<csv> 的响应 os.text 填这里。
-    // 本批恒空（不挂空段，L124）；接口形状 = { text, used, dropped }（§4.2 编译账不进 prompt）。
-    const os = { text: '', used: [], dropped: [], note: 'OS 段组装位（批 B 接 /sections?os=1；本批留位不挂段）' }
+    // [OS 段] —— R7 批 B+F2 接线（彩排发现 F2）：/sections?os=1 的响应 os={text,used,dropped} 直接消费
+    //（§4.2 编译账不进 prompt；响应缺 os 键时回退空形状——旧 mock/旧服务兼容，不挂空段）
+    const os = json.os ?? { text: '', used: [], dropped: [] }
     if (os.text) {
       parts.push(os.text)
       used.push('os')
