@@ -35,6 +35,15 @@
  *   透传 state——服务侧零改动星图自动跟上）。金额不进日志（隐私纪律；测试全 TEST_ 夹具值）。
  *   三餐/漏餐/长沉默/宿主活跃事件仍不喂（V2-3/V2-5 后续接线面，设计稿 §9.3 全表届时归一）。
  *
+ * R9 接管首拍钳位修复（2026-12-01，维护者+Amikar 联合异常实录 19:29–19:33 的收口）：
+ *   ① 接管首拍拨尾失败（probe.blocked）= 本拍零事件（旧代码漏置 blocked，拨尾静默失效后仍从
+ *      cursor=0 增量读——读得动的窗口里整文件积压重放进首拍）；
+ *   ② moodEventsConsumed 随拍回写共享 state.json（迁移拍=v1 自带账位；此后=在役续读位）——
+ *      堵「v1 在 v2 接管后重启 → 共享 state 无游标 → v1 全量重放」的事故类（12-01 生产实录，
+ *      106 行积压灌进 v1 顶出 88，观察面误读为 v2 单拍摆幅 78）。核（body-v2.mjs）零改动：
+ *      三重钳位本就盖住首拍路径（生产法证：v2 全天 dayMoodEventSum=0、echo 全零、零事件消费），
+ *      事故机制在壳侧游标账，不在核内。钉：test/body-host-firstbeat.test.mjs（配对新文件）。
+ *
  * 崩溃窗（诚实记档，v1 同款窗口）：词汇行先落、状态与游标后落——中间断电，下一拍重跑同一
  * 四元组（确定性，状态不跳），快层词汇可能重复一行（v1 noteEvent→save 同窗口族）；对账以
  * state.json 为准。
@@ -108,6 +117,13 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
 
   // ---- 读状态（v1 → 迁移；v2 原样；缺文件 → 迁移默认态）----
   let prevState
+  // R9 接管首拍钳位修复（2026-12-01）：v1 自带的 mood-events 续读位。migrateStateV1toV2 有意丢弃
+  // 游标（设计稿 §9 迁移丢弃面——游标随适配层走侧账），但 state.json 是 v1 仍在读的共享账：
+  // v1 在 v2 接管后再被拉起，读到被剥掉游标的 state → 游标兜 0 → mood-events 全量重放进 v1。
+  // 12-01 生产实录（19:29:58，一天内 v1 两次重启）：迁移后壳写回纯 v2 形状 state（游标剥掉）→
+  // v1 重启读它 → 106 行积压 sprout 一次灌进 v1，mood 被顶到 88 又写回混合形状 state——
+  // 观察面「88→9.6 单拍摆幅 78」的读数假象即此。这里先接住 v1 的账位，写回处随拍落回共享 state。
+  let v1Cursor = null
   if (existsSync(stateFile)) {
     let raw = null
     try {
@@ -115,8 +131,16 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
     } catch (err) {
       throw new Error(`body-host：state.json 在但读不出（${String(err?.message ?? err).slice(0, 120)}）——文件在但读不出是事故（〇-B L60），托管拍拒绝盲跑。`)
     }
-    prevState = raw && Number(raw.v) === 2 ? raw : migrateStateV1toV2(raw, t, daySeed)
-    if (raw && Number(raw.v) !== 2) log('body-host：state.json 是 v1 形状——migrateStateV1toV2 迁移（读数零跳变口径，C0-9）。')
+    if (raw && Number(raw.v) === 2) {
+      prevState = raw
+    } else {
+      if (raw && typeof raw === 'object') {
+        const c = Number(raw.moodEventsConsumed)
+        if (Number.isFinite(c) && c > 0) v1Cursor = Math.floor(c)
+      }
+      prevState = migrateStateV1toV2(raw, t, daySeed)
+      log('body-host：state.json 是 v1 形状——migrateStateV1toV2 迁移（读数零跳变口径，C0-9）。')
+    }
   } else {
     prevState = migrateStateV1toV2(null, t, daySeed)
     log('body-host：state.json 不在——按合法首次启动起默认态（L60 判据）。')
@@ -135,6 +159,11 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
     const probe = readMoodEvents(moodFile, 0)
     if (probe.blocked) {
       sidecar.moodCursorNeedsCalibration = true
+      // R9 接管首拍钳位修复（2026-12-01）：拨尾没拨成 = 本拍绝不消费——此处必须把 blocked 置真。
+      // 旧代码漏置：落进下方 `if (!blocked)` 会拿 cursor=0（侧账不在 → 兜 0）再读一次，探针读不动、
+      // 同拍增量读得动的窗口里（v1 还活着写文件的竞态形状，12-01 生产实录形状）= mood-events 整文件
+      // 从 0 重放进接管首拍。拨尾失败就零事件走动力学，旗已挂、下拍校准（校准路同款语义）。
+      blocked = true
       log('body-host：接管首拍 mood-events 读不动（挂校准旗）——真话记档。')
     } else {
       cursor = probe.nextIndex
@@ -197,7 +226,17 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
     const ev = makeEvent(String(u.kind ?? ''), String(u.text ?? ''), Number(u.at) || t, u.bucket ? { bucket: u.bucket } : undefined)
     if (ev && appendEvent(eventsOut, ev)) written++
   }
-  atomicWriteJson(stateFile, state)
+  // R9 接管首拍钳位修复（2026-12-01）：moodEventsConsumed 随拍回写共享 state.json（v1 兼容字段）。
+  // 口径（「接管不重放历史」对两台引擎同时成立）：
+  //   · 迁移拍 = v1 自带账位（v1 没吃完的行仍是 v1 的——「v1 期间的事件是 v1 模型该消化的」；
+  //     v1 缺账位才退本拍游标）；壳自己的侧账照旧独立拨尾，v2 侧历史不重放语义零变化；
+  //   · 此后每拍 = 在役续读位 max(盘上现值, 本拍游标)——盘上账线被 v1 并发推进时以 v1 为准，
+  //     绝不把账线拨回去（拨回去 = v1 再拉起重放）；
+  //   · 只落盘、不进返回值：返回 state 保持核出口逐位原样（C0-12 双喂钉比对面零变化）。
+  //   生产注记：现役 state.json 已带 moodEventsConsumed=107（v1 混合写回的遗产，normalizeState
+  //   逐拍透传）——本修复把这条生命线从「事故遗产」变成「每拍显式回写」，fresh 迁移不再裸奔。
+  const sharedCursor = v1Cursor != null ? v1Cursor : Math.max(Math.floor(Number(prevState?.moodEventsConsumed) || 0), cursor)
+  atomicWriteJson(stateFile, { ...state, moodEventsConsumed: sharedCursor })
   atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记）' })
   if (written) log(`body-host：快层词汇 ${written} 条落 ${eventsOut}；五驱力已写回 state.json（本拍消费 ${rows.length} 行 mood-events）。`)
   return { ran: true, state, utterances: utterances ?? [], events: tickEvents, daySeed, consumed: rows.length, seeded: firstHostedTick } // events 含 R9 topup（本拍喂核的完整归一事件流）
