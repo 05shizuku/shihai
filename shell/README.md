@@ -118,3 +118,26 @@ node --test shell/test/
 的既有夹具常数：0733390 = R7 批 C 提交短哈希（审计总账引用，R3A-011 族规）/ 1766966400 =
 transport.test OneBot mock 秒级时间戳 / 128000 = urge.test contextWindow 常数——三发命中均
 非批 D 文件引入，收口补记）；批 D 新文件 `git add -N` 进扫零命中。
+
+## 批 D 增量：模型密钥配置区（R6 壳批 D 密钥配置，R8）
+
+维护者点名的「配置 key 的地方」：页上填 key 保存，**不用手改 `credentials.json`**。
+
+| 件 | 文件 | 一句话 |
+|---|---|---|
+| 页面区 | `shell/web/index.html`（追加「模型密钥」`<details>` 折叠面板） | 每通道一行：凭证键名 / describe 状态（配了·缺）/ password 输入框（`autocomplete=off`）/ 保存按钮 / 回执行；深夜底色家族沿用本页 input+btn 样式；**不回显任何已有值**（留空 = 不改），保存成功即清空输入框 |
+| 路由 | `shell/web.mjs`（追加两条）+ `server.mjs`（挂载处多传 `cfg` / `credentials`） | `GET /web/credentials` 状态面（每行只报 describe + 形状 kind，**响应无值**）；`POST /web/credentials {channel, apiKey}` 写面：鉴权同款 cookie/`X-Shihai-Token` → channel 必在 `config.channels` 的 credential 集内 → apiKey 非空且 ≤ 512 → `credentials.set()` → 回执 `{hot, restartRequired, status}` |
+| 凭证写面 | `shell/config.mjs`（`loadCredentials` 增 `set(key, value)`） | **重读现文件 → merge → atomicWriteJson(0600)**：别处追写的键不被本进程旧快照覆盖；同键整条替换为 `{apiKey}`（读取侧 token 优先，两字段并存会让旧值复活）；写盘成功后才动内存 |
+| 测试 | `shell/test/web.test.mjs`（追加 3 钉） | 写入钉（401 无凭 / 坏通道名·空·超长 400 / 盘上形状 / merge 不覆盖 / GET 零值 / 日志零值）+ 热生效钉 + 页面钉 |
+
+**热生效结论（核对，不是猜）**：`model-channel.mjs` 的 `attemptWithRetry` **每次调用都现取**
+`credentials.channels[ch.credential]`，凭证对象是 `createChannel` 闭包持有的同一引用、壳生命周期内
+不换对象 → `set()` 落盘后同步内存即**热生效**，下一次模型调用用新值，**不需要重建通道、不需要重启
+壳**（不选「重建 channel」的理由：会丢熔断/冷却状态 breakerUntil/active，代价更大）。页面文案只照
+服务端响应里的 `hot` / `restartRequired` 说，服务端哪天换成要重启的形态，页面改一个字即如实改口。
+
+纪律：页面不回显、日志零值（只记「通道 X 已更新（describe：配了）」）、share-check 密钥形值零命中
+（测试一律 `TEST_` 假 key）。Windows 权限口径：`atomicWriteJson` 的 0600 是 POSIX 位，Windows 上
+真正管用的是 ACL，而它随 `<shellDir>` 继承——**不放松**（不新增 principal、不放宽既有 ACE），与
+`clear()` / `web-token.json` 写盘同一条既有口径；收紧到单账户（`icacls /inheritance:r`）留部署日
+（`TODO-DEPLOY-ACL`）。

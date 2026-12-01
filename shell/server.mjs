@@ -215,8 +215,12 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
    * <shellDir>/web-token.json 0600，首启生成、删掉即轮换）。数据面 GET /web/session（册尾回放，
    * cookie 或 X-Shihai-Token 头）。cookie 名 shihai_shell_token 与服务的 shihai_token 刻意不同名
    * （cookie 不隔离端口，同主机两服务同名会互相踩）。/chat 仍走批 A 形状（页面显式传 scene，
-   * 受众显式传参 §0.3）；路由细节与显示面纪律见 web.mjs 头注。 */
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log })
+   * 受众显式传参 §0.3）；路由细节与显示面纪律见 web.mjs 头注。
+   * R8 壳批 D 延伸增量：模型密钥区（维护者点名的「配置 key 的地方」）——GET/POST /web/credentials
+   * 挂同一条鉴权闸（cookie / X-Shihai-Token 头）；写面落 credentials.set()（重读现文件→merge→原子写
+   * 0600）+ 内存同步。凭证对象是 createChannel 闭包持有的**同一引用**、每次调用现取（model-channel
+   * attemptWithRetry），所以保存即**热生效**：不重建通道、不重启壳（依据见 web.mjs 头注「热生效」）。 */
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials })
 
   /* ---------------- HTTP 面 ---------------- */
 

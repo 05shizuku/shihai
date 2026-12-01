@@ -40,6 +40,35 @@
     background:transparent; color:var(--ink); cursor:pointer; transition:all .15s;
     text-decoration:none; display:inline-flex; align-items:center; flex:none; }
   .btn:hover { background:rgba(108,92,231,.16); }
+  /* R8 壳批 D 延伸：模型密钥区（折叠面板；表单样式随本页 .btn / input 家族） */
+  #keys { position:fixed; top:58px; right:12px; z-index:25; }
+  #keys > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
+  #keys > summary::-webkit-details-marker { display:none; }
+  #keys[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
+  #keys .pane { margin-top:8px; width:min(92vw, 392px); max-height:min(62vh, 520px); overflow-y:auto;
+    padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
+    backdrop-filter:blur(8px); scrollbar-width:thin; }
+  #keys .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
+  #keys .hint code { font-size:10.5px; color:#9fb3ff; }
+  .krow { display:grid; grid-template-columns:1fr auto; gap:6px 8px; padding:9px 0;
+    border-top:1px solid rgba(108,92,231,.18); }
+  .krow:first-child { border-top:0; }
+  .kname { font-size:12.5px; color:var(--ink); word-break:break-all; line-height:1.4; }
+  .ksub { font-size:10.5px; color:var(--dim); }
+  .kstat { font-size:11px; justify-self:end; align-self:center; white-space:nowrap; }
+  .kstat.ok { color:var(--ok); } .kstat.miss { color:var(--warn); }
+  .kin { grid-column:1 / -1; width:100%; font-size:13px; padding:6px 9px; border-radius:8px;
+    border:1px solid var(--line); background:rgba(255,255,255,.05); color:var(--ink);
+    font-family:inherit; outline:none; }
+  .kin:focus { border-color:rgba(108,92,231,.75); }
+  .kin::placeholder { color:var(--dim); }
+  .kfoot { grid-column:1 / -1; display:flex; align-items:center; gap:8px; }
+  .kmsg { flex:1; font-size:11px; color:var(--dim); line-height:1.45; word-break:break-word; }
+  .kmsg.bad { color:var(--warn); }
+  .ksave { font-size:11.5px; padding:5px 11px; border-radius:8px; border:1px solid rgba(108,92,231,.55);
+    background:rgba(108,92,231,.18); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
+  .ksave:hover { background:rgba(108,92,231,.32); }
+  .ksave:disabled { opacity:.45; cursor:default; }
   #flow { position:fixed; top:52px; bottom:0; left:0; right:0; overflow-y:auto; padding:14px 12px 120px;
     scrollbar-width:thin; }
   #flow::-webkit-scrollbar { width:6px; } #flow::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
@@ -81,6 +110,16 @@
   <a class="btn" id="star" href="#" target="_blank" rel="noopener" title="识海星图（服务 /ui?token= 入口，新开页）">星图</a>
 </div>
 <div id="flow"></div>
+<!-- R8 壳批 D 延伸：模型密钥区（维护者点名的「配置 key 的地方」——页上填 key 保存，不用手改 credentials.json）。
+     纪律：只报 describe（配了/缺），**不回显任何已有值**；输入框 password 型 + autocomplete=off；
+     保存回执照服务端 hot/restartRequired 字段如实说「热生效」还是「重启壳生效」。 -->
+<details id="keys">
+  <summary class="btn" title="模型密钥：每通道一行，填 key 保存即写 credentials.json（页面不回显已有值——只报配没配）">模型密钥</summary>
+  <div class="pane">
+    <div class="hint">填 key → 保存 → 写 <code>credentials.json</code>（0600，日志零值）。页面只报「配了 / 缺」，不回显已有值；留空 = 不改。</div>
+    <div id="keyrows"><div class="hint">展开后读通道…</div></div>
+  </div>
+</details>
 <div id="bar">
   <textarea id="in" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
   <button id="send">送出</button>
@@ -239,6 +278,109 @@ async function pollHealth() {
     document.getElementById('htext').textContent = '壳够不着';
   }
 }
+
+/* ---------------- R8 壳批 D 延伸：模型密钥区（GET/POST /web/credentials，describe 语义零值） ----------------
+   页面纪律：不回显任何已有值（服务端只给「配了/缺」）；输入框 password 型 + autocomplete=off；
+   保存成功即清空输入框（值不在 DOM 里多留一刻）；回执文案只照服务端 hot/restartRequired 说。 */
+const keysPanel = document.getElementById('keys');
+const keyRows = document.getElementById('keyrows');
+let keysLoading = false;
+
+function keyRow(row) {
+  const wrap = el('div', 'krow');
+  wrap.appendChild(el('div', 'kname', row.credential));
+  const sub = el('div', 'ksub', [row.channel && row.channel !== row.credential ? row.channel : '', row.api, row.model].filter(Boolean).join(' · '));
+  wrap.appendChild(sub);
+  const st = el('span', 'kstat ' + (row.status === '配了' ? 'ok' : 'miss'), row.status === '配了' ? '配了' : '缺');
+  wrap.appendChild(st);
+
+  const input = document.createElement('input');
+  input.type = 'password';          // 值不进明面
+  input.className = 'kin';
+  input.autocomplete = 'off';       // 浏览器不记忆、不自动填
+  input.setAttribute('autocomplete', 'off');
+  input.spellcheck = false;
+  input.placeholder = row.status === '配了' ? '新 key（留空 = 不改）' : '填 key…';
+  wrap.appendChild(input);
+
+  const foot = el('div', 'kfoot');
+  const btn = el('button', 'ksave', '保存');
+  btn.type = 'button';
+  const msg = el('div', 'kmsg', '');
+  const fire = () => saveKey(row.credential, input, btn, st, msg);
+  btn.addEventListener('click', fire);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fire(); } });
+  foot.appendChild(msg);
+  foot.appendChild(btn);
+  wrap.appendChild(foot);
+  return wrap;
+}
+
+async function saveKey(channel, input, btn, st, msg) {
+  const key = String(input.value || '').trim();
+  if (!key) { msg.className = 'kmsg bad'; msg.textContent = '键不能为空（留空 = 不改）——要清凭走清凭路径。'; return; }
+  btn.disabled = true;
+  msg.className = 'kmsg';
+  msg.textContent = '保存中…';
+  try {
+    const res = await fetch('/web/credentials', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ channel, apiKey: key }), // 值只上行，不进 DOM/URL/控制台
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!data) { msg.className = 'kmsg bad'; msg.textContent = '回执不是 JSON（HTTP ' + res.status + '）——真话在服务端日志。'; return; }
+    if (res.status === 401) { msg.className = 'kmsg bad'; msg.textContent = '会话过期：带 ?token= 重开本页再存。'; return; }
+    if (data.ok !== true) {
+      msg.className = 'kmsg bad';
+      msg.textContent = data.error || data.note || ('没存上（HTTP ' + res.status + '）');
+      return;
+    }
+    input.value = ''; // 保存成功即清空——值不在 DOM 里多留一刻（页面不回显）
+    st.className = 'kstat ok';
+    st.textContent = data.status || '配了';
+    msg.className = 'kmsg';
+    // 如实：热生效还是重启生效，服务端说了算（页面不自己编）
+    msg.textContent = data.hot === true && data.restartRequired !== true
+      ? '已保存（热生效）——下一次模型调用即用新值。'
+      : '已保存（重启壳生效）——壳重启后生效。';
+  } catch (e) {
+    msg.className = 'kmsg bad';
+    msg.textContent = '壳连不上：' + (e && e.message ? e.message : e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadKeys() {
+  if (keysLoading) return;
+  keysLoading = true;
+  try {
+    const res = await fetch('/web/credentials');
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    keyRows.textContent = '';
+    if (res.status === 401) { keyRows.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true) {
+      keyRows.appendChild(el('div', 'hint', (data && (data.error || data.note)) || ('读不出通道（HTTP ' + res.status + '）')));
+      return;
+    }
+    const rows = data.channels || [];
+    if (!rows.length) { keyRows.appendChild(el('div', 'hint', 'config 里没有点名凭证的通道。')); return; }
+    for (const row of rows) keyRows.appendChild(keyRow(row));
+    if (data.hot !== true && data.restartRequired === true) {
+      keyRows.appendChild(el('div', 'hint', '（本壳：保存后需重启壳生效。）'));
+    }
+  } catch (e) {
+    keyRows.textContent = '';
+    keyRows.appendChild(el('div', 'hint', '壳连不上：' + (e && e.message ? e.message : e)));
+  } finally {
+    keysLoading = false;
+  }
+}
+
+keysPanel.addEventListener('toggle', () => { if (keysPanel.open) loadKeys(); });
 
 sendBtn.addEventListener('click', sendFlow);
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px'; });

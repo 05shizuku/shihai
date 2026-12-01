@@ -8,6 +8,14 @@
  *   · 刷新不失史钉：册尾回放**每次读盘**（直写进账文件的行照样回放——盘上是唯一事实）；
  *   · 零依赖钉（无新增 node_modules / 单文件无外链无构建）+ 移动端最小样式钉（viewport）；
  *   · web-token 轮换钉（删文件重启 → 旧会话 401）+ 建不出 fail-closed 钉（页面 503，壳其余照役）。
+ * R8 壳批 D 延伸增量（模型密钥区，维护者点名的「配置 key 的地方」）：
+ *   · 写入钉：POST /web/credentials 无鉴权 401；坏通道名 / 空 key / 超长 key 400；成功 → 盘上形状
+ *     {"v":1,"channels":{"<键>":{"apiKey":"…"}}}，重读现文件→merge（别处键不被覆盖），同键只留 apiKey；
+ *     GET 只报 describe（配了/缺），**响应与日志零值**（key 不回显、进日志的只有键名）。
+ *   · 热生效钉：页上改 key 后**不重启壳**，下一次模型调用即带新值（依据 model-channel.mjs 每次调用
+ *     现取 credentials.channels——通道对象不必重建）。
+ *   · 页面钉：折叠面板 + password 输入 + autocomplete=off + 保存打 POST /web/credentials。
+ *   一切值都是 TEST_ 假 key；真账/生产服务/在跑的壳（12742）零触碰。
  * 绝不碰真账/生产：一切在 mkdtemp 临时目录；服务/模型全夹具（批 A e2e 同款）。
  */
 
@@ -349,4 +357,145 @@ test('fail-closed 钉：web-token 建不出（同名目录占位）→ 页面 50
     await shell.close()
     cleanup(home)
   }
+})
+
+/* ================= R8 壳批 D 延伸：模型密钥区（页面填 key 保存，不用手改 credentials.json） ================= */
+
+/** 密钥区专用夹具：凭证文件里多放一个「别处追写的键」，钉 merge 不覆盖（值全是 TEST_ 假串）。 */
+async function startShellWithKeys() {
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
+  atomicWriteJson(
+    join(shellDir, 'credentials.json'),
+    { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' }, 'other-key': { apiKey: 'TEST_OTHER_KEY_KEEP' } } },
+    0o600,
+  )
+  const shell = await startShell({ home, port: 0, echo: false })
+  return { home, shellDir, shell }
+}
+
+/* ---------------- ⑧ 写入钉：鉴权 / 形状校验 / 盘上形状（merge 不覆盖）/ 零值 ---------------- */
+
+test('模型密钥写入钉：401 无凭；坏通道名/空 key/超长 400；写盘形状对（merge 不覆盖别处键）；GET 只报配没配、日志零值', async () => {
+  const stack = await startShellWithKeys()
+  const KEY = 'TEST_KEY_PAGE_WRITE_0001' // 明显的假 key（判官③：新代码零真值）
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    const credFile = join(stack.shellDir, 'credentials.json')
+    const before = JSON.parse(readFileSync(credFile, 'utf8'))
+
+    // ① 无鉴权 → 401（写面与数据面同一条闸，fail-closed）
+    const bare = await request(stack.shell.port, 'POST', '/web/credentials', { body: { channel: 'deepseek-account', apiKey: KEY } })
+    assert.equal(bare.status, 401)
+    assert.match(bare.json.error, /令牌缺失/)
+    assert.equal(JSON.parse(readFileSync(credFile, 'utf8')).channels['deepseek-account'].token, 'TEST_TOKEN_E2E', '无凭绝不落盘')
+    // 错令牌同样 401
+    const wrongToken = await request(stack.shell.port, 'POST', '/web/credentials', {
+      headers: { cookie: 'shihai_shell_token=WRONG' },
+      body: { channel: 'deepseek-account', apiKey: KEY },
+    })
+    assert.equal(wrongToken.status, 401)
+
+    // ② 形状校验：坏通道名 / 空 key / 超长 key → 400（且都不落盘）
+    const badChannel = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'nope-channel', apiKey: KEY } })
+    assert.equal(badChannel.status, 400)
+    assert.match(badChannel.json.error, /不在 config\.channels 的凭证集内/, '不认识的键不写（不替人凭空造凭证）')
+    const emptyKey = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: '   ' } })
+    assert.equal(emptyKey.status, 400)
+    assert.match(emptyKey.json.error, /为空/)
+    const longKey = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: 'TEST_' + 'x'.repeat(600) } })
+    assert.equal(longKey.status, 400)
+    assert.match(longKey.json.error, /超长/, '长度只报档位，不回显值')
+    const notJson = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: 'channel=deepseek-account&apiKey=x' })
+    assert.equal(notJson.status, 400)
+    assert.equal(JSON.parse(readFileSync(credFile, 'utf8')).channels['deepseek-account'].token, 'TEST_TOKEN_E2E', '坏形状一次都没写盘')
+
+    // ③ 正路：写入正确形状 + 热生效回执（回执不带值）
+    const ok = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: KEY } })
+    assert.equal(ok.status, 200, ok.raw)
+    assert.equal(ok.json.ok, true)
+    assert.equal(ok.json.channel, 'deepseek-account')
+    assert.equal(ok.json.status, '配了')
+    assert.equal(ok.json.hot, true, '热生效（通道每次调用现取凭证——不重建通道、不重启壳）')
+    assert.equal(ok.json.restartRequired, false)
+    assert.doesNotMatch(ok.raw, new RegExp(KEY), '回执不回显 key')
+
+    const after = JSON.parse(readFileSync(credFile, 'utf8'))
+    assert.equal(after.v, 1)
+    assert.deepEqual(after.channels['deepseek-account'], { apiKey: KEY }, '同键只留 apiKey（token 优先会让旧值复活）')
+    assert.deepEqual(after.channels['other-key'], before.channels['other-key'], '重读现文件→merge：别处追写的键不被覆盖')
+    // 写盘走原子写（0600 口径）：不留 .tmp 残片
+    assert.equal(existsSync(`${credFile}.tmp`), false)
+
+    // ④ GET 只报 describe：配了/缺 + 键名/通道名，绝无值；未知通道不出行（行只来自 config.channels）
+    const view = await request(stack.shell.port, 'GET', '/web/credentials', { headers: { cookie } })
+    assert.equal(view.status, 200)
+    assert.equal(view.json.ok, true)
+    assert.equal(view.json.hot, true)
+    assert.equal(view.json.maxKeyLength, 512)
+    assert.deepEqual(view.json.channels.map((c) => c.credential), ['deepseek-account'], '行 = config.channels 点名的凭证键（去重）')
+    assert.equal(view.json.channels[0].status, '配了')
+    assert.equal(view.json.channels[0].kind, 'apiKey')
+    assert.doesNotMatch(view.raw, new RegExp(KEY), '状态面不回显 key')
+    assert.doesNotMatch(view.raw, /TEST_OTHER_KEY_KEEP/, '未点名通道的键不进状态面')
+    // 无凭 GET 也拒
+    assert.equal((await request(stack.shell.port, 'GET', '/web/credentials')).status, 401)
+
+    // ⑤ 日志零值：只记「通道 X 已更新」，值一个字都不进日志
+    const logText = readFileSync(join(stack.shellDir, 'shell.log'), 'utf8')
+    assert.match(logText, /模型密钥：通道 deepseek-account 已更新（describe：配了）/, '日志只记键名与 describe')
+    assert.doesNotMatch(logText, new RegExp(KEY), '日志零值（§0.6）')
+    assert.doesNotMatch(logText, /TEST_OTHER_KEY_KEEP/, '日志零值（别处的键也不进日志）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+/* ---------------- ⑨ 热生效钉：页上改 key → 不重启壳，下一轮模型调用即用新值 ---------------- */
+
+test('热生效钉：页上改 key → 不重启壳，下一次模型调用即带新值（通道每次调用现取凭证）', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    const first = await request(stack.shell.port, 'POST', '/chat', { body: { text: '在吗', scene: WEB_SCENE } })
+    assert.equal(first.json.ok, true, JSON.stringify(first.json))
+    assert.equal(stack.model.hits.at(-1).headers['x-dsh-auth-token'], 'TEST_TOKEN_E2E', '首轮用壳启动时读到的凭证')
+
+    const save = await request(stack.shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: 'TEST_KEY_HOT_0002' } })
+    assert.equal(save.json.ok, true, save.raw)
+
+    const second = await request(stack.shell.port, 'POST', '/chat', { body: { text: '再说一句', scene: WEB_SCENE } })
+    assert.equal(second.json.ok, true, JSON.stringify(second.json))
+    assert.equal(stack.model.hits.at(-1).headers['x-dsh-auth-token'], 'TEST_KEY_HOT_0002', '热生效：不重启壳，下一轮就用新 key')
+    // 盘上同形（会话账照落、壳进程没换）
+    const onDisk = JSON.parse(readFileSync(join(stack.shellDir, 'credentials.json'), 'utf8'))
+    assert.equal(onDisk.channels['deepseek-account'].apiKey, 'TEST_KEY_HOT_0002')
+    assert.equal(onDisk.channels['deepseek-account'].token, undefined, '旧值不复活')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+/* ---------------- ⑩ 页面钉：模型密钥折叠面板（password 输入 + autocomplete=off + 不回显） ---------------- */
+
+test('模型密钥区页面钉：折叠面板 + 每通道一行 + password 输入 + autocomplete=off + 保存打 POST /web/credentials', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  assert.match(html, /<details id="keys">/, '折叠面板（details/summary，不占对话面）')
+  assert.match(html, /模型密钥/, '面板名 = 维护者点名的「配置 key 的地方」')
+  assert.match(html, /credentials\.json/, '面板说明点了落点文件（写面不神秘）')
+  assert.match(html, /input\.type = 'password'/, '输入框 password 型（值不进明面）')
+  assert.match(html, /input\.setAttribute\('autocomplete', 'off'\)/, '密钥输入框 autocomplete=off')
+  assert.match(html, /fetch\('\/web\/credentials'/, '保存走 POST /web/credentials')
+  assert.match(html, /method: 'POST'/)
+  assert.match(html, /已保存（热生效）/, '回执如实说热生效')
+  assert.match(html, /已保存（重启壳生效）/, '备路文案也在（服务端说重启才照重启说——不撒谎的通道）')
+  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN/, '页面源码零真值（隐私随仓公开）')
+  // 仍然零依赖（本增量不得引入外链/构建）
+  assert.doesNotMatch(html, /<script\s+src=/i)
+  assert.doesNotMatch(html, /<link\s/i)
 })

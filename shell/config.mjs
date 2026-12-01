@@ -20,6 +20,8 @@
  *   sessions.mjs；toolTimeoutMs/toolReceiptMaxBytes → tools.mjs；syncTimeoutMs → server.mjs +
  *   agent-loop.mjs；breakerMinutes/cooldownMinutes/maxSwitches → model-channel.mjs；
  *   transport/urgeStatePath → 批 C 消费（本批只存不用，生效面=批 C 接线）。
+ *   credentials.json 写面（R8 壳批 D 延伸增量）→ credentials.set() ← shell/web.mjs POST /web/credentials
+ *   （页上填 key 保存；写盘 merge + 内存热生效，见 set() 头注；TODO-DEPLOY-ACL：Windows ACL 收紧留部署日）。
  */
 
 import { homedir } from 'node:os'
@@ -130,10 +132,12 @@ export function sanitizeConfig(raw) {
 }
 
 /**
- * 凭证读取（fail-closed，§0.6）。返回 { file, channels, describe, clear }：
+ * 凭证读取（fail-closed，§0.6）。返回 { file, channels, describe, clear, set }：
  *   · 任何一层失败 → 抛 CredentialsError，message 只含层位与文件名，零值。
  *   · describe(key) → '配了' | '缺'（describe 语义：报配没配，永不报值——dsh-credentials-local 先例）。
  *   · clear(key)：401 清凭（§0.6/#19）——重写凭证文件去掉该键（原子写 0600），返回是否清了。
+ *   · set(key, value)：R8 壳批 D 延伸——Web 页「模型密钥」区的落点（配置键消费点：
+ *     shell/web.mjs POST /web/credentials）。见方法头注。
  */
 export class CredentialsError extends Error {}
 
@@ -177,6 +181,45 @@ export function loadCredentials(shellDir) {
       } catch { /* parsed.channels 已验过是对象 */ }
       atomicWriteJson(file, parsed, 0o600)
       return true
+    },
+    /**
+     * 凭证写入（R8 壳批 D 延伸：维护者点名的「配置 key 的地方」——页上填 key 保存，不用手改
+     * credentials.json）。口径：
+     *   · **重读现文件 → merge → atomicWriteJson(0600)**：别处追写的键（别的壳实例/手工改）不被本进程
+     *     启动时的旧快照覆盖（clear() 同族风险，这里正面避免）。
+     *   · **写盘成功后才动内存**；内存账（channels + parsed）与盘对齐——已加载的通道对象不必重建：
+     *     model-channel.mjs:370 每次调用都现取 `credentials.channels[ch.credential]`，所以内存更新
+     *     即**热生效**（下一步模型调用用新值，不用重启壳、不用重建 channel）。盘写失败则抛、内存不动
+     *     （内存与盘不一致 = 假热生效，宁失败不撒谎）。
+     *   · 同键整条替换为 {apiKey}：读取侧 token 优先（见上），两个字段并存会让旧 token 复活。
+     *   · 隐私：只回键名；错误文案零值（长度档位由调用方钳域，值永不进日志/回执）。
+     *   · Windows 权限：atomicWriteJson 用 mode 0600 打开临时文件再 rename —— POSIX 位在 Windows 上只
+     *     决定只读位，真正管用是 ACL，而 ACL 随 <shellDir> 继承：**不放松**（不新增 principal、不放宽
+     *     既有 ACE），与 clear() / web-token.json 写盘同一条既有口径。收紧到单账户
+     *     （icacls /inheritance:r /grant:r）留部署日——见 TODO-DEPLOY-ACL。
+     */
+    set(key, value) {
+      const k = String(key ?? '').trim()
+      const v = typeof value === 'string' ? value.trim() : ''
+      if (!k) throw new CredentialsError('凭证键为空——不写（通道名必给）。')
+      if (!v) throw new CredentialsError('凭证值为空——空值等于没配，不写（不假装配了）。')
+      let next = { v: 1, channels: {} }
+      try {
+        const rawNow = readFileSync(file, 'utf8')
+        const parsedNow = JSON.parse(rawNow.charCodeAt(0) === 0xfeff ? rawNow.slice(1) : rawNow) // BOM 剥离同读取侧
+        if (parsedNow && typeof parsedNow === 'object' && !Array.isArray(parsedNow)) {
+          next = parsedNow
+          if (!next.channels || typeof next.channels !== 'object' || Array.isArray(next.channels)) next.channels = {}
+        }
+      } catch { /* 盘上此刻读不出/不在：以本次写入重建结构（壳启动时已验过文件在，这里是补写路径） */ }
+      next.channels[k] = { apiKey: v }
+      if (!next.v) next.v = 1
+      atomicWriteJson(file, next, 0o600)
+      // 内存账对齐（clear() 后续写盘用的是 parsed 快照——不换掉它会把别处追写的键写丢）
+      channels[k] = { kind: 'apiKey', value: v }
+      parsed.v = next.v
+      parsed.channels = next.channels
+      return { key: k, kind: 'apiKey' }
     },
   }
 }
