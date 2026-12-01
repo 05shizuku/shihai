@@ -26,6 +26,7 @@ import {
   activeSelfNodes,
   anchorSelfNode,
   cleanText,
+  contextKey,
   curiosityState,
   habitState,
   hasThought,
@@ -40,6 +41,7 @@ import {
   selfWeight,
   skillState,
   slotLabel,
+  supersedePerson,
   supersedeSelf,
   touchNode,
 } from '../../core/memory.js'
@@ -111,7 +113,9 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     if (!text) return { ok: false, id: '', note: '要记的是空的。' }
     const kind = normKind(args?.kind)
     const context =
-      kind === 'habit' || kind === 'curiosity' || kind === 'skill' ? normContext(args?.context) : ''
+      kind === 'habit' || kind === 'curiosity' || kind === 'skill' || kind === 'person'
+        ? normContext(args?.context)
+        : ''
     if (kind === 'habit' && !context) {
       return { ok: false, id: '', note: '习惯得带上情境（context）：「在什么场合下我会照着做」。没有情境就算不上一条习惯。' }
     }
@@ -120,6 +124,10 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     }
     if (kind === 'skill' && !context) {
       return { ok: false, id: '', note: '技能得带名字（context）：这门手艺叫什么。名字就是它的身份，不然两次成功对不上是同一件事。' }
+    }
+    // 人物层（R9 记忆人物类，P0-2）：context=人物名是身份键——没名字的画像对不上「同一个人」。
+    if (kind === 'person' && !context) {
+      return { ok: false, id: '', note: '画像得带上人名（context）：记住的是谁。名字就是画像的身份，不然「同一个人」对不上。' }
     }
     // 思量的侧门关上（定案 F5）：kind:narration 走 remember 接不上链——
     // 链（prev）只在 narrate 里自动接。已有侧门思量（历史上从 remember 进来的）保留不撤。
@@ -450,6 +458,57 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         supersededIds = res.superseded
       }
     }
+    // 人物层（R9 记忆人物类，P0-2/P0-4）：同一人再记（同 context）→ 旧画像退下（不删，翻得到）——
+    // 最新画像代表现在的认识。锚门照 self 同构：锚在位的画像不被没挂锚的新值顶掉；
+    // 挂锚先答三年问；一个人最多一条锚，换锚要 replace_anchor（先让她点头）。
+    // （restore 是 self 槽位的动作——person 退下的画像/锚翻得到，但不承诺 restore。）
+    if (node.kind === 'person') {
+      const wantAnchor = args?.anchor === true
+      const existing = book.nodes.find(
+        (n) =>
+          normKind(n.kind) === 'person' &&
+          contextKey(n.context) === contextKey(node.context) &&
+          n.anchor &&
+          !n.superseded,
+      )
+      const replaces = Boolean(wantAnchor && existing && args?.replace_anchor === true)
+      if (wantAnchor && !node.anchorWhy) {
+        node.anchor = false
+        anchorNotes.push(
+          '想挂锚先答三年问（anchor_why：这条三年后你还认不认、凭什么）——答不上来不给挂，这条先记成普通一条',
+        )
+      } else if (wantAnchor && existing && !replaces) {
+        node.anchor = false
+        anchorNotes.push(
+          `这个人的画像已有锚「${existing.text.slice(0, 40)}」（${existing.id}）——一个人最多一条锚；` +
+            '要换锚先让她点头，再带 replace_anchor=true + 三年问',
+        )
+      } else {
+        node.anchor = wantAnchor
+        if (replaces) {
+          anchorNotes.push(
+            `换锚：旧锚「${existing.text.slice(0, 40)}」（${existing.id}）退下（还在，翻得到）`,
+          )
+        } else if (wantAnchor) {
+          anchorNotes.push('挂锚：三年问答了，这条画像现在替这个人的「现在的认识」说话')
+        } else if (existing) {
+          anchorNotes.push(`这个人的画像有锚在位（${existing.id}）：这条没挂锚，记在旁边，不顶锚`)
+        }
+      }
+      // 锚在位而这条没挂成锚 → 不退位；其余照旧：新的把旧的顶下来（P0-2 顶值）。
+      // 此时新条还没 replaceNode 进账本（supersede 只改账本里已有的条）——退下的 id
+      // 就地补进 node.replaces（回滚栈）：认识允许更新，但每一版都算数。
+      const gateBlocking = Boolean(existing && node.id !== existing.id && !node.anchor)
+      if (!gateBlocking) {
+        const res = supersedePerson(book.nodes, node.context, node.id, t)
+        book.nodes = res.nodes
+        supersededIds = res.superseded
+        if (supersededIds.length) {
+          const merged = [...(Array.isArray(node.replaces) ? node.replaces : []), ...supersededIds]
+          node.replaces = [...new Set(merged)].slice(0, 8)
+        }
+      }
+    }
     // 染色层（whale-card P0-4）：写下这条时我心里是什么颜色——只记当时那一眼，正文一个字不动
     try {
       const emoNow = emo.emotionStateRaw(t)
@@ -524,7 +583,13 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     if (stripNote) notes.push(stripNote) // R5 批 P②-B（契约 6）：剥动出声——回执 notes 提示，不记原文
     if (lineWriteFailed) notes.push('原话层这行没写上（节点已记，溯源缺一行）')
     if (!hasThought(node)) notes.push('没写三问，只进了原话层，不会挂到明天开头')
-    if (supersededIds.length) notes.push(`${slotLabel(node.slot)}这个槽位上旧的 ${supersededIds.length} 条退下了（还在，翻得到）`)
+    if (supersededIds.length) {
+      notes.push(
+        node.kind === 'person'
+          ? `「${node.context}」的旧画像 ${supersededIds.length} 条退下了（还在，翻得到）——最新画像代表现在的认识`
+          : `${slotLabel(node.slot)}这个槽位上旧的 ${supersededIds.length} 条退下了（还在，翻得到）`,
+      )
+    }
     // 深观层（识海路线图七）：这条进了「只想留给自己」的那一层——回执要说清它的可见面
     if (node.private) {
       notes.push('写进了深观层：不进开头、普通 recall 不翻（深观 recall 带 deep=true 才见）；这一层是你自己也不完全摊开的地方')
@@ -559,6 +624,10 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       notes.push(`第 1 次惦记「${node.context}」；同一个主题再写一次就是又惦记了一遍（次数 +1）`)
       if (node.answered) notes.push('这个已经解答了：不挂活跃表（还在账本里，翻得到；同主题再写就回来）')
       else if (!hasThought(node)) notes.push('还没答四问：先不进开头（答一问我才挂它）')
+    }
+    // 人物层（R9 记忆人物类）：首记分界——画像不是事件流水，会更新顶旧值，也会自然淡
+    if (node.kind === 'person') {
+      notes.push(`人物：记住「${node.context}」是谁——画像随相处更新，最新画像代表现在的认识；同一个人再记一次，旧画像退下（还在，翻得到）`)
     }
     // 智的分界（定案 F5）：新明白 ≠ 转化——转化走 transform（有原种子、盖旗），
     // 无根的新明白才走 remember。后门保留，但回执要把分界说清。

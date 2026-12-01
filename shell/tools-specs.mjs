@@ -81,7 +81,7 @@ function toolSpecs(executes) {
         required: false,
         enum: KINDS,
         description:
-          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）。默认 fact。',
+          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）。默认 fact。',
       },
       slot: {
         type: 'string',
@@ -93,18 +93,18 @@ function toolSpecs(executes) {
         type: 'boolean',
         required: false,
         description:
-          'kind=self 专用：把这条挂成槽位的锚。挂锚必须答三年问（anchor_why）——「这条三年后我还认不认」，答不上来不给挂。一个槽最多一条锚。',
+          'kind=self / person 通用（R9 记忆人物类把锚开放给画像）：把这条挂成锚——self 是槽位的锚，person 是这个人的画像锚。挂锚必须答三年问（anchor_why）——「这条三年后我还认不认」，答不上来不给挂。一个槽／一个人最多一条锚。',
       },
       anchor_why: {
         type: 'string',
         required: false,
-        description: '三年问的回答：这条自我陈述三年后还认不认、凭什么。挂锚（anchor=true）时必填。',
+        description: '三年问的回答：这条（自我陈述／人物画像）三年后还认不认、凭什么。挂锚（anchor=true）时必填。',
       },
       replace_anchor: {
         type: 'boolean',
         required: false,
         description:
-          'kind=self 专用：槽位已有锚时换锚用（配 anchor=true + anchor_why）。换锚是大事——先让她点头，再动手。旧锚退下但能 restore 捡回来。',
+          'kind=self / person 通用：槽位／人像已有锚时换锚用（配 anchor=true + anchor_why）。换锚是大事——先让她点头，再动手。旧锚退下：self 的能 restore 捡回来；person 的不删、还翻得到。',
       },
       restore: {
         type: 'string',
@@ -118,7 +118,8 @@ function toolSpecs(executes) {
         description:
           'kind=habit 时写情境：在什么场合下我会照着做（一句短语，如「他问起记忆架构时」「每晚收工前」）。同一个情境再写一次 = 这个习惯又发生了一次；第 2 次习惯成立，第 3 次起走快通路（单独一段送到开头，不参与竞争）。' +
           'kind=curiosity 时写主题：这件事我想知道什么（一句短语）。同一个主题再写一次 = 我又惦记了一遍（次数 +1）。' +
-          'kind=skill 时写名字：这门手艺叫什么（一句短语）。同一个名字再写一次 = 又成了一次；这次所在的工作目录会记进它的情境，两种**不同**的情境各成过一次，这条技能才成立（不是碰巧）。',
+          'kind=skill 时写名字：这门手艺叫什么（一句短语）。同一个名字再写一次 = 又成了一次；这次所在的工作目录会记进它的情境，两种**不同**的情境各成过一次，这条技能才成立（不是碰巧）。' +
+          'kind=person 时写人名：记住的是谁（一句短语）。同一个人再记一次 = 画像更新：新画像顶上，旧画像退下（不删，翻得到）——最新画像代表现在的认识。',
       },
       answered: {
         type: 'boolean',

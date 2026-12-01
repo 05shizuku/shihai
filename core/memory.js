@@ -7,7 +7,7 @@
  *  3. 没写「三问」的条也能存（原话层永远收），但不会被挂到明天的开头。
  */
 
-export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom']
+export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person']
 
 import { rankByQuery, MIN_RELEVANCE } from './search.js'
 
@@ -22,6 +22,8 @@ export const KIND_LABEL = {
   curiosity: '好奇',
   narration: '思量',
   wisdom: '智',
+  /** 人物层（R9 记忆人物类）：「我认识的谁」——画像随相处更新，最新画像代表现在的认识。 */
+  person: '人物',
 }
 
 /**
@@ -270,6 +272,10 @@ export function makeNode(input = {}, now = Date.now()) {
   const src = input && typeof input === 'object' ? input : {}
   const text = cleanText(src.text)
   if (!text) return null
+  // 人物层（R9 记忆人物类，P0-2 同人判定）：context=人物名是身份键（照 self 的 slot 必填同构）——
+  // 没有名字的画像对不上「同一个人」，落不进账。加载侧（normNode→makeNode）同样挡：
+  // 缺 context 的 person 行读不进来。
+  if (normKind(src.kind) === 'person' && !normContext(src.context)) return null
   const tags = Array.isArray(src.tags)
     ? src.tags.map((t) => cleanText(t, 24)).filter(Boolean).slice(0, 8)
     : String(src.tags ?? '')
@@ -328,11 +334,13 @@ export function makeNode(input = {}, now = Date.now()) {
      * 锚在位时，没挂锚的新值顶不掉它；换锚要走 replace_anchor（旧的退下但能 restore）。
      */
     anchor:
-      normKind(src.kind) === 'self'
+      ['self', 'person'].includes(normKind(src.kind))
         ? Boolean(src.anchor) && Boolean(cleanText(src.anchorWhy ?? src.anchor_why))
         : false,
-    /** 挂锚时答的三年问：这条三年后我还认不认、凭什么。没答就是没挂锚。 */
-    anchorWhy: normKind(src.kind) === 'self' ? cleanText(src.anchorWhy ?? src.anchor_why, 400) : '',
+    /** 挂锚时答的三年问：这条三年后我还认不认、凭什么。没答就是没挂锚。
+     *  R9 记忆人物类（P0-4 锚例外通道）：锚从 self 专用通用化到 self + person 两类——
+     *  画像默认随相处淡（P0-3 通用衰减），锚留给三年后还认的。 */
+    anchorWhy: ['self', 'person'].includes(normKind(src.kind)) ? cleanText(src.anchorWhy ?? src.anchor_why, 400) : '',
     /** 这条自我陈述是被 restore 捡回来的时刻：render 要出声——捡回来没人知道等于没捡（饭桶五条）。 */
     restoredAt: normKind(src.kind) === 'self' ? Number(src.restoredAt) || 0 : 0,
     /**
@@ -341,16 +349,20 @@ export function makeNode(input = {}, now = Date.now()) {
      * 账本留痕，不许装「一直是这个」。restore 随时能捡回来。
      */
     replaces:
-      normKind(src.kind) === 'self' && Array.isArray(src.replaces)
+      ['self', 'person'].includes(normKind(src.kind)) && Array.isArray(src.replaces)
         ? src.replaces.map((t) => cleanText(t, 40)).filter(Boolean).slice(0, 8)
         : [],
     /**
      * kind='habit'：这条习惯在什么情境下发作。
      * kind='curiosity'：这个好奇的主题（身份键）。
      * kind='skill'：这个技能的名字（身份键）—— 情境另记在 contexts 里。
+     * kind='person'：这个人物的名字（身份键，R9 记忆人物类）——同一名字的画像才是同一个人。
      */
     context:
-      normKind(src.kind) === 'habit' || normKind(src.kind) === 'curiosity' || normKind(src.kind) === 'skill'
+      normKind(src.kind) === 'habit' ||
+      normKind(src.kind) === 'curiosity' ||
+      normKind(src.kind) === 'skill' ||
+      normKind(src.kind) === 'person'
         ? normContext(src.context)
         : '',
     /**
@@ -749,6 +761,37 @@ export function supersedeSelf(nodes, slot, newId, now = Date.now()) {
         .filter(Boolean)
         .sort((a, b) => (Number(b.lastAt ?? b.at) || 0) - (Number(a.lastAt ?? a.at) || 0))
       if (demoted[0]) out[i] = { ...out[i], prevSelf: demoted[0].id }
+    }
+  }
+  return { nodes: out, superseded }
+}
+
+/**
+ * 人物层（R9 记忆人物类，P0-2 顶值）：同一人再记（同 context）→ 旧画像退下。**不删**：
+ * 旧画像还在账本里、还能翻到，只是不再代表「现在的认识」——最新画像顶上来。
+ * 退下的 id 记进新条的 replaces（回滚栈）——认识允许更新，但每一版都算数。
+ * 与 supersedeSelf 同构（self 的身份键是 slot，person 的身份键是 context；
+ * self 另盖 prevSelf 章——那是「我执演化链」，画像链用 replaces 就够）。
+ * 锚门在写路径：锚在位的画像不被没挂锚的新值顶掉（照 self 的 gateBlocking 同构）。
+ */
+export function supersedePerson(nodes, context, newId, now = Date.now()) {
+  const key = contextKey(context)
+  const out = []
+  const superseded = []
+  for (const n of Array.isArray(nodes) ? nodes : []) {
+    if (n && normKind(n.kind) === 'person' && contextKey(n.context) === key && n.id !== newId && !n.superseded) {
+      const next = { ...n, superseded: true, supersededBy: newId, supersededAt: now, lastAt: n.lastAt }
+      out.push(next)
+      superseded.push(next.id)
+      continue
+    }
+    out.push(n)
+  }
+  if (superseded.length) {
+    const i = out.findIndex((n) => n && n.id === newId)
+    if (i >= 0) {
+      const merged = [...(Array.isArray(out[i].replaces) ? out[i].replaces : []), ...superseded]
+      out[i] = { ...out[i], replaces: [...new Set(merged)].slice(0, 8) }
     }
   }
   return { nodes: out, superseded }
