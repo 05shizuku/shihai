@@ -380,7 +380,7 @@ test('/sections?os=1 增量键：响应多一个 os 键（text/used/dropped）�
   assert.deepEqual(rest2, rest1, 'os=1 只是增量：sections/audience/ok/v 与缺省逐字段同')
   // os 键形状（§4.2）：{ text, used, dropped }；used 首位 = persona 行
   assert.deepEqual(Object.keys(osBody.os), ['text', 'used', 'dropped'])
-  assert.ok(typeof osBody.os.text === 'string' && osBody.os.text.length > 0, 'OS 段有正文（种子 19 条）')
+  assert.ok(typeof osBody.os.text === 'string' && osBody.os.text.length > 0, 'OS 段有正文（种子 20 条——R9 os_0020 身份纪律入池）')
   assert.equal(osBody.os.used[0], 'os_0001', 'persona 段最前（§4.4 层位）')
   assert.ok(osBody.os.used.includes('os_0002'), '恒选回话纪律行在段')
   assert.ok(!osBody.os.used.includes('os_0005'), '休眠行不进段（enabled=false）')
@@ -392,9 +392,9 @@ test('/sections?os=1 增量键：响应多一个 os 键（text/used/dropped）�
   const row = JSON.parse(logRaw[0])
   assert.deepEqual(Object.keys(row), ['at', 'audience', 'topic', 'used', 'dropped', 'rulesMtime'])
   assert.equal(row.audience, osBody.audience)
-  // 种子落户：服务首启动把 19 条从仓内种子带进 dataDir
+  // 种子落户：服务首启动把 20 条从仓内种子带进 dataDir（R9 os_0020 追加后）
   const rulesRaw = readFileSync(join(home, '.dsh-remember', 'os-rules.jsonl'), 'utf8')
-  assert.equal(rulesRaw.trim().split('\n').length, 19, 'os-rules.jsonl 种子落户 19 条')
+  assert.equal(rulesRaw.trim().split('\n').length, 20, 'os-rules.jsonl 种子落户 20 条')
 })
 
 test('/sections?os=1 受众差钉（服务面）：solo 与 group 的 os.text 差 = 群场行差；topic= 参数走交集', async (t) => {

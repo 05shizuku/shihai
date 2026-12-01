@@ -50,11 +50,11 @@ function makeRules(t, lines, name = 'os-rules.jsonl') {
 const logs = []
 const quietLog = (line) => logs.push(line)
 
-test('schema 种子自检：19 条起步，UTF-8 无 BOM，字段齐、kind 在六枚举内、id 固定位数', () => {
+test('schema 种子自检：20 条起步（R9 os_0020 追加后），UTF-8 无 BOM，字段齐、kind 在六枚举内、id 固定位数', () => {
   const raw = readFileSync(SEED, 'utf8')
   assert.equal(raw.charCodeAt(0) !== 0xfeff, true, '无 BOM（PS 5.1 事故家族纪律）')
   const lines = raw.split(/\r?\n/).filter((s) => s.trim())
-  assert.equal(lines.length, 19, '17 条拍板 + 过闸表 D3/E3 并入 = 19 条起步')
+  assert.equal(lines.length, 20, '17 条拍板 + 过闸表 D3/E3 + R9 os_0020 = 20 条起步')
   const seen = new Set()
   for (const [i, s] of lines.entries()) {
     const r = JSON.parse(s)
@@ -191,13 +191,13 @@ test('读不出真话钉④：文件在但读不出 → text 空 + dropped 事�
   assert.equal(last.dropped.length, 1)
 })
 
-test('种子落户钉：dataDir 无文件 → 从种子复制 19 条；已存在 → 永不覆盖（append-only）', (t) => {
+test('种子落户钉：dataDir 无文件 → 从种子复制 20 条；已存在 → 永不覆盖（append-only）', (t) => {
   const dir = tmpDir(t)
   const p = join(dir, 'os-rules.jsonl')
   createOsCompiler({ rulesPath: p, seedPath: SEED, log: quietLog, now: () => T })
   assert.equal(existsSync(p), true, '首启动落户')
   const seeded = readFileSync(p, 'utf8').trim().split('\n')
-  assert.equal(seeded.length, 19, '种子 19 条整份落户')
+  assert.equal(seeded.length, 20, '种子 20 条整份落户')
   assert.deepEqual(readFileSync(p, 'utf8'), readFileSync(SEED, 'utf8'), '字节级同种子')
   // 预置自定义账 → 再建编译器：不动已有文件（只增不改的起点语义）
   const dir2 = tmpDir(t)
