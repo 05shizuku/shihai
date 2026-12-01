@@ -23,8 +23,17 @@
  *                        {t:'emotion'} 是稿面名，V2-1 落核实形为 'sprout'——合并时以核为准归一）
  *     kind='praise'|'insult'|'sad' → { t:<kind> }        （v1 兼容保留的三种外部手写行，核直读）
  *     其余 kind → 丢弃（核只认归一形状；未知事件核内本来就静默忽略——core L913 同语义）
- *   三餐/加饭/漏餐/长沉默/活动事件（余额、饭点、宿主活跃）**本批不喂**（V2-3/V2-5 接线面，
- *   适配器只挂 mood-events——设计稿 §9.3 全表在 V2-3 收口时归一进同一处）。
+ *   R9 余额加饭接线（2026-12-01，V2-2 迁移丢弃面的适配层接线口——body-v2.mjs migrateStateV1toV2
+ *   头注记档「lastSeenBalance（余额是适配层输入）」由此接住）：余额读面 + 加饭检测本批补上——
+ *   每拍读余额账（v1 readBalance 同源单实现 store.js；balanceFile 缺省 join(dshHome,'.dshw-usage.json')，
+ *   dshHome=dirname(bodyHome)——v1 index.js L194 同派生；读不出 = balance null 如实，星图显示
+ *   「不知道」，不拿旧值冒充现值——维护者实测「星图 4.23 旧值、实际 9 块多」的病根即 v2 接管后
+ *   没人更新 state.lastSeenBalance）→ 对比上拍基准（v1 detectTopUp 同源 body.js：只认涨、无基准
+ *   不算、基准是零也认）→ 涨了发 {t:'topup', amount:涨额} 喂核（v1 TOPUP_TIERS 已收编进核——
+ *   档位/mood 正冲/hunger 补/「他往锅里添了饭」词汇全在核内走）→ state.lastSeenBalance 如实落账
+ *   （核 normalizeState 对 v2 状态 {...base,...p} 跨拍保留；/dsh-body/status v2.balance+v2.topUp
+ *   透传 state——服务侧零改动星图自动跟上）。金额不进日志（隐私纪律；测试全 TEST_ 夹具值）。
+ *   三餐/漏餐/长沉默/宿主活跃事件仍不喂（V2-3/V2-5 后续接线面，设计稿 §9.3 全表届时归一）。
  *
  * 崩溃窗（诚实记档，v1 同款窗口）：词汇行先落、状态与游标后落——中间断电，下一拍重跑同一
  * 四元组（确定性，状态不跳），快层词汇可能重复一行（v1 noteEvent→save 同窗口族）；对账以
@@ -32,9 +41,10 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs } from '../dsh-body/lib/body-v2.mjs'
-import { readMoodEvents, readJsonSafe, atomicWriteJson } from '../dsh-body/lib/store.js'
+import { readBalance, readMoodEvents, readJsonSafe, atomicWriteJson } from '../dsh-body/lib/store.js'
+import { detectTopUp } from '../dsh-body/lib/body.js'
 import { appendEvent, makeEvent } from '../dsh-body/lib/fast.js'
 
 /** 壳侧 tick 拍距：60 秒（R9 维护者实测「上一拍 59 分钟前」的体感=拍距太长像掉线；v1 tickMs 同款 1 分钟）。
@@ -154,8 +164,31 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
   }
   const events = rows.map(normalizeMoodEvent).filter(Boolean)
 
+  // ---- R9 余额加饭接线（V2-2 迁移丢弃面的适配层接线口；语义见头注）----
+  // 读面：v1 readBalance 同源单实现（store.js；读不出 = null 如实）。金额不进日志（隐私纪律）。
+  // balanceFile / topUpEnabled 从现役 config 原样取（rawCfg）——mergeV2Cfg 出口是纯 v2 形状
+  // （digestV1Cfg 白名单消化，v1 遗留键有意不透传），这两个是 v1 cfg 语义的适配层输入，不属 v2 过程参数。
+  const rawCfgObj = rawCfg && typeof rawCfg === 'object' ? rawCfg : {}
+  const dshHome = dirname(home)
+  const balance = readBalance(rawCfgObj.balanceFile, dshHome)
+  if (balance == null) {
+    log('body-host：余额读面——余额账读不出（balance=null 如实；星图显示「不知道」，不拿旧值冒充现值）。')
+  }
+  // 加饭检测：v1 detectTopUp 同源（body.js——只认涨、无基准不算、基准是零也认，2026-11-15 审查口径）。
+  // 基准 = prevState.lastSeenBalance（上拍落盘值；migrate 有意丢弃 → 接管首拍第一次看到只记基准不触发，
+  // 与 v1 接管同款防误判）。topUpEnabled 缺省开（v1 DEFAULTS 同款），显式 false 才关。
+  let tickEvents = events
+  if (rawCfgObj.topUpEnabled !== false) {
+    const gain = detectTopUp(prevState.lastSeenBalance, balance)
+    if (gain > 0) {
+      tickEvents = [...events, { t: 'topup', amount: gain }]
+      log('body-host：加饭检测——余额较上拍涨了，topup 事件已喂核（mood 正冲 + hunger 补；金额不进日志）。')
+    }
+  }
+
   // ---- 核 tick（同输入必同输出——C0-12；本层零数值加工）----
-  const { state, utterances } = coreTick(prevState, { nowMs: t, events, daySeed, cfg, tzOffsetMinutes: tzMin })
+  const { state, utterances } = coreTick(prevState, { nowMs: t, events: tickEvents, daySeed, cfg, tzOffsetMinutes: tzMin })
+  state.lastSeenBalance = balance // R9 余额读面落账：本拍读出什么落什么（读不出=null 如实）——星图 v2.balance 透传自此活
 
   // ---- 写回：词汇行先落（账照长）、状态原子写、游标侧账收尾（崩溃窗见头注）----
   let written = 0
@@ -167,7 +200,7 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
   atomicWriteJson(stateFile, state)
   atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记）' })
   if (written) log(`body-host：快层词汇 ${written} 条落 ${eventsOut}；五驱力已写回 state.json（本拍消费 ${rows.length} 行 mood-events）。`)
-  return { ran: true, state, utterances: utterances ?? [], events, daySeed, consumed: rows.length, seeded: firstHostedTick }
+  return { ran: true, state, utterances: utterances ?? [], events: tickEvents, daySeed, consumed: rows.length, seeded: firstHostedTick } // events 含 R9 topup（本拍喂核的完整归一事件流）
 }
 
 /**

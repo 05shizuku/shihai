@@ -59,6 +59,18 @@ function moodRow(atMs, kind, dominant, level, seedId) {
   return { at: atMs, kind, text: dominant ? '心头一暖' : '', detail: { seedId, dominant, level }, source: 'dsh-remember' }
 }
 
+/** 余额账夹具（R9 余额加饭接线）：.dshw-usage.json（v1 同源形状——store.js readBalance 只认 lastBalance）。 */
+function writeUsageFile(dshHome, lastBalance) {
+  writeFileSync(join(dshHome, '.dshw-usage.json'), JSON.stringify({ lastBalance, date: '2026-12-01' }), 'utf8')
+}
+
+/** 壳侧余额 IO 追加面摘除（R9：lastSeenBalance 由适配层落账，不属于核四元组——双喂比对时摘除）。 */
+function stripShellIo(state) {
+  const c = { ...state }
+  delete c.lastSeenBalance
+  return c
+}
+
 /** 身体家夹具：v1 state + mood-events 三行（两根 sprout + 一根 praise）+ 现役形状 config。 */
 function bodyHomeFixture() {
   const home = tempHome()
@@ -123,7 +135,9 @@ test('双喂同核一致钉（甲案验收钉 C0-12）：壳侧 tickOnce ↔ 核
     const a = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: (m) => logs.push(m) })
     // DSH 侧喂法：同一份夹具原样进核（夹具行在壳侧读盘前后不变——mood-events 只读）
     const b = feedCoreDirectly({ rawStateText, rawCfgText, moodRows: fx.rows, nowMs: T1 })
-    assert.equal(JSON.stringify(a.state), JSON.stringify(b.state), '双喂一致：状态快照逐位同（C0-12）')
+    // R9 余额加饭接线：lastSeenBalance 是壳侧 IO 追加面（读余额账落账，读不出=null 如实），
+    // 不属于核四元组——比对时摘除（核 normalizeState 对 v2 状态跨拍保留它，落账只在壳侧写）。
+    assert.equal(JSON.stringify(stripShellIo(a.state)), JSON.stringify(stripShellIo(b.state)), '双喂一致：状态快照逐位同（C0-12；壳侧余额 IO 追加面摘除后比）')
     assert.deepEqual(a.utterances, b.utterances, '双喂一致：词汇产出逐条同')
     assert.deepEqual(a.events, b.events, '双喂一致：归一事件流逐条同（适配层零数值加工）')
     assert.equal(a.daySeed, b.daySeed, '日种子同源（四元组第三元）')
@@ -181,7 +195,7 @@ test('双喂同核一致（第二拍真对位）：盘上 v2 状态 + 同增量�
     appendFileSync(join(fx.bodyHome, 'mood-events.jsonl'), JSON.stringify(more[0]) + '\n', 'utf8')
     const a2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
     const b2 = feedCoreDirectly({ rawStateText: snap2In, rawCfgText: readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'), moodRows: more, nowMs: T2 })
-    assert.equal(JSON.stringify(a2.state), JSON.stringify(b2.state), '第二拍双喂逐位同（接管后持续口径）')
+    assert.equal(JSON.stringify(stripShellIo(a2.state)), JSON.stringify(stripShellIo(b2.state)), '第二拍双喂逐位同（接管后持续口径；壳侧余额 IO 追加面摘除后比）')
     assert.deepEqual(a2.utterances, b2.utterances)
     assert.deepEqual(a2.events, b2.events)
   } finally {
@@ -352,4 +366,89 @@ test('缺参真话：bodyHome 缺 / nowMs 非法 → 拒跑（托管钟不认路
   await assert.rejects(() => tickOnce({ bodyHome: '', nowMs: T1 }), /bodyHome 缺/)
   await assert.rejects(() => tickOnce({ bodyHome: 'x', nowMs: 0 }), /nowMs/)
   await assert.rejects(() => tickOnce({ bodyHome: 'x', nowMs: '明天' }), /nowMs/)
+})
+
+// ───────────────────── R9 余额加饭接线钉（V2-2 迁移丢弃面的适配层接线口） ─────────────────────
+
+test('R9 余额读面：.dshw-usage.json 夹具 → state.lastSeenBalance；cfg.balanceFile 透传；读不出 = null 如实', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 0, moodCursorNeedsCalibration: false }, 0o600)
+    writeUsageFile(fx.home, 12.5) // TEST_ 夹具值（合成，非真账）
+    const r1 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.equal(r1.state.lastSeenBalance, 12.5, '余额读面落账 state.lastSeenBalance（v1 readBalance 同源）')
+    assert.equal(r1.state.topUpCount, 18, '第一次看到只记基准不触发（v1 detectTopUp 同款：无基准不算）')
+    // cfg.balanceFile 语义对齐（v1 cfg 同款：balanceFile 指哪读哪——store.js readBalance 单实现）
+    const alt = join(fx.home, 'alt-usage.json')
+    writeFileSync(alt, JSON.stringify({ lastBalance: 7.25 }), 'utf8')
+    const cfgRaw = JSON.parse(readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'))
+    cfgRaw.balanceFile = alt
+    atomicWriteJson(join(fx.bodyHome, 'config.json'), cfgRaw, 0o600)
+    const r2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
+    assert.equal(r2.state.lastSeenBalance, 7.25, 'cfg.balanceFile 透传（缺省 join(dshHome,.dshw-usage.json) 之外的显式路径）')
+    // 读不出 = balance null 如实（删账重拍；星图显示「不知道」，不拿旧值冒充现值）
+    rmSync(alt)
+    const r3 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T3, log: () => {} })
+    assert.equal(r3.state.lastSeenBalance, null, '读不出 = balance null 如实')
+    assert.equal(r3.state.topUpCount, 18, '读不出不是「没读到=添了」——不触发')
+  } finally {
+    cleanup(fx.home)
+  }
+})
+
+test('R9 加饭检测：余额涨 → topup 事件喂核 → topUpCount+1 + mood 正冲 + 「添了饭」词汇落账；没涨/掉不认', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 0, moodCursorNeedsCalibration: false }, 0o600)
+    writeUsageFile(fx.home, 12.5)
+    const r1 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} }) // 基准落盘拍（第一次看到不触发）
+    assert.equal(r1.state.topUpCount, 18)
+    // 涨 3 元（TEST_ 夹具值）→ 下一拍认出加饭（v1 applyTopUp 语义由核走：min:3 档 → fill 30 / mood 8 / 一勺）
+    writeUsageFile(fx.home, 15.5)
+    const r2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
+    assert.ok(r2.events.some((e) => e.t === 'topup' && e.amount === 3), 'topup 事件已喂核（amount=涨额）')
+    assert.equal(r2.state.topUpCount, 19, 'topUpCount +1')
+    assert.equal(r2.state.lastTopUp.amount, 3, 'lastTopUp.amount=涨额')
+    assert.equal(r2.state.lastTopUp.tierLabel, '一勺', '档位标签（v1 TOPUP_TIERS 收编进核）')
+    assert.equal(r2.state.lastTopUp.fill, 30, '档位 fill（min:3 档 → 30）')
+    assert.ok(r2.state.echoPos > 0, 'mood 正冲进 echo 库（Q3 机制载体）')
+    assert.ok(r2.state.mood > r1.state.mood + 5, '显示读数 mood 正冲可见（tier.mood=8 − 弹簧小动）')
+    assert.equal(r2.state.lastMeal.tier, 'topup', '加饭也记 lastMeal（核内口径）')
+    const rows = readFileSync(join(fx.bodyHome, 'body-events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((x) => JSON.parse(x))
+    const topupRows = rows.filter((x) => x.kind === 'topup')
+    assert.equal(topupRows.length, 1, '「他往锅里添了饭」词汇落 body-events（同款词汇面）')
+    assert.ok(topupRows[0].text.includes('添了饭'))
+    assert.ok(!/[0-9０-９]/.test(topupRows[0].text), '零阿拉伯数字（C0-10 硬不变量）')
+    // 没涨不认：余额不变再拍
+    const r3 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T3, log: () => {} })
+    assert.equal(r3.state.topUpCount, 19, '余额没涨不触发')
+    assert.equal(r3.state.lastSeenBalance, 15.5, '基准照实更新')
+  } finally {
+    cleanup(fx.home)
+  }
+})
+
+test('R9 开关与只认涨：cfg.topUpEnabled=false → 余额涨也不喂（余额读面照跑）；余额降如实落账不触发', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 0, moodCursorNeedsCalibration: false }, 0o600)
+    const cfgRaw = JSON.parse(readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'))
+    cfgRaw.topUpEnabled = false // v1 DEFAULTS.topUpEnabled=true 的显式关（mergeV2Cfg 深合并透传）
+    atomicWriteJson(join(fx.bodyHome, 'config.json'), cfgRaw, 0o600)
+    writeUsageFile(fx.home, 12.5)
+    await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    writeUsageFile(fx.home, 15.5)
+    const r2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
+    assert.equal(r2.state.topUpCount, 18, '开关关 → 不喂 topup（v1 同款开关）')
+    assert.equal(r2.state.lastSeenBalance, 15.5, '余额读面照跑（读面与检测面分立）')
+    // 开关开回来 + 余额降 → 只认涨不认掉，降了也如实落账
+    cfgRaw.topUpEnabled = true
+    atomicWriteJson(join(fx.bodyHome, 'config.json'), cfgRaw, 0o600)
+    writeUsageFile(fx.home, 10)
+    const r3 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T3, log: () => {} })
+    assert.equal(r3.state.topUpCount, 18, '余额降不认（只认涨）')
+    assert.equal(r3.state.lastSeenBalance, 10, '降了也是真话，如实落账')
+  } finally {
+    cleanup(fx.home)
+  }
 })
