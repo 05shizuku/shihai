@@ -37,8 +37,9 @@ import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFrom
 import { readMoodEvents, readJsonSafe, atomicWriteJson } from '../dsh-body/lib/store.js'
 import { appendEvent, makeEvent } from '../dsh-body/lib/fast.js'
 
-/** 壳侧 tick 拍距：5 分钟（设计稿 §3.0「实时 ≈5」拍；v1 tickMs 同族）。 */
-export const BODY_TICK_MS = 5 * 60_000
+/** 壳侧 tick 拍距：60 秒（R9 维护者实测「上一拍 59 分钟前」的体感=拍距太长像掉线；v1 tickMs 同款 1 分钟）。
+ *  v2 核每拍都是纯函数推进，60s 拍只是更密的采样，随机过程语义不变（dt 入参）。 */
+export const BODY_TICK_MS = 60_000
 /** 侧账文件名（游标 + 宿主元数据；住身体家，与 state.json 分柜）。 */
 const HOST_SIDECAR = 'shell-host.json'
 
