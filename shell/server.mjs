@@ -34,6 +34,9 @@ import { createChannel } from './model-channel.mjs'
 import { createTools } from './tools.mjs'
 import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
+import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
+import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
+import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -164,6 +167,46 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     type: 'message',
     action: (event) => loop.handleEvent(event),
   })
+
+  /* ---------------- R6 壳批 C 追加：主动回话 + urge 灯钩子 + 身体托管挂载位（#30 / #37 甲案） ----------------
+   * 本块为批 A 件的追加挂载位（零改动既有字节）；本批不切生产：
+   *   · urge：cfg.urgeStatePath 缺省空 = 休眠（路径进配置不进稿；并存期 reach 在 DSH 侧照役，
+   *     切换日壳才认灯）；拍为 unref 计时器，壳锁不在手（alive 假）下一拍自停——不留悬空拍。
+   *   · 身体：SHIHAI_BODY_HOME / opts.bodyHome 显式点名身体家才起拍——缺省不挂
+   *     （生产 .dsh-body 由 dsh-body v1 在役 tick，双写 state.json = 事故；切换 = 部署日）。
+   *   · 消费点清单（config.mjs 头注口径的批 C 增量）：cfg.urgeStatePath → urge-hook.mjs（本块）；
+   *     transport（桥侧指向）→ dsh-qq-bridge/lib/transport.js（部署日接线，本批模块+测试已备）。 */
+  const proactive = createProactive({ loop, log, now: () => Date.now(), onReply: null }) // onReply 去向槽：部署日接桥私聊 deliver（本批只落日志+返回）
+  bus.register({
+    name: 'shell:urge-proactive',
+    type: 'proactive',
+    action: (task) => proactive.run(task),
+  })
+  const urge = createUrgeHook({
+    cfg,
+    bus,
+    sessions,
+    proactive,
+    shellDir,
+    log,
+    now: opts.urgeNow ?? (() => Date.now()), // 测试注入口（生产缺省真钟；灯窗闸随 now 走，e2e 确定性用）
+    alive: () => instanceStillOwner(lock),
+    targetScene: String(opts.urgeTargetScene ?? '').trim(), // 测试/部署显式点名（缺省走会话账最近 qq-private 册解析）
+  })
+  urge.start({ intervalMs: opts.urgeIntervalMs })
+  const bodyHomeOpt = String(opts.bodyHome ?? process.env.SHIHAI_BODY_HOME ?? '').trim()
+  if (bodyHomeOpt) {
+    const bodyHost = startBodyHost({
+      bodyHome: bodyHomeOpt,
+      log,
+      now: () => Date.now(),
+      intervalMs: opts.bodyTickMs,
+      alive: () => instanceStillOwner(lock),
+    })
+    bodyHost.start({ immediate: true })
+  } else {
+    log('身体托管挂载位在、未接（本批不切生产）：SHIHAI_BODY_HOME / opts.bodyHome 点名身体家才起拍——生产 .dsh-body 归 v1 在役 tick。')
+  }
 
   /* ---------------- HTTP 面 ---------------- */
 

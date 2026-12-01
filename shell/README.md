@@ -1,8 +1,11 @@
-# shell —— 她自己的壳（R6 批 A：最小闭环）
+# shell —— 她自己的壳（R6 批 A：最小闭环 · 批 C：通道收编）
 
 > 施工稿：`docs/壳-施工稿.md`（§0 契约 14 条 = 本目录的施工合同）。批 A 范围 = 最小闭环：
 > 收话 → 组装 → 调模型 → 工具循环 → 回话 → 落账，全链在测试面长大；**不含** transport 桥换轴
 > （批 C）、Web 页（批 D）、OS 编译器（批 B）。
+> 批 C（通道收编）= 桥 transport 双模式模块（新文件，不接线）+ urge 灯钩子（#30）+ 身体托管
+> 适配（#37 甲案第一步）——三者本批全部**落代码 + 测试，不切生产**（桥现役 transport=dsh 照跑、
+> 生产身体 v1 照跑；切换 = 部署日）。
 
 ## 组件落点（§3.2 十二件里批 A 的十件）
 
@@ -49,3 +52,21 @@ node --test shell/test/
 ① `node --test shell/test/` 51/51；② 五套件零回归（remember 339 / bridge 122 / body 76 / reach 54 / service 9）；
 ③ 冒烟 412 / 93 / OK / 53 + smoke-client 全过；④ 考卷双门 `--gate` exit 0（dsh-remember 下勿设 DSH_HOME）；
 ⑤ `tools/share-check.mjs` exit 0（shell\ 文件 `git add -N` 进扫）。
+
+## 批 C（通道收编）落点与挂载位
+
+| 件 | 文件 | 一句话 |
+|---|---|---|
+| transport 双模式 | `dsh-qq-bridge/lib/transport.js`（**新文件，index.js 零接线**） | `dsh` = 现行为原样（挂起→prompt→认领链照役，收发闸逐字继承）；`shell` = POST 壳 `/hook/qq` 同步应答制（认领竞态族结构性消失，§2.1 注）；一场一锁（进程级登记表，同通道第二个拒立）；回滚门 = 桥配置 transport 一行回 'dsh' |
+| urge 灯钩子 | `shell/urge-hook.mjs` + `shell/proactive.mjs` + `server.mjs` 追加挂载位 | tick 读 amikar 侧 urge.json（`cfg.urgeStatePath` 缺省空 = 休眠，reach 在 DSH 侧照役）；parseUrge/renderUrgeText 从 dsh-reach 单实现复用（裁决器语义逐字继承）；亮灯未消费 → 任务对象 kind:'proactive'（**零契约扩展**：事件对象值域一字不动，任务对象 kind 值域本就含 proactive）→ 批 A loop 同一状态机 → 回话任务对象（部署日经桥私聊 deliver，onReply 槽已留）；幂等双闸 = 总线 id 去重 + `<shellDir>/urge-consumed.json` 消费凭据（重启不二叫） |
+| 身体托管 | `shell/body-host.mjs` + `server.mjs` 追加挂载位（缺省不挂） | 壳 tick 喂 dsh-body v2 纯逻辑核：读 `<bodyHome>/state.json`（v1 → `migrateStateV1toV2` 迁移）→ mood-events 游标增量归一（`readMoodEvents` 单实现复用；V2-3 未收口故自带最小适配器，合并时归一）→ 核 tick → 写回 state + 快层词汇 body-events.jsonl（账照长）+ 游标侧账 `shell-host.json`；**SHIHAI_BODY_HOME / opts.bodyHome 显式点名身体家才起拍**（生产 .dsh-body 归 v1 在役 tick，双写 = 事故）；双喂同核一致钉（C0-12）在 `shell/test/body-host.test.mjs` |
+
+批 C 新增测试：`shell/test/transport.test.mjs`（12）/ `shell/test/urge.test.mjs`（7）/ `shell/test/body-host.test.mjs`（12）——判官实录见下。
+
+## 判官（批 C 全绿实录，2026-12-01）
+
+① `node --test shell/test/` 82/82（批 A 51 基线零回归 + 批 C 新 31）；
+② 五套件零回归（remember 351 / bridge 122 / body 112 / reach 54 / service 11）；
+③ 冒烟全家（remember smoke / bridge smoke / body smoke / reach smoke / smoke-client）全过；
+④ 考卷双门 `--gate` exit 0（数字预期零变化）；⑤ `tools/share-check.mjs` exit 0
+（allowlist 补记一条：身体 v2 迁移夹具升序占位数 123456789——V2-2 遗留，批 C 收口补记）。
