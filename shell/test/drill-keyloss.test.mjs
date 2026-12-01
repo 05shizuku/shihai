@@ -309,7 +309,7 @@ test('断供演练⑤（loop 级）：探活拍到 → 真实流量探活成功 
       outageActive: () => mode === 'down' && probes > 0,
       async call() {
         probes += 1
-        if (mode === 'down') throw new ChannelError('链上无活通道：最后失败 SERVER——断供成立：壳走规则应答（服务暂时够不着。你这句我记下了，等恢复了补告你。），恢复后补告（R6 壳批 E）。', 'SERVER')
+        if (mode === 'down') throw new ChannelError('模型调用失败（链上无活通道）：最后失败 SERVER：mock down——断供成立，壳走规则应答，恢复后补告。', 'SERVER') // R8 复审四修（R8E-02）：夹具同步纯诊断语义（无字面无施工记号）
         return { text: '回来了。', toolCalls: [], usage: { input: 1, output: 1 }, channel: 'mock', model: 'm', latencyMs: 1 }
       },
     }
@@ -331,8 +331,15 @@ test('断供演练⑤（loop 级）：探活拍到 → 真实流量探活成功 
     assert.deepEqual(ol.map((r) => r.kind), ['outage', 'recover'], '起止两行（十四⑥验收）')
     assert.equal(ol[1].recorded, 2)
     const rows = sessions.deriveRows('qq-private-u0001').rows
-    const recoveredNote = rows.find((r) => r.kind === 'system' && r.sub === 'note' && /断供恢复补告/.test(r.text))
-    assert.ok(recoveredNote, '补告记录行落账')
+    const noteIdx = rows.findIndex((r) => r.kind === 'system' && r.sub === 'note' && /断供恢复补告/.test(r.text))
+    const userE3Idx = rows.findIndex((r) => r.kind === 'user' && r.event?.id === 'e3')
+    const replyIdx = rows.findIndex((r) => r.kind === 'assistant' && r.text === '回来了。')
+    assert.ok(noteIdx >= 0, '补告记录行落账')
+    // R8 复审四修（R8E-03）：账序=文本序——user(e3) → note(补告) → assistant(纯回话)。
+    // Web 按账序重放时补告不再同屏两现；「已随回话送达」的叙事与账序一致。
+    assert.ok(noteIdx > userE3Idx && userE3Idx >= 0, `补告行在本轮 user 行之后（user@${userE3Idx} < note@${noteIdx}）`)
+    assert.ok(replyIdx > noteIdx, `补告记录行先于回话行落账（note@${noteIdx} < assistant@${replyIdx}——账序=文本序）`)
+    assert.ok(replyIdx >= 0 && rows[replyIdx].text === '回来了。', 'assistant 账行落纯回话（补告头只进载荷，不进账行）')
     // 收竿后再来话走正常轮（旗标撤了不再闸）
     const r4 = await loop.handleEvent(EV({ id: 'e4' }))
     assert.equal(r4.payload.text, '回来了。')
@@ -435,6 +442,52 @@ test('断供演练⑧：断供中的灯票攒着不叫（origin=self → OUTAGE_
     const rows = sessions.deriveRows('qq-private-u0001').rows
     assert.ok(!rows.some((r) => r.kind === 'user' && /灯票/.test(r.text)), '灯票不记账（不回不记）')
     assert.equal(rows.filter((r) => r.kind === 'user').length, 1, '只有同伴那一句入了账')
+  } finally {
+    await svc.close()
+    cleanup(home)
+  }
+})
+
+/* ---------------- ⑨ ABORTED 不立竿（R8 复审四修 R8E-01） ---------------- */
+
+test('断供演练⑨：ABORTED（请求超时取消）不立断供竿——无 outage 起行 + 无旗标 + 后续来话正常走模型（R8 复审四修 R8E-01）', async () => {
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { startServer } = await import('../../service/server.mjs')
+  const svc = await startServer({ home, port: 0, echo: false })
+  try {
+    const cfg = sanitizeConfig(testShellConfig({}))
+    const sessions = createSessions({ shellDir, log: () => {}, error: () => {} })
+    const tools = createTools({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token, log: () => {} })
+    const prompt = createPrompt({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token })
+    let mode = 'aborted'
+    const channel = {
+      snapshot: () => [],
+      outageActive: () => false,
+      async call() {
+        if (mode === 'aborted') throw new ChannelError('模型调用失败（ABORTED）：调用被取消', 'ABORTED')
+        return { text: '在的。', toolCalls: [], usage: { input: 1, output: 1 }, channel: 'mock', model: 'm', latencyMs: 1 }
+      },
+    }
+    const outage = createOutageResponder({ shellDir, sessions, log: () => {}, now: () => Date.now(), probeEveryMs: 0 })
+    const loop = createLoop({ sessions, prompt, channel, tools, cfg, log: () => {}, responder: outage })
+
+    const r1 = await loop.handleEvent(EV({ id: 'a1' })) // 慢推理超时（ABORTED）——一次请求层失败，不是断供
+    assert.equal(r1.ok, false)
+    assert.equal(r1.code, 'ABORTED')
+    assert.equal(r1.payload.text, '', '非断供型失败不回固定真话（字面是断供面专属——服务明明在就不说够不着）')
+    // 不立竿：无 outage.jsonl 起行、无旗标、状态账不开（R8E-01 修复点：竿与旗标两半都不立）
+    assert.equal(readOutageLedger(shellDir).length, 0, 'ABORTED 不写 outage.jsonl（通道活着——不立竿）')
+    assert.ok(!existsSync(join(shellDir, 'outage.json')), 'ABORTED 不立 outage.json 旗标（判定与行动分离——两半一致地不立）')
+    assert.equal(outage.describe().open, null, '状态账不开竿（不跨重启持久）')
+    // 正常回话路径：下一句来话不走规则应答闸，真打模型真回话
+    mode = 'ok'
+    const r2 = await loop.handleEvent(EV({ id: 'a2', text: '还在吗' }))
+    assert.equal(r2.ok, true, JSON.stringify(r2))
+    assert.equal(r2.payload.text, '在的。', '下一句正常走模型回话（没有假断供闸吞话）')
+    assert.equal(readOutageLedger(shellDir).length, 0, '自始至终无 outage 行（压根没立过竿）')
+    const rows = sessions.deriveRows('qq-private-u0001').rows
+    assert.ok(!rows.some((r) => r.kind === 'assistant' && r.channel === 'rule-responder'), '没有规则应答行（同伴的话没被固定真话吞掉）')
   } finally {
     await svc.close()
     cleanup(home)

@@ -233,6 +233,13 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         }
       }
 
+      // ---- R6 壳批 E：探活成功 → 收行 + 恢复补告随第一轮回话送达（十四⑥③）----
+      // R8 复审四修（R8E-03）：补告记录行先于 assistant 行落账（账序=文本序——「补告已随回话送达」
+      // 在回话行之前，Web 按账序重放不再同屏两现）；QQ 载荷仍带补告头（notice+finalText 只进
+      // payload），assistant 账行落纯 finalText（补告头不进账行，账上不重复）。
+      let notice = ''
+      if (outageOpenAtStart) notice = outage.recovered({ sid })
+
       // ---- REPLY 态：assistant 行 + 任务对象 ----
       sessions.append(sid, {
         kind: 'assistant',
@@ -240,12 +247,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         channel: calls[calls.length - 1]?.channel ?? '',
         model: calls[calls.length - 1]?.model ?? '',
       })
-
-      // ---- R6 壳批 E：探活成功 → 收行 + 恢复补告随第一轮回话送达（十四⑥③；补告记录行由 recovered 落账）----
-      if (outageOpenAtStart) {
-        const notice = outage.recovered({ sid })
-        if (notice) finalText = `${notice}\n${finalText}`
-      }
+      if (notice) finalText = `${notice}\n${finalText}`
 
       return {
         v: 1,
@@ -273,7 +275,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         const rule = outage.failed({ sid, code, note })
         if (rule === 'reply') {
           payloadText = OUTAGE_FIXED_TEXT
-          ruleNote = '；已回固定真话（断供字面，R6 壳批 E）。'
+          ruleNote = '；已回固定真话（断供字面）。' // R8 复审四修（R8E-02）：「已回固定真话」的说明由 ruleNote 承担；施工记号不再进响应/显示面
         } else if (rule === 'quiet') {
           ruleNote = '；断供防轰炸限额（每日 3）已用完——只记账，恢复后补告。'
         }

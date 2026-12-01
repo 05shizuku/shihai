@@ -24,10 +24,12 @@
  * 全死则抛 ChannelError(code='AUTH')，文案固定真话位（批 E 换文案）。
  * describe 语义：错误只带 code + HTTP 状态 + 应答里的 error.message 截 140 字——零密钥（§0.6）。
  *
- * R6 壳批 E 追记（断供钉字面化，十四⑥）：全链失败（401/网络断/熔断全歇——非 IGNORE 族的
- * 最后失败）→ raiseOutage 置位 + onOutage 回调（server 落 outage.json 旗标，判定与行动分离）；
- * 「链上无活通道」的 ChannelError 文案落固定真话字面（OUTAGE_FIXED_TEXT，文案单源在本文件，
- * responder / agent-loop 引用，drill-keyloss 钉断言同字面）；outageActive() 供观测与演练钉。
+ * R6 壳批 E 追记（断供钉，十四⑥）：全链失败（401/网络断/熔断全歇——非 IGNORE 族的
+ * 最后失败）→ raiseOutage 置位 + onOutage 回调（server 落 outage.json 旗标，判定与行动分离）。
+ * R8 复审四修（R8E-02）：「链上无活通道」的 ChannelError message 回归纯诊断语义（码+truth+断供
+ * 成立说明）——固定真话字面与施工记号不再嵌入 message（它会被截 200 记账/进显示面，单轮三现）；
+ * 字面只走 payload 与规则应答行（OUTAGE_FIXED_TEXT 文案单源仍在本文件，responder / agent-loop
+ * 引用落；本文件内不再消费，导出保留勿删——payload 面在用）。outageActive() 供观测与演练钉。
  */
 
 import { RETRY_DEFAULTS } from './config.mjs'
@@ -467,10 +469,14 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         break // 换下一个候选
       }
     }
-    // R6 壳批 E：全链失败 → 断供置位（旗标由 server 落盘）+ 文案落固定真话字面（十四⑥①）。
+    // R6 壳批 E：全链失败 → 断供置位（旗标由 server 落盘）。
+    // R8 复审四修（R8E-02）：message 纯诊断语义（码+truth+「断供成立，壳走规则应答，恢复后补告」）——
+    // 固定真话字面与「R6 壳批 E」施工记号不进 message（message 会被 loop 截 200 记 system/note 行、
+    // 再经 /hook/qq 与 Web 响应扩散；字面单轮三现，超 200 还截半）。字面只走两处正身：
+    // payload（OUTAGE_FIXED_TEXT）与规则应答 assistant 行（responder 落，channel:'rule-responder'）。
     raiseOutage(lastFailure?.code ?? 'UNKNOWN', `链上无活通道（最后失败 ${lastFailure?.code ?? 'UNKNOWN'}）——断供成立，等探活恢复。`)
     throw new ChannelError(
-      `模型调用失败（链上无活通道）：最后失败 ${lastFailure?.code ?? 'UNKNOWN'}：${lastFailure?.truth ?? ''}——断供成立：壳走规则应答（${OUTAGE_FIXED_TEXT}），恢复后补告（R6 壳批 E）。`,
+      `模型调用失败（链上无活通道）：最后失败 ${lastFailure?.code ?? 'UNKNOWN'}：${lastFailure?.truth ?? ''}——断供成立，壳走规则应答，恢复后补告。`,
       lastFailure?.code ?? 'UNKNOWN',
       {},
     )

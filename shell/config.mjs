@@ -22,12 +22,16 @@
  *   transport/urgeStatePath → 批 C 消费（本批只存不用，生效面=批 C 接线）。
  *   credentials.json 写面（R8 壳批 D 延伸增量）→ credentials.set() ← shell/web.mjs POST /web/credentials
  *   （页上填 key 保存；写盘 merge + 内存热生效，见 set() 头注；TODO-DEPLOY-ACL：Windows ACL 收紧留部署日）。
+ *   credentialRef（R8 壳模型管理增量）→ 本文件 sanitizeConfig 通道清洗（校验非空字符串）+
+ *   loadShellConfig（fail-closed 校验走「yaml refs → 本地」优先级）+ shell/lib/dsh-credentials.mjs
+ *   （yaml 只读解析器 + 动态凭证对象）+ shell/models-admin.mjs（/web/channels 面的来源列与写回）。
  */
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
+import { createDshRefsReader, createDynamicCredentials } from './lib/dsh-credentials.mjs' // R8 壳模型管理
 
 /** 壳默认端口（壳-施工稿 §3.1 新立约定，档位：约定）。 */
 export const SHELL_DEFAULT_PORT = 12742
@@ -100,12 +104,24 @@ export function sanitizeConfig(raw) {
         `config 通道不合法（name=${name ? '有' : '缺'}，api=${api || '缺'}，只认 deepseek-account / openai-completions）——配置驱动路径宁拒启不带病（R6A-001/002 教训）。`,
       )
     }
+    // R8 壳模型管理：credentialRef = DSH refs 键名（.credentials.yaml refs 节）。
+    // 校验：给了这个键就必须是非空字符串（空串/非字符串 = 配置写坏，宁拒启不带病——同族口径）。
+    const hasRefKey = c.credentialRef !== undefined && c.credentialRef !== null
+    const credentialRef = String(c.credentialRef ?? '').trim()
+    if (hasRefKey && (!credentialRef || typeof c.credentialRef !== 'string')) {
+      throw new Error(
+        `config 通道 ${name} 的 credentialRef 不合法（给了就必须是非空 refs 名）——配置驱动路径宁拒启不带病（R6A-001/002 教训）。`,
+      )
+    }
     channels.push({
       name,
       api,
       model: String(c.model ?? '').trim() || (api === 'deepseek-account' ? 'deepseek-flash' : ''),
       baseURL: String(c.baseURL ?? '').trim(),
-      credential: String(c.credential ?? '').trim() || name,
+      // credential 缺省回落：显式 credential → credentialRef（ref 名即凭证键名——动态凭证按它对上
+      // yaml refs）→ name。无 ref 通道形状与旧版逐字节同（零回归）。
+      credential: String(c.credential ?? '').trim() || credentialRef || name,
+      ...(credentialRef ? { credentialRef } : {}),
       contextWindow: num(c.contextWindow, api === 'deepseek-account' ? 1_000_000 : 128_000),
       maxTokens: num(c.maxTokens, api === 'deepseek-account' ? 256_000 : 8_192),
     })
@@ -224,17 +240,38 @@ export function loadCredentials(shellDir) {
   }
 }
 
-/** 壳启动的配置+凭证一次取齐（server.mjs 启动序第 2/3 步）。通道点名凭证缺 → 拒启打真话。 */
+/**
+ * 壳启动的配置+凭证一次取齐（server.mjs 启动序第 2/3 步）。通道点名凭证缺 → 拒启打真话。
+ * R8 壳模型管理：解析优先级 credentialRef（yaml refs）→ credentials.json 本地条目 → 缺 fail-closed；
+ * 唯一放行形态 = 无 ref 且 credential 缺省回落 name 的 openai-completions 通道（「还没配 key」合法，
+ * 页面工作流不停半途；deepseek 命根与 ref 点名照旧拒启）——见循环内注释。
+ * 返回的 credentials 是**动态凭证对象**（shell/lib/dsh-credentials.mjs）——model-channel:370 的
+ * 现取语义不变（形状同旧 loadCredentials 返回），值按优先级现算；refs 一并返回（观测面/测试用）。
+ */
 export function loadShellConfig(home) {
   const shellDir = shellHome(home)
   const cfg = sanitizeConfig(readJsonSafe(join(shellDir, 'config.json'), {}))
-  const credentials = loadCredentials(shellDir)
+  const local = loadCredentials(shellDir)
+  const refsPath = join(home, '.credentials.yaml')
+  const refs = createDshRefsReader({ path: refsPath })
   for (const ch of cfg.channels) {
-    if (!credentials.channels[ch.credential]) {
-      throw new CredentialsError(
-        `通道 ${ch.name}（credential=${ch.credential}）的凭证缺——${credentials.file} 里没有这个键。没有凭证的壳不启动（§0.6）。`,
-      )
-    }
+    if (ch.credentialRef && refs.get(ch.credentialRef)) continue // 第 1 优先级：yaml refs 配了
+    if (local.channels[ch.credential]) continue // 第 2 优先级：本地条目在（ref 缺时的兜底/纯本地通道）
+    // 「还没配 key」的合法形态放行（R8 壳模型管理口径，钉：dsh-credentials.test ⑦）：无 ref 且
+    // credential 缺省回落 name 的 openai-completions 通道——页面工作流（加通道 → 页上后补 key /
+    // 401 清凭后重启）不停在半途；运行面由 describe「缺」真话 + model-channel:372 调用 AUTH
+    // fail-closed 管住，不假装配了。其余点名形态 = 配置点名了不存在的凭证键 → 宁拒启不带病
+    //（§0.6；config.test / e2e 验收钉原样）：credentialRef 指名两源皆缺（dsh-credentials ⑥）；
+    // deepseek-account 命根通道键缺（无 baseURL 兜底、token 只住 credentials.json——e2e 拒启钉）；
+    // openai 通道显式 credential ≠ name 而键缺（手写 config 点错键名，同 G1 族）。
+    if (ch.api !== 'deepseek-account' && !ch.credentialRef && ch.credential === ch.name) continue
+    const via = ch.credentialRef
+      ? `yaml refs（${refsPath}）的 ${ch.credentialRef} 缺${refs.lastError ? `（读不出：${refs.lastError}）` : ''}，且`
+      : ''
+    throw new CredentialsError(
+      `通道 ${ch.name}（credential=${ch.credential}${ch.credentialRef ? `，credentialRef=${ch.credentialRef}` : ''}）的凭证缺——${via}${local.file} 里也没有这个键。没有凭证的壳不启动（§0.6）。`,
+    )
   }
-  return { cfg, credentials, shellDir }
+  const credentials = createDynamicCredentials({ local, refs, channels: cfg.channels })
+  return { cfg, credentials, refs, local, shellDir }
 }

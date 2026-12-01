@@ -38,6 +38,7 @@ import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
+import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -222,6 +223,21 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
    * attemptWithRetry），所以保存即**热生效**：不重建通道、不重启壳（依据见 web.mjs 头注「热生效」）。 */
   const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials })
 
+  /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
+   * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**
+   * web-token 闸（单实现）；写回 <shellDir>/config.json（atomicWriteJson）后对 cfg.channels **原地变异**
+   * ——createChannel 捕获的数组引用不换、candidateOrder 每轮现读（model-channel.mjs:326/:414），
+   * 设主力/加改通道热生效，不重启壳；凭证面 credentialRef→yaml refs（只读）/本地→credentials.json
+   * 优先级解析（shell/lib/dsh-credentials.mjs，model-channel:370 现取语义零改动）。 */
+  const modelsAdmin = mountModelsAdmin({
+    shellDir,
+    cfg,
+    credentials,
+    configPath: join(shellDir, 'config.json'),
+    log,
+    authed: web.authed ?? (() => false),
+  })
+
   /* ---------------- HTTP 面 ---------------- */
 
   const startedAt = Date.now()
@@ -348,6 +364,8 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       // R6 壳批 D 追加：Web 聊天页路由（GET / 与 /web 页面托管 + GET /web/session 册尾回放）——
       // 批 A 件的追加挂载位；web.handle 只认自己的路，不是则返回 false 继续走批 A 面 / 404。
       if (await web.handle(req, res, { url, path, method })) return
+      // R8 壳模型管理：模型管理路由（/web/channels*）——不是则返回 false 走 404。
+      if (await modelsAdmin.handle(req, res, { path, method })) return
       send(res, 404, { ok: false, error: `没有这条路：${path.slice(0, 80)}` })
     } catch (err) {
       log(`请求处理异常 ${method} ${path}：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)

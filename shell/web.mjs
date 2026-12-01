@@ -59,6 +59,14 @@
  * 星图入口：/web/session 响应带 starUrl（<serviceUrl>/ui?token=<服务token>——/ui?token= 先例
  * 原样；服务 token 只在已过本壳闸的 loopback 页面上流转，服务不在/无 token 时回落裸 /ui，
  * 由服务侧 401 页面告诉来访者带 token）。模型凭证零泄漏不受影响（那才是 §0.6 的对象）。
+ *
+ * R8 壳模型管理增量（credentialRef 机制的范围 B 配套，落点 shell/models-admin.mjs 承载新路由）：
+ *   · mountWeb 返回值追加 authed（纯增量，不破坏旧形状）——models-admin 复用**同一条** web-token
+ *     闸（单实现纪律：鉴权组件不复制第二份）。
+ *   · credentialRows 行追加 credentialRef 字段（形状，不是值）——页面与 /web/channels 据此标「凭证来源」。
+ *   · POST /web/credentials 对 credentialRef 通道 → **409**：yaml（.credentials.yaml）只读永不写，
+ *     ref 优先级下本地 key 会被遮蔽；换 key = DSH 侧轮换（壳下一拍即用，mtime 热跟）——真话拒绝，
+ *     不假装存上了。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -260,6 +268,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         channel: String(ch?.name ?? ''),
         api: String(ch?.api ?? ''),
         model: String(ch?.model ?? ''),
+        credentialRef: String(ch?.credentialRef ?? ''), // R8 壳模型管理：形状，不是值（ref 通道写面 409 的判据）
         status: credentials.describe(key), // '配了' | '缺'——describe 语义，永不报值
         kind: credentials.channels?.[key]?.kind ?? '', // 'apiKey' | 'token' | ''（形状，不是值）
       })
@@ -406,6 +415,20 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: `通道不在 config.channels 的凭证集内（只认：${allowed.join('、') || '空'}）` })
         return true
       }
+      // R8 壳模型管理：credentialRef 通道的写面 409——yaml（.credentials.yaml）只读永不写；
+      // ref 优先级下往 ref 名写本地 key 会被遮蔽（假配了）。真话：换 key 走 DSH 侧轮换（壳 mtime
+      // 热跟下一拍即用）；要本地覆盖 = 改 config 给独立 credential 键名（不走 ref 名）。
+      const refCh = (cfg?.channels ?? []).find(
+        (c) => c?.credentialRef && (String(c?.credential ?? '').trim() || String(c?.name ?? '').trim()) === channel,
+      )
+      if (refCh) {
+        log(`模型密钥：通道 ${refCh.name} 的写入被拒（409）——凭证走 DSH refs（credentialRef=${refCh.credentialRef}），yaml 只读永不写（零值）。`)
+        sendJson(res, 409, {
+          ok: false,
+          error: `通道 ${refCh.name} 的凭证走 DSH refs（credentialRef=${refCh.credentialRef}）——.credentials.yaml 只读永不写。换 key 请在 DSH 侧轮换（壳下一拍即用）；要本地覆盖请改 config 给独立 credential 键名。`,
+        })
+        return true
+      }
       if (!apiKey) {
         sendJson(res, 400, { ok: false, error: 'apiKey 为空——空值等于没配，不写（要清凭请走 401 清凭路径）' })
         return true
@@ -441,5 +464,6 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     return false
   }
 
-  return { handle, webTokenFile: webToken?.file ?? null }
+  // R8 壳模型管理：authed 暴露（纯增量）——models-admin 复用同一条 web-token 闸（单实现）。
+  return { handle, webTokenFile: webToken?.file ?? null, authed }
 }

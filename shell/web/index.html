@@ -40,8 +40,9 @@
     background:transparent; color:var(--ink); cursor:pointer; transition:all .15s;
     text-decoration:none; display:inline-flex; align-items:center; flex:none; }
   .btn:hover { background:rgba(108,92,231,.16); }
-  /* R8 壳批 D 延伸：模型密钥区（折叠面板；表单样式随本页 .btn / input 家族） */
-  #keys { position:fixed; top:58px; right:12px; z-index:25; }
+  /* R8 壳批 D 延伸：模型密钥区（折叠面板；表单样式随本页 .btn / input 家族）
+     R8 壳模型管理：右上双面板——密钥面板右移给模型管理让位（两 summary 同宽并排）。 */
+  #keys { position:fixed; top:58px; right:100px; z-index:25; }
   #keys > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #keys > summary::-webkit-details-marker { display:none; }
   #keys[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
@@ -50,6 +51,42 @@
     backdrop-filter:blur(8px); scrollbar-width:thin; }
   #keys .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
   #keys .hint code { font-size:10.5px; color:#9fb3ff; }
+  /* R8 壳模型管理：模型管理面板（details 折叠，照密钥面板家族；通道行 + 拉模型 + 加通道表单） */
+  #models { position:fixed; top:58px; right:12px; z-index:25; }
+  #models > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
+  #models > summary::-webkit-details-marker { display:none; }
+  #models[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
+  #models .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
+    padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
+    backdrop-filter:blur(8px); scrollbar-width:thin; }
+  #models .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
+  #models .hint code { font-size:10.5px; color:#9fb3ff; }
+  .crow { padding:9px 0; border-top:1px solid rgba(108,92,231,.18); }
+  .crow:first-child { border-top:0; }
+  .crow .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .cname { font-size:13px; color:var(--ink); font-weight:600; word-break:break-all; }
+  .cname .star { color:#f7d774; margin-right:3px; }
+  .csrc { font-size:10.5px; color:#9fb3ff; border:1px solid rgba(108,92,231,.35); border-radius:6px;
+    padding:1px 6px; white-space:nowrap; }
+  .cstat { font-size:11px; white-space:nowrap; }
+  .cstat.ok { color:var(--ok); } .cstat.miss { color:var(--warn); }
+  .crow .sub { font-size:10.5px; color:var(--dim); line-height:1.5; margin-top:3px; word-break:break-all; }
+  .crow .ops { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .cbtn { font-size:11px; padding:4px 9px; border-radius:8px; border:1px solid rgba(108,92,231,.55);
+    background:rgba(108,92,231,.14); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
+  .cbtn:hover { background:rgba(108,92,231,.3); }
+  .cbtn:disabled { opacity:.4; cursor:default; }
+  .cbtn.ghost { border-color:var(--line); background:transparent; color:var(--dim); }
+  .mlist { margin-top:7px; display:flex; flex-wrap:wrap; gap:5px; }
+  .mitem { font-size:10.5px; padding:3px 8px; border-radius:7px; border:1px solid var(--line);
+    background:rgba(255,255,255,.04); color:var(--ink); cursor:pointer; transition:all .15s;
+    word-break:break-all; }
+  .mitem:hover { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.16); }
+  .mitem.cur { border-color:rgba(46,204,113,.6); color:var(--ok); cursor:default; }
+  .kgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:6px; }
+  .kgrid .kin { grid-column:auto; }
+  .kgrid .wide { grid-column:1 / -1; }
+  @media (max-width:640px) { #keys { right:86px; } }
   .krow { display:grid; grid-template-columns:1fr auto; gap:6px 8px; padding:9px 0;
     border-top:1px solid rgba(108,92,231,.18); }
   .krow:first-child { border-top:0; }
@@ -116,8 +153,34 @@
 <details id="keys">
   <summary class="btn" title="模型密钥：每通道一行，填 key 保存即写 credentials.json（页面不回显已有值——只报配没配）">模型密钥</summary>
   <div class="pane">
-    <div class="hint">填 key → 保存 → 写 <code>credentials.json</code>（0600，日志零值）。页面只报「配了 / 缺」，不回显已有值；留空 = 不改。</div>
+    <div class="hint">填 key → 保存 → 写 <code>credentials.json</code>（0600，日志零值）。页面只报「配了 / 缺」，不回显已有值；留空 = 不改。标 dsh-refs 的通道凭证走 DSH 同源（只读，换 key 在 DSH 侧轮换）。</div>
     <div id="keyrows"><div class="hint">展开后读通道…</div></div>
+  </div>
+</details>
+<!-- R8 壳模型管理：模型管理面板（维护者原话「跟 DSH 一样，可以有个界面专门配置模型，可以直接索引
+     配置的 api 有哪些模型，上下文什么的，然后可以自己选择哪个 api 为主模型」）。纪律照密钥面板：
+     零值（通道行只报 source/status，不回显任何 key）；保存写 config.json，热生效（服务端 hot/
+     restartRequired 字段如实说）；拉模型列表走壳代理（该 API 的 /models，失败真话）。 -->
+<details id="models">
+  <summary class="btn" title="模型管理：通道列表 / 设主力 / 拉模型列表 / 加通道（写 config.json，热生效不重启壳）">模型管理</summary>
+  <div class="pane">
+    <div class="hint">★主力 = 失败转移链的链首（链序即备份序）。「设为主力 / 加通道」写 <code>config.json</code> 并<b>热生效</b>（不重启壳）；「拉模型列表」由壳代理该 API 的 <code>/models</code>，点模型名即把该通道的 model 换过去。</div>
+    <div id="chanrows"><div class="hint">展开后读通道…</div></div>
+    <div class="ksub" style="margin-top:12px; font-size:12px; color:var(--ink);">加通道</div>
+    <div class="kgrid">
+      <input class="kin" id="add-name" placeholder="name（例：jp）" autocomplete="off" spellcheck="false">
+      <select class="kin" id="add-api">
+        <option value="openai-completions">openai-completions</option>
+        <option value="deepseek-account">deepseek-account</option>
+      </select>
+      <input class="kin wide" id="add-model" placeholder="model（例：z-ai/glm-5.3-flash）" autocomplete="off" spellcheck="false">
+      <input class="kin wide" id="add-base" placeholder="baseURL（API 的 OpenAI 兼容根，例 …/v1）" autocomplete="off" spellcheck="false">
+      <input class="kin" id="add-ref" placeholder="credentialRef（DSH refs 键名，二选一）" autocomplete="off" spellcheck="false">
+      <input class="kin" id="add-key" type="password" placeholder="本地 apiKey（二选一）" autocomplete="off" spellcheck="false">
+      <input class="kin" id="add-ctx" placeholder="上下文窗口（可省，缺省 128000）" autocomplete="off" spellcheck="false">
+      <button class="cbtn" id="add-btn" type="button" style="justify-self:end;">加入</button>
+    </div>
+    <div class="kmsg" id="add-msg"></div>
   </div>
 </details>
 <div id="bar">
@@ -214,9 +277,13 @@ async function loadSession(force) {
   }
   let data;
   try { data = await res.json(); } catch { return; }
-  if (!data || !data.ok) return;
-  if (!force && data.total === lastTotal && lastTotal >= 0) { renderHeader(data); return; }
-  lastTotal = data.total;
+  // R8 复审四修（R8D-01）：服务侧 ok:false + unreadable:true（账读不出，bad=-1）要放行渲染——
+  // renderFlow 的 unreadable banner（「会话账读不出……先修权限再来看」）就是为它写的；
+  // 只有非 unreadable 的 ok:false 才静默 return（不假装没看见：文件在但读不出是事故，必须响）。
+  if (!data) return;
+  if (!data.ok && !data.unreadable) return;
+  if (!force && !data.unreadable && data.total === lastTotal && lastTotal >= 0) { renderHeader(data); return; }
+  lastTotal = typeof data.total === 'number' ? data.total : -1;
   renderHeader(data);
   renderFlow(data.rows || [], data);
 }
@@ -244,7 +311,14 @@ async function sendFlow() {
     });
     const json = await res.json();
     if (!json || json.ok !== true) {
-      flow.appendChild(el('div', 'sys', json?.note || json?.error || '这轮没回上（真话在响应里）。'));
+      // R8 复审四修（R8E-02）：模型通道的工程诊断串（「模型调用失败（…）…」）择要——不进同伴对话流，
+      // 只显「这一轮没回上（code）」头段；全串真话在会话账 note 行（system 行逐字回放，刷新即见，不丢）。
+      // 其余 note（事件校验/幂等等同伴可读真话）照旧直显。
+      const rawNote = String(json?.note || '');
+      const shown = rawNote.startsWith('模型调用失败')
+        ? `这一轮没回上（${json?.code || '不知何故'}）——真话记在账里。`
+        : (rawNote || json?.error || '这轮没回上（真话在响应里）。');
+      flow.appendChild(el('div', 'sys', shown));
       toBottom(true);
     }
   } catch (e) {
@@ -381,6 +455,180 @@ async function loadKeys() {
 }
 
 keysPanel.addEventListener('toggle', () => { if (keysPanel.open) loadKeys(); });
+
+/* ---------------- R8 壳模型管理：模型管理面板（GET/POST /web/channels*，零值纪律照密钥区） ----------------
+   页面纪律：不回显任何 key（服务端只给 source/status）；本地 key 输入框 password 型 + autocomplete=off；
+   设主力/加通道/换 model 的回执只照服务端 hot/restartRequired 说（热生效或重启，不自己编）。 */
+const modelsPanel = document.getElementById('models');
+const chanRows = document.getElementById('chanrows');
+const addMsg = document.getElementById('add-msg');
+let modelsLoading = false;
+
+function expiredHint(node) {
+  node.textContent = '';
+  node.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。'));
+}
+
+async function modelsPost(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  return { status: res.status, data };
+}
+
+function chanRow(ch) {
+  const wrap = el('div', 'crow');
+  const top = el('div', 'top');
+  const name = el('span', 'cname');
+  if (ch.isPrimary) name.appendChild(el('span', 'star', '★'));
+  name.appendChild(document.createTextNode(ch.name));
+  name.title = ch.isPrimary ? '主力（链首）——失败按链顺延到备份' : '备份通道';
+  top.appendChild(name);
+  top.appendChild(el('span', 'csrc', ch.source || '缺'));
+  top.appendChild(el('span', 'cstat ' + (ch.status === '配了' ? 'ok' : 'miss'), ch.status === '配了' ? '配了' : '缺'));
+  const ops = el('div', 'ops');
+  const primaryBtn = el('button', 'cbtn' + (ch.isPrimary ? ' ghost' : ''), ch.isPrimary ? '主力' : '设为主力');
+  primaryBtn.type = 'button';
+  primaryBtn.disabled = Boolean(ch.isPrimary);
+  primaryBtn.addEventListener('click', async () => {
+    primaryBtn.disabled = true;
+    try {
+      const { status, data } = await modelsPost('/web/channels/primary', { name: ch.name });
+      if (status === 401) { expiredHint(chanRows); return; }
+      const msg = el('div', 'sub', (data && (data.note || data.error)) || (data && data.ok ? '已设为主力。' : '没切成（HTTP ' + status + '）'));
+      wrap.querySelectorAll('.sub.result').forEach((n) => n.remove());
+      msg.className = 'sub result';
+      wrap.appendChild(msg);
+      await loadChannels();
+    } catch (e) {
+      primaryBtn.disabled = false;
+    }
+  });
+  ops.appendChild(primaryBtn);
+  const listBtn = el('button', 'cbtn ghost', '拉模型列表');
+  listBtn.type = 'button';
+  listBtn.addEventListener('click', () => toggleModelList(ch, wrap, listBtn));
+  ops.appendChild(listBtn);
+  top.appendChild(ops);
+  wrap.appendChild(top);
+  const sub = el('div', 'sub', [
+    ch.api,
+    'model: ' + ch.model,
+    '上下文 ' + Number(ch.contextWindow || 0).toLocaleString(),
+    ch.maxTokens ? 'maxTokens ' + Number(ch.maxTokens).toLocaleString() : '',
+    ch.baseURL,
+    ch.credentialRef ? 'refs: ' + ch.credentialRef : '',
+  ].filter(Boolean).join(' · '));
+  wrap.appendChild(sub);
+  return wrap;
+}
+
+async function toggleModelList(ch, wrap, btn) {
+  const old = wrap.querySelector('.mlist');
+  if (old) { old.remove(); return; } // 再点一次收起
+  btn.disabled = true;
+  btn.textContent = '拉取中…';
+  try {
+    const { status, data } = await modelsPost('/web/channels/models', { name: ch.name });
+    if (status === 401) { expiredHint(chanRows); return; }
+    const list = el('div', 'mlist');
+    if (!data || data.ok !== true) {
+      list.appendChild(el('span', 'sub', (data && data.error) || '没拉到（HTTP ' + status + '）——真话见上。'));
+    } else {
+      for (const id of data.models || []) {
+        const item = el('button', 'mitem' + (id === ch.model ? ' cur' : ''), id);
+        item.type = 'button';
+        if (id === ch.model) { item.title = '当前 model'; }
+        else item.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const r2 = await modelsPost('/web/channels', { channel: { name: ch.name, model: id } });
+            if (r2.status === 401) { expiredHint(chanRows); return; }
+            await loadChannels();
+          } finally { btn.disabled = false; }
+        });
+        list.appendChild(item);
+      }
+      if (!(data.models || []).length) list.appendChild(el('span', 'sub', '该 API 返回了空列表（真话）。'));
+    }
+    wrap.appendChild(list);
+  } catch (e) {
+    wrap.appendChild(el('div', 'sub', '壳连不上：' + (e && e.message ? e.message : e)));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '拉模型列表';
+  }
+}
+
+async function loadChannels() {
+  if (modelsLoading) return;
+  modelsLoading = true;
+  try {
+    const res = await fetch('/web/channels');
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    chanRows.textContent = '';
+    if (res.status === 401) { expiredHint(chanRows); return; }
+    if (!data || data.ok !== true) {
+      chanRows.appendChild(el('div', 'hint', (data && (data.error || data.note)) || ('读不出通道（HTTP ' + res.status + '）')));
+      return;
+    }
+    const rows = data.channels || [];
+    if (!rows.length) { chanRows.appendChild(el('div', 'hint', 'config 里还没有通道。')); return; }
+    for (const row of rows) chanRows.appendChild(chanRow(row));
+    if (data.hot !== true && data.restartRequired === true) {
+      chanRows.appendChild(el('div', 'hint', '（本壳：改动需重启壳生效。）'));
+    }
+  } catch (e) {
+    chanRows.textContent = '';
+    chanRows.appendChild(el('div', 'hint', '壳连不上：' + (e && e.message ? e.message : e)));
+  } finally {
+    modelsLoading = false;
+  }
+}
+
+async function addChannel() {
+  const name = document.getElementById('add-name').value.trim();
+  const api = document.getElementById('add-api').value;
+  const model = document.getElementById('add-model').value.trim();
+  const baseURL = document.getElementById('add-base').value.trim();
+  const credentialRef = document.getElementById('add-ref').value.trim();
+  const apiKey = document.getElementById('add-key').value.trim();
+  const ctxRaw = document.getElementById('add-ctx').value.trim();
+  addMsg.className = 'kmsg';
+  addMsg.textContent = '加入中…';
+  const channel = { name, api, model, baseURL };
+  if (credentialRef) channel.credentialRef = credentialRef;
+  if (apiKey) channel.apiKey = apiKey; // 值只上行（写本地 credentials.json），不进 DOM 明面之外的地方
+  if (ctxRaw) channel.contextWindow = Number(ctxRaw.replace(/[,_\s]/g, ''));
+  try {
+    const { status, data } = await modelsPost('/web/channels', { channel });
+    if (status === 401) { addMsg.className = 'kmsg bad'; addMsg.textContent = '会话过期：带 ?token= 重开本页。'; return; }
+    if (!data || data.ok !== true) {
+      addMsg.className = 'kmsg bad';
+      addMsg.textContent = (data && data.error) || '没加成（HTTP ' + status + '）';
+      return;
+    }
+    document.getElementById('add-name').value = '';
+    document.getElementById('add-model').value = '';
+    document.getElementById('add-base').value = '';
+    document.getElementById('add-ref').value = '';
+    document.getElementById('add-key').value = '';
+    document.getElementById('add-ctx').value = '';
+    addMsg.textContent = data.note || '通道已加入（热生效）。';
+    await loadChannels();
+  } catch (e) {
+    addMsg.className = 'kmsg bad';
+    addMsg.textContent = '壳连不上：' + (e && e.message ? e.message : e);
+  }
+}
+
+document.getElementById('add-btn').addEventListener('click', addChannel);
+modelsPanel.addEventListener('toggle', () => { if (modelsPanel.open) loadChannels(); });
 
 sendBtn.addEventListener('click', sendFlow);
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + 'px'; });
