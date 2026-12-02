@@ -39,6 +39,7 @@ import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge �
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
+import { createHealthCache } from './lib/channel-test.mjs' // R9 A线续作：M0-7 健康缓存（两 mount 共享一份）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -221,7 +222,10 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
    * 挂同一条鉴权闸（cookie / X-Shihai-Token 头）；写面落 credentials.set()（重读现文件→merge→原子写
    * 0600）+ 内存同步。凭证对象是 createChannel 闭包持有的**同一引用**、每次调用现取（model-channel
    * attemptWithRetry），所以保存即**热生效**：不重建通道、不重启壳（依据见 web.mjs 头注「热生效」）。 */
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials })
+  // R9 A线续作（M0-7）：健康测试结果缓存——server 建一份，mountWeb（换 key 的自动测试）与
+  // mountModelsAdmin（test 路由/仪表盘徽章）共享：换 key 测试完，仪表盘徽章立刻同源反映。
+  const healthCache = createHealthCache({})
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**
@@ -236,6 +240,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     configPath: join(shellDir, 'config.json'),
     log,
     authed: web.authed ?? (() => false),
+    healthCache, // R9 A线续作：与 mountWeb 共享同一份 M0-7 健康缓存
   })
 
   /* ---------------- HTTP 面 ---------------- */

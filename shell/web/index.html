@@ -29,6 +29,19 @@
     内联 SVG + 今天长出来的话 + 喂食侧 + 日净变幅用量）；第二层机制三灯（异常才亮，绿=安静不占位）；
     第三层诊断/复现（details 默认折叠）。零依赖零构建不变；移植函数带 esc() 转义（ui.html 同源）。
   · 数字不进注入面（C0-10）：面板是她和维护者的观察面——本页只渲染，不喂给任何说话的出口。
+  R9 模型通道配置面（A线，docs/模型通道配置面-施工稿.md §2.1/§2.2/§2.3/§2.5——模型管理列表升级
+  「通道仪表盘」，回答三个问题：它在链里排第几 / 它现在活着吗 / 它今天吃了多少）：
+  · 仪表盘卡片（§2.1）：每通道一卡——★主力 | alias/通道名 | 凭证来源徽章（dsh-refs →
+    「同源：.credentials.yaml」+ DSH 侧轮换指路；本地 →「本地」）| describe | 延迟（最后一次调用
+    latencyMs，usage.jsonl 尾读，服务端算好）| 今日消耗（调用数·令牌）；deepseek 卡额外有
+    M-6 消费余额（只对接 deepseek 官方 GET /user/balance，壳代理，余额值可显示——消费数据不是
+    密钥；其它通道没有此端点，显「—」）。
+  · 模型下拉（§2.4）：卡片内「当前 model ▾」——展开拉 /models（壳代理），客户端缓存 10 分钟 +
+    🔍 过滤 + 刷新；点选即 POST 改该通道 model（热生效，不重启壳）；「拉模型列表」独立按钮吸收进下拉。
+  · alias 人话层（§2.3）：卡片名显示 alias 优先于通道名（✎ 行内改，POST /web/channels
+    {channel:{name, alias}}——空串即清）；「模型密钥」条目同样 alias 优先 + 同源徽章。
+  · 零值纪律照旧：页面不回显任何 key；密钥输入框 password + autocomplete=off；同源通道的密钥
+    指路 DSH 侧轮换（保存会被 409 拦——yaml 只读）。
 -->
 <html lang="zh">
 <head>
@@ -80,28 +93,73 @@
     backdrop-filter:blur(8px); scrollbar-width:thin; }
   #models .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
   #models .hint code { font-size:10.5px; color:#9fb3ff; }
-  .crow { padding:9px 0; border-top:1px solid rgba(108,92,231,.18); }
-  .crow:first-child { border-top:0; }
-  .crow .top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  .cname { font-size:13px; color:var(--ink); font-weight:600; word-break:break-all; }
+  .crow { padding:10px; margin:8px 0; border:1px solid rgba(108,92,231,.28); border-radius:11px;
+    background:rgba(255,255,255,.03); }
+  .crow.primary { border-color:rgba(247,215,116,.4); }
+  .crow .top { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  .cname { font-size:13px; color:var(--ink); font-weight:650; word-break:break-all; }
   .cname .star { color:#f7d774; margin-right:3px; }
-  .csrc { font-size:10.5px; color:#9fb3ff; border:1px solid rgba(108,92,231,.35); border-radius:6px;
+  .csrc { font-size:10px; color:#9fb3ff; border:1px solid rgba(108,92,231,.35); border-radius:6px;
     padding:1px 6px; white-space:nowrap; }
   .cstat { font-size:11px; white-space:nowrap; }
   .cstat.ok { color:var(--ok); } .cstat.miss { color:var(--warn); }
-  .crow .sub { font-size:10.5px; color:var(--dim); line-height:1.5; margin-top:3px; word-break:break-all; }
-  .crow .ops { margin-left:auto; display:flex; gap:6px; flex:none; }
+  .clag { font-size:10.5px; color:var(--dim); white-space:nowrap; }
+  .clag b { color:#9fb3ff; font-weight:600; }
+  /* R9 A线续作：健康四态徽章（M0-7——●通/◐冷却/✗不可用/○未测；「配了」是静态事实不冒充健康） */
+  .hchip { font-size:10.5px; white-space:nowrap; color:var(--dim); }
+  .hchip.ok { color:var(--ok); }
+  .hchip.down { color:var(--warn); }
+  .hchip.cooldown { color:#fdcb6e; }
+  /* R9 A线续作：模型下拉「最近使用」分区行（§2.4 #3）+ 卡片内轮换密钥折叠（§2.1）+ ⓘ 帮助 */
+  .msect { width:100%; font-size:9.5px; color:var(--dim); letter-spacing:.12em; margin:3px 0 1px; }
+  .rotate { margin-top:6px; }
+  .rotate > summary { list-style:none; cursor:pointer; font-size:10.5px; color:var(--dim); user-select:none; }
+  .rotate > summary::-webkit-details-marker { display:none; }
+  .rotate > summary:hover { color:#9fb3ff; }
+  .helpbox > summary { cursor:pointer; list-style:none; font-size:11px; color:var(--dim); user-select:none; }
+  .helpbox > summary::-webkit-details-marker { display:none; }
+  .helpbox > summary:hover { color:#9fb3ff; }
+  .helpbox .hint { margin-top:6px; }
+  .crow .sub { font-size:10.5px; color:var(--dim); line-height:1.55; margin-top:4px; word-break:break-all; }
+  .crow .ops { margin-left:auto; display:flex; gap:6px; flex:none; align-items:center; }
   .cbtn { font-size:11px; padding:4px 9px; border-radius:8px; border:1px solid rgba(108,92,231,.55);
     background:rgba(108,92,231,.14); color:#e6ebff; cursor:pointer; transition:all .15s; flex:none; }
   .cbtn:hover { background:rgba(108,92,231,.3); }
   .cbtn:disabled { opacity:.4; cursor:default; }
   .cbtn.ghost { border-color:var(--line); background:transparent; color:var(--dim); }
-  .mlist { margin-top:7px; display:flex; flex-wrap:wrap; gap:5px; }
+  /* R9 模型通道配置面：卡片内下拉（§2.4）+ 消费余额行（M-6）+ alias 行内编辑 */
+  .mrow { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-top:5px; }
+  .mrow .mlabel { font-size:10.5px; color:var(--dim); flex:none; }
+  .mcur { font-size:11px; padding:3px 10px; border-radius:8px; border:1px solid var(--line);
+    background:rgba(255,255,255,.04); color:var(--ink); cursor:pointer; transition:all .15s;
+    word-break:break-all; text-align:left; }
+  .mcur:hover { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.14); }
+  .mdrop { margin-top:6px; border:1px solid var(--line); border-radius:9px; background:rgba(7,11,24,.92); padding:7px; }
+  .mdrop .mhead { display:flex; align-items:center; gap:6px; margin-bottom:5px; }
+  .mdrop .mhead .mhint { font-size:10px; color:var(--dim); flex:1; }
+  .mfilter { width:100%; font-size:12px; padding:4px 8px; border-radius:7px; border:1px solid var(--line);
+    background:rgba(255,255,255,.05); color:var(--ink); outline:none; font-family:inherit; }
+  .mfilter:focus { border-color:rgba(108,92,231,.75); }
+  .mlist { margin-top:6px; display:flex; flex-wrap:wrap; gap:5px; max-height:180px; overflow-y:auto; scrollbar-width:thin; }
   .mitem { font-size:10.5px; padding:3px 8px; border-radius:7px; border:1px solid var(--line);
     background:rgba(255,255,255,.04); color:var(--ink); cursor:pointer; transition:all .15s;
     word-break:break-all; }
   .mitem:hover { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.16); }
   .mitem.cur { border-color:rgba(46,204,113,.6); color:var(--ok); cursor:default; }
+  .mitem.hide { display:none; }
+  .cbal { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11px; margin-top:5px; }
+  .cbal .bval { color:#ffd28a; font-weight:650; }
+  .cbal .buse { color:var(--dim); }
+  .crefs { font-size:10px; color:#8fa0c9; line-height:1.55; margin-top:4px; word-break:break-all; }
+  .cedit { display:inline-flex; gap:4px; align-items:center; }
+  .cedit input { font-size:12px; padding:3px 7px; border-radius:7px; border:1px solid rgba(108,92,231,.55);
+    background:rgba(255,255,255,.05); color:var(--ink); outline:none; font-family:inherit; width:150px; }
+  .cedit input:focus { border-color:rgba(108,92,231,.75); }
+  .aliasbtn { font-size:10px; color:var(--dim); border:0; background:transparent; cursor:pointer; padding:0 2px; flex:none; }
+  .aliasbtn:hover { color:#9fb3ff; }
+  .khead { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+  .crow .sub.result { color:#9fb3ff; }
+  .crow .sub.result.badmsg { color:var(--warn); }
   .kgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:6px; }
   .kgrid .kin { grid-column:auto; }
   .kgrid .wide { grid-column:1 / -1; }
@@ -248,7 +306,7 @@
     <summary class="btn" title="设置（低频入口）">⚙</summary>
     <div class="menu" id="gearmenu">
       <button class="menuitem" id="m-keys" type="button">模型密钥</button>
-      <button class="menuitem" id="m-models" type="button">模型管理</button>
+      <button class="menuitem" id="m-models" type="button" title="通道仪表盘（R9 A线）：每通道一卡——主力 / 延迟 / 今日消耗；deepseek 卡带余额">模型管理</button>
     </div>
   </details>
 </div>
@@ -263,14 +321,18 @@
     <div id="keyrows"><div class="hint">展开后读通道…</div></div>
   </div>
 </details>
-<!-- R8 壳模型管理：模型管理面板（维护者原话「跟 DSH 一样，可以有个界面专门配置模型，可以直接索引
-     配置的 api 有哪些模型，上下文什么的，然后可以自己选择哪个 api 为主模型」）。纪律照密钥面板：
-     零值（通道行只报 source/status，不回显任何 key）；保存写 config.json，热生效（服务端 hot/
-     restartRequired 字段如实说）；拉模型列表走壳代理（该 API 的 /models，失败真话）。 -->
+<!-- R9 模型通道配置面（A线）：模型管理列表升级「通道仪表盘」（docs/模型通道配置面-施工稿.md §2.1——
+     每通道一卡回答三个问题：链里排第几（★主力/链序）· 现在活着吗（最后一次调用延迟）· 今天吃了
+     多少（deepseek 卡 M-6 余额 + 今日消耗）。纪律照密钥面板：零值（卡片只报 source/status/延迟/
+     令牌数，不回显任何 key）；写操作走 config.json 热生效（服务端 hot/restartRequired 字段如实说）；
+     模型下拉由壳代理该 API 的 /models（失败真话）；alias 是人话层（改即覆盖，引擎不读）。 -->
 <details id="models">
-  <summary class="btn" title="模型管理：通道列表 / 设主力 / 拉模型列表 / 加通道（写 config.json，热生效不重启壳）">模型管理</summary>
+  <summary class="btn" title="通道仪表盘（R9 A线）：每通道一卡——主力/延迟/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
   <div class="pane">
-    <div class="hint">★主力 = 失败转移链的链首（链序即备份序）。「设为主力 / 加通道」写 <code>config.json</code> 并<b>热生效</b>（不重启壳）；「拉模型列表」由壳代理该 API 的 <code>/models</code>，点模型名即把该通道的 model 换过去。</div>
+    <details class="helpbox">
+      <summary>ⓘ 这张仪表盘怎么读（点开说明）</summary>
+      <div class="hint">★主力 = 失败转移链的链首（链序即备份序）。「设为主力 / 换模型 / 加通道 / 换 key」<b>先发一个最小请求验证再落盘</b>（M0-3 切换即测试——败则不保存，原值未动），通过即写 <code>config.json</code> <b>热生效</b>（不重启壳）。模型下拉由壳代理该 API 的 <code>/models</code>（缓存 10 分钟，可在下拉里刷新）。<b>健康徽章四态</b>：●通（附延迟）/ ◐冷却中 / ✗不可用（人话原因）/ ○未测——「配了」只是静态事实，健康只认测试结果（10 分钟缓存，徽章可点「测试」随时重测）。延迟 = 该通道最后一次调用的实测耗时（账上真话）。deepseek 卡的余额走官方 <code>/user/balance</code>（M-6）；其它通道没有余额端点，显「—」。凭证标「同源」的通道 key 住 DSH 侧 <code>.credentials.yaml</code>（只读）——轮换在 DSH 侧做，壳下一拍即用；本地通道的卡片内有「轮换密钥」折叠。每次换 key / 换模型 / 设主力都在 <code>audit.jsonl</code> 记一行（时间·通道·动作·from→to，记动作不记值）。</div>
+    </details>
     <div id="chanrows"><div class="hint">展开后读通道…</div></div>
     <div class="ksub" style="margin-top:12px; font-size:12px; color:var(--ink);">加通道</div>
     <div class="kgrid">
@@ -279,6 +341,7 @@
         <option value="openai-completions">openai-completions</option>
         <option value="deepseek-account">deepseek-account</option>
       </select>
+      <input class="kin" id="add-alias" placeholder="alias 人话名（可省，例：NVIDIA 主力）" autocomplete="off" spellcheck="false">
       <input class="kin wide" id="add-model" placeholder="model（例：z-ai/glm-5.3-flash）" autocomplete="off" spellcheck="false">
       <input class="kin wide" id="add-base" placeholder="baseURL（API 的 OpenAI 兼容根，例 …/v1）" autocomplete="off" spellcheck="false">
       <input class="kin" id="add-ref" placeholder="credentialRef（DSH refs 键名，二选一）" autocomplete="off" spellcheck="false">
@@ -520,8 +583,19 @@ let keysLoading = false;
 
 function keyRow(row) {
   const wrap = el('div', 'krow');
-  wrap.appendChild(el('div', 'kname', row.credential));
-  const sub = el('div', 'ksub', [row.channel && row.channel !== row.credential ? row.channel : '', row.api, row.model].filter(Boolean).join(' · '));
+  // R9 模型通道配置面（§2.3/§2.2）：alias 人话名优先于凭证键名（键名退居小字）；
+  // 同源通道挂「同源：.credentials.yaml」徽章——轮换指路 DSH 侧（保存会被 409 拦，真话）。
+  const head = el('div', 'khead');
+  const nameBox = el('div', 'kname', row.alias || row.credential);
+  if (row.alias) nameBox.title = `凭证键 ${row.credential} 的人话名（alias——改走通道仪表盘卡上的 ✎）`;
+  head.appendChild(nameBox);
+  if (row.credentialRef) {
+    const b = el('span', 'csrc', '同源：.credentials.yaml');
+    b.title = `credentialRef=${row.credentialRef}——key 住 DSH 侧 .credentials.yaml（只读）：轮换在 DSH 侧做，壳下一拍即用；这里保存会被 409 拦（真话）。`;
+    head.appendChild(b);
+  }
+  wrap.appendChild(head);
+  const sub = el('div', 'ksub', [row.alias ? row.credential : '', row.channel && row.channel !== row.credential ? row.channel : '', row.api, row.model].filter(Boolean).join(' · '));
   wrap.appendChild(sub);
   const st = el('span', 'kstat ' + (row.status === '配了' ? 'ok' : 'miss'), row.status === '配了' ? '配了' : '缺');
   wrap.appendChild(st);
@@ -553,7 +627,7 @@ async function saveKey(channel, input, btn, st, msg) {
   if (!key) { msg.className = 'kmsg bad'; msg.textContent = '键不能为空（留空 = 不改）——要清凭走清凭路径。'; return; }
   btn.disabled = true;
   msg.className = 'kmsg';
-  msg.textContent = '保存中…';
+  msg.textContent = '保存中…（会自动发一个最小请求验证）';
   try {
     const res = await fetch('/web/credentials', {
       method: 'POST',
@@ -566,17 +640,19 @@ async function saveKey(channel, input, btn, st, msg) {
     if (res.status === 401) { msg.className = 'kmsg bad'; msg.textContent = '会话过期：带 ?token= 重开本页再存。'; return; }
     if (data.ok !== true) {
       msg.className = 'kmsg bad';
+      // M0-3 回执：新 key 测试败 → 服务端已自动回滚到旧 key——人话原因如实显
       msg.textContent = data.error || data.note || ('没存上（HTTP ' + res.status + '）');
       return;
     }
     input.value = ''; // 保存成功即清空——值不在 DOM 里多留一刻（页面不回显）
-    st.className = 'kstat ok';
-    st.textContent = data.status || '配了';
+    if (st) { st.className = 'kstat ok'; st.textContent = data.status || '配了'; }
     msg.className = 'kmsg';
-    // 如实：热生效还是重启生效，服务端说了算（页面不自己编）
-    msg.textContent = data.hot === true && data.restartRequired !== true
-      ? '已保存（热生效）——下一次模型调用即用新值。'
-      : '已保存（重启壳生效）——壳重启后生效。';
+    // 如实：热生效还是重启生效，服务端说了算（页面不自己编）；自动测试结果（M0-3）一并如实说
+    const base = data.hot === true && data.restartRequired !== true ? '已保存（热生效）' : '已保存（重启壳生效）';
+    if (data.test && data.test.ok === true) msg.textContent = base + '——最小请求测试通过（●' + data.test.latencyMs + 'ms），下一次模型调用即用新值。';
+    else if (data.test && data.test.skipped) msg.textContent = base + '——' + (data.note || '该通道没有可测端点，验证留给下一轮调用。');
+    else if (data.keptNoPrior) { msg.className = 'kmsg bad'; msg.textContent = data.note || '已保存，但测试失败（原来没配 key，无旧值可回滚，新 key 已保留）。'; }
+    else msg.textContent = base + '——下一次模型调用即用新值。';
   } catch (e) {
     msg.className = 'kmsg bad';
     msg.textContent = '壳连不上：' + (e && e.message ? e.message : e);
@@ -638,39 +714,344 @@ async function modelsPost(path, body) {
   return { status: res.status, data };
 }
 
+/* ---------------- R9 模型通道配置面：通道仪表盘卡片族（§2.1/§2.2/§2.3/§2.4/§2.5） ----------------
+ * 卡片回答三个问题：链里排第几（★主力/链序）· 现在活着吗（最后一次调用延迟——账上真话，
+ * 不冒充健康）· 今天吃了多少（deepseek 卡 M-6 余额 + 今日消耗令牌）。
+ * 页面纪律：不回显任何 key（服务端只给 source/status）；alias 人话层走 POST /web/channels
+ * {channel:{name, alias}}（空串即清）；模型下拉缓存 10 分钟（§2.4），点选即换（热生效）；
+ * 余额只对 deepseek 卡自动拉（缓存 10 分钟 + 手动刷新控频），其余通道显「—」不发注定失败的请求。 */
+function showCardMsg(wrap, text, bad) {
+  wrap.querySelectorAll('.sub.result').forEach((n) => n.remove());
+  const msg = el('div', 'sub result' + (bad ? ' badmsg' : ''), text);
+  wrap.appendChild(msg);
+}
+
+/* 凭证来源徽章（§2.2 v1 口径——大 key 同源分两步的对齐复核：ref 通道指路 DSH 侧轮换） */
+function sourceBadge(ch) {
+  const b = el('span', 'csrc', '');
+  if (String(ch.source || '').startsWith('dsh-refs:')) {
+    b.textContent = '同源：.credentials.yaml';
+    b.title = `凭证来源：${ch.source}（DSH 侧 .credentials.yaml 只读同源）——轮换在 DSH 侧做，壳下一拍即用；本面板不写 yaml。`;
+  } else if (ch.source === '本地') {
+    b.textContent = '本地';
+    b.title = '凭证住本地 credentials.json（0600）——页上「模型密钥」可换。';
+  } else {
+    b.textContent = ch.source || '缺';
+    b.title = '凭证缺——先在「模型密钥」补 key（fail-closed，调用侧会真话报缺）。';
+  }
+  return b;
+}
+
+/* 延迟章（§2.1「活着吗」的账上证据）：最后一次调用的实测耗时，没调用过如实说，不冒充健康。 */
+function latencyChip(ch) {
+  const chip = el('span', 'clag', '');
+  const lm = ch.latency && ch.latency.lastLatencyMs;
+  if (ch.latency && ch.latency.lastCallAt && Number.isFinite(Number(lm))) {
+    const ms = Number(lm);
+    chip.textContent = `● ${ms >= 10_000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'}`;
+    chip.title = `最后一次调用：${ago(ch.latency.lastCallAt)}，实测 ${ms} ms（usage.jsonl 账上真话——「配了」是静态事实，延迟才是活着的证据）。`;
+  } else {
+    chip.textContent = '○ 还没调用';
+    chip.title = '这个通道还没跑过一轮调用（账上没有延迟记录——不编数）。';
+  }
+  return chip;
+}
+
+/* R9 A线续作：健康四态徽章（M0-7）——●通（附延迟）/◐冷却中/✗不可用（人话原因）/○未测。
+ * 与延迟章分工：这枚徽章 = 健康测试结果缓存（10 分钟有效，服务端 healthCache 同源）；
+ * 「配了」是静态事实（左边 cstat 照旧），不冒充健康。 */
+function healthChip(ch) {
+  const h = ch.health || { state: 'untested' };
+  const cls = h.state === 'ok' ? 'ok' : h.state === 'down' ? 'down' : h.state === 'cooldown' ? 'cooldown' : '';
+  const chip = el('span', 'hchip ' + cls, '');
+  if (h.state === 'ok') {
+    const ms = Number(h.latencyMs);
+    chip.textContent = `● 通 ${ms >= 10_000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'}`;
+    chip.title = `健康测试通过（测试时刻 ${h.at ? new Date(h.at).toLocaleTimeString() : '—'}，实测 ${ms}ms）——结果缓存 10 分钟，「测试」按钮随时重测。`;
+  } else if (h.state === 'down') {
+    chip.textContent = '✗ 不可用';
+    chip.title = `健康测试失败：${h.reason || h.code || '原因不明'}（测试时刻 ${h.at ? new Date(h.at).toLocaleTimeString() : '—'}）——真话；10 分钟缓存后回「未测」。`;
+  } else if (h.state === 'cooldown') {
+    chip.textContent = '◐ 冷却中';
+    chip.title = 'key 池部分可用（v1.5 池语义进引擎后出现——v1 不产这个态）。';
+  } else {
+    chip.textContent = '○ 未测';
+    chip.title = '还没测过（或结果缓存已过期）——点「测试」验证；「配了」只是静态事实，不冒充健康。';
+  }
+  return chip;
+}
+
+/* alias 行内编辑（§2.3：一通道一人话名，改即覆盖；空 = 清掉；引擎与存储不读，零风险）。 */
+function aliasEditor(ch, wrap) {
+  const btn = el('button', 'aliasbtn', '✎');
+  btn.type = 'button';
+  btn.title = '改人话名（alias，≤64 字）——显示层字段；留空保存 = 清掉';
+  btn.addEventListener('click', () => {
+    const top = wrap.querySelector('.top');
+    const old = top ? top.querySelector('.cname') : null;
+    if (!old || top.querySelector('.cedit')) return;
+    const box = el('span', 'cedit');
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = ch.alias || '';
+    inp.maxLength = 64;
+    inp.placeholder = '人话名（空 = 清掉）';
+    inp.spellcheck = false;
+    const ok = el('button', 'cbtn', '存');
+    const no = el('button', 'cbtn ghost', '×');
+    ok.type = 'button'; no.type = 'button';
+    const close = () => { box.remove(); old.style.display = ''; };
+    const save = async () => {
+      ok.disabled = true;
+      try {
+        const { status, data } = await modelsPost('/web/channels', { channel: { name: ch.name, alias: inp.value } });
+        if (status === 401) { expiredHint(chanRows); close(); return; }
+        if (!data || data.ok !== true) {
+          showCardMsg(wrap, (data && data.error) || `alias 没存上（HTTP ${status}）`, true);
+          close();
+          return;
+        }
+        close();
+        await loadChannels();
+      } catch (e) {
+        showCardMsg(wrap, '壳连不上：' + (e && e.message ? e.message : e), true);
+        close();
+      }
+    };
+    ok.addEventListener('click', save);
+    no.addEventListener('click', close);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); save(); }
+      if (e.key === 'Escape') close();
+    });
+    box.appendChild(inp); box.appendChild(ok); box.appendChild(no);
+    old.style.display = 'none';
+    top.insertBefore(box, old);
+    inp.focus();
+  });
+  return btn;
+}
+
+/* 模型下拉（§2.4）：卡片内「当前 model ▾」——展开自动拉 /models（缓存 10 分钟 + 🔍 过滤 +
+ * 刷新），点选即 POST 改该通道 model（热生效）；「拉模型列表」独立按钮吸收进下拉。 */
+const MODELS_CACHE_MS = 10 * 60 * 1000;
+const BALANCE_CACHE_MS = 10 * 60 * 1000; // M-6 余额同款控频（消费数据，不是密钥）
+const modelCache = new Map(); // 通道名 → { at, models, error }
+const balanceCache = new Map(); // 通道名 → { at, data }
+
+function modelDropdown(ch, wrap) {
+  const btn = el('button', 'mcur', `${ch.model} ▾`);
+  btn.type = 'button';
+  btn.title = '点开换模型（该 API 的 /models 由壳代理；点选即换，热生效不重启壳）';
+  const box = el('div', 'mdrop');
+  box.style.display = 'none';
+  let opened = false;
+  const head = el('div', 'mhead');
+  const hint = el('div', 'mhint', '点模型即换（热生效）');
+  const refresh = el('button', 'cbtn ghost', '刷新');
+  refresh.type = 'button';
+  refresh.title = '重新拉 /models（缓存 10 分钟，控频靠它）';
+  head.appendChild(hint);
+  head.appendChild(refresh);
+  const filter = document.createElement('input');
+  filter.className = 'mfilter';
+  filter.placeholder = '🔍 过滤模型 id…';
+  filter.spellcheck = false;
+  filter.setAttribute('autocomplete', 'off');
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    box.querySelectorAll('.mitem').forEach((m) => {
+      m.classList.toggle('hide', Boolean(q) && !m.textContent.toLowerCase().includes(q));
+    });
+  });
+  const list = el('div', 'mlist');
+  box.appendChild(head);
+  box.appendChild(filter);
+  box.appendChild(list);
+  function renderList(c) {
+    list.textContent = '';
+    if (c.error) { list.appendChild(el('span', 'sub', c.error + '（真话）')); return; }
+    if (!c.models.length) { list.appendChild(el('span', 'sub', '该 API 返回了空列表（真话）。')); return; }
+    // §2.4 #3：最近使用置顶三（服务端 recentModels——本通道换过的 model id，最新在前）；全部区排除重复
+    const recent = (ch.recentModels || []).filter((id) => typeof id === 'string' && id);
+    const rest = c.models.filter((id) => !recent.includes(id));
+    const pick = (id, sectionNote) => {
+      const item = el('button', 'mitem' + (id === ch.model ? ' cur' : ''), id);
+      item.type = 'button';
+      if (id === ch.model) { item.title = '当前 model'; }
+      else item.addEventListener('click', async () => {
+        item.disabled = true;
+        try {
+          // M0-3 切换即测试（服务端测试先行）：通过 → 保存热生效（回执带 test）；败 → 未保存 + 人话
+          const r2 = await modelsPost('/web/channels', { channel: { name: ch.name, model: id } });
+          if (r2.status === 401) { expiredHint(chanRows); return; }
+          if (!r2.data || r2.data.ok !== true) {
+            showCardMsg(wrap, (r2.data && (r2.data.error || r2.data.note)) || `没换成（HTTP ${r2.status}）`, true);
+            item.disabled = false;
+            return;
+          }
+          const ms = r2.data.test && Number.isFinite(r2.data.test.latencyMs) ? ` · 测试通过 ●${r2.data.test.latencyMs}ms` : '';
+          showCardMsg(wrap, `模型已换到 ${id}（热生效${ms}）——下一轮调用即走。`);
+          btn.textContent = `${id} ▾`;
+          await loadChannels();
+        } catch (e) {
+          showCardMsg(wrap, '壳连不上：' + (e && e.message ? e.message : e), true);
+          item.disabled = false;
+        }
+      });
+      if (sectionNote) item.title = sectionNote;
+      return item;
+    };
+    if (recent.length) {
+      list.appendChild(el('span', 'msect', '── 最近使用 ──'));
+      for (const id of recent) list.appendChild(pick(id, '本通道最近换过的模型（置顶三个，最新在前）'));
+      list.appendChild(el('span', 'msect', '── 全部（/models）──'));
+    }
+    for (const id of rest) list.appendChild(pick(id));
+  }
+  async function fill(force) {
+    const c = modelCache.get(ch.name);
+    if (!force && c && Date.now() - c.at < MODELS_CACHE_MS) { renderList(c); return; }
+    hint.textContent = '拉取中…';
+    refresh.disabled = true;
+    try {
+      const { status, data } = await modelsPost('/web/channels/models', { name: ch.name });
+      if (status === 401) { expiredHint(chanRows); return; }
+      modelCache.set(ch.name, {
+        at: Date.now(),
+        models: data && data.ok === true ? (data.models || []) : [],
+        error: data && data.ok !== true ? (data.error || `没拉到（HTTP ${status}）`) : '',
+      });
+      renderList(modelCache.get(ch.name));
+    } catch (e) {
+      renderList({ models: [], error: '壳连不上：' + (e && e.message ? e.message : e) });
+    } finally {
+      refresh.disabled = false;
+      hint.textContent = '点模型即换（热生效）';
+      opened = true;
+    }
+  }
+  refresh.addEventListener('click', () => fill(true));
+  btn.addEventListener('click', () => {
+    const willOpen = box.style.display === 'none';
+    box.style.display = willOpen ? 'block' : 'none';
+    if (willOpen) {
+      filter.value = '';
+      box.querySelectorAll('.mitem').forEach((m) => m.classList.remove('hide'));
+      if (!opened) fill(false); // 首次展开自动拉（缓存 10 分钟内不重发）
+    }
+  });
+  return { btn, box };
+}
+
+/* M-6「deepseek 卡」判别（与服务端 isDeepseekPlatformCard 同口径）：deepseek-account 适配器，
+ * 或 baseURL 指向官方 api.deepseek.com（真机 deepseek 卡走官方 /v1 + 本地 key 的形状）。 */
+function isDeepseekCard(ch) {
+  if (ch.api === 'deepseek-account') return true;
+  try { return new URL(ch.baseURL || '').host === 'api.deepseek.com'; } catch (e) { return false; }
+}
+
+/* M-6 消费行：deepseek 卡自动查官方 /user/balance（缓存 10 分钟 + 刷新）；其它通道显「—」；
+ * 今日消耗（§2.5）对所有卡显示——usage.jsonl 按通道过滤，服务端算好（令牌数是消费数据）。 */
+function balanceRow(ch) {
+  const row = el('div', 'cbal');
+  const lbl = el('span', 'buse', '余额');
+  const val = el('span', 'bval', '—');
+  row.appendChild(lbl);
+  row.appendChild(val);
+  const usage = ch.usage || {};
+  const use = el('span', 'buse', `今日 ${Number(usage.todayCalls || 0)} 次 · ${Number(usage.todayTokens || 0).toLocaleString()} tok`);
+  use.title = '今日消耗（本地 0 点起，usage.jsonl 按通道过滤）——令牌数是消费数据，可显示。';
+  row.appendChild(use);
+  if (!isDeepseekCard(ch)) {
+    val.title = '该通道没有余额端点（M-6 只对接 deepseek 官方 /user/balance）——显「—」。';
+    return { row, val, refBtn: null };
+  }
+  const refBtn = el('button', 'cbtn ghost', '刷新');
+  refBtn.type = 'button';
+  refBtn.title = '重查余额（DeepSeek 官方 /user/balance，用该通道凭证——凭证零显示）';
+  row.appendChild(refBtn);
+  return { row, val, refBtn };
+}
+
+function renderBalance(ch, val, d) {
+  if (d && d.ok === true) {
+    const cur = d.currency ? ` ${d.currency}` : '';
+    val.textContent = `${d.totalBalance}${cur}`;
+    val.title = `DeepSeek 官方 /user/balance${d.available === false ? '（账号不可用：is_available=false）' : ''}——总余额（发放 ${d.grantedBalance || '—'} / 充值 ${d.toppedUpBalance || '—'}）。`;
+  } else {
+    val.textContent = '—';
+    val.title = (d && d.error) || '没查到余额（真话）。';
+  }
+}
+
+async function fetchBalance(ch, val, force = false) {
+  const c = balanceCache.get(ch.name);
+  if (!force && c && Date.now() - c.at < BALANCE_CACHE_MS) { renderBalance(ch, val, c.data); return; }
+  val.textContent = '查…';
+  try {
+    const { status, data } = await modelsPost('/web/channels/balance', { name: ch.name });
+    if (status === 401) { expiredHint(chanRows); return; }
+    balanceCache.set(ch.name, { at: Date.now(), data: data || { ok: false, error: `回执不是 JSON（HTTP ${status}）` } });
+    renderBalance(ch, val, balanceCache.get(ch.name).data);
+  } catch (e) {
+    val.textContent = '—';
+    val.title = '壳连不上：' + (e && e.message ? e.message : e);
+  }
+}
+
 function chanRow(ch) {
-  const wrap = el('div', 'crow');
+  const wrap = el('div', 'crow' + (ch.isPrimary ? ' primary' : ''));
   const top = el('div', 'top');
   const name = el('span', 'cname');
   if (ch.isPrimary) name.appendChild(el('span', 'star', '★'));
-  name.appendChild(document.createTextNode(ch.name));
-  name.title = ch.isPrimary ? '主力（链首）——失败按链顺延到备份' : '备份通道';
+  name.appendChild(document.createTextNode(ch.alias || ch.name)); // §2.3：alias 人话层优先
+  name.title = (ch.isPrimary ? '主力（链首）——失败按链顺延到备份；' : '备份通道；') + `通道名 ${ch.name}` + (ch.alias ? '（上面是 alias 人话名）' : '');
   top.appendChild(name);
-  top.appendChild(el('span', 'csrc', ch.source || '缺'));
+  top.appendChild(aliasEditor(ch, wrap));
+  top.appendChild(sourceBadge(ch));
   top.appendChild(el('span', 'cstat ' + (ch.status === '配了' ? 'ok' : 'miss'), ch.status === '配了' ? '配了' : '缺'));
+  top.appendChild(healthChip(ch)); // M0-7：健康四态徽章（测试结果缓存——「配了」不冒充健康）
+  top.appendChild(latencyChip(ch));
   const ops = el('div', 'ops');
+  // M0-7 [测试] 按钮：手动最小请求（max_tokens 8）——服务端 10 分钟缓存控频，徽章即时更新
+  const testBtn = el('button', 'cbtn ghost', '测试');
+  testBtn.type = 'button';
+  testBtn.title = '发一个最小请求验证连通（max_tokens 8；结果缓存 10 分钟——控频靠它）';
+  testBtn.addEventListener('click', async () => {
+    testBtn.disabled = true;
+    testBtn.textContent = '测中…';
+    try {
+      const { status, data } = await modelsPost('/web/channels/test', { name: ch.name });
+      if (status === 401) { expiredHint(chanRows); return; }
+      if (data && data.ok === true) showCardMsg(wrap, `测试通过（●${data.latencyMs}ms）——通道活着。`);
+      else if (data && data.skipped) showCardMsg(wrap, data.truth || '测试没做成（真话）。', true);
+      else showCardMsg(wrap, `测试失败：${(data && (data.truth || data.code)) || '原因不明'}（真话，零值）。`, true);
+      await loadChannels();
+    } catch (e) {
+      showCardMsg(wrap, '壳连不上：' + (e && e.message ? e.message : e), true);
+    } finally {
+      testBtn.disabled = false;
+      testBtn.textContent = '测试';
+    }
+  });
+  ops.appendChild(testBtn);
   const primaryBtn = el('button', 'cbtn' + (ch.isPrimary ? ' ghost' : ''), ch.isPrimary ? '主力' : '设为主力');
   primaryBtn.type = 'button';
   primaryBtn.disabled = Boolean(ch.isPrimary);
   primaryBtn.addEventListener('click', async () => {
     primaryBtn.disabled = true;
     try {
+      // M0-3：设主力先过最小测试（服务端测试先行）——败则链序未动，回执人话真话
       const { status, data } = await modelsPost('/web/channels/primary', { name: ch.name });
       if (status === 401) { expiredHint(chanRows); return; }
-      const msg = el('div', 'sub', (data && (data.note || data.error)) || (data && data.ok ? '已设为主力。' : '没切成（HTTP ' + status + '）'));
-      wrap.querySelectorAll('.sub.result').forEach((n) => n.remove());
-      msg.className = 'sub result';
-      wrap.appendChild(msg);
+      showCardMsg(wrap, (data && (data.note || data.error)) || (data && data.ok ? '已设为主力。' : '没切成（HTTP ' + status + '）'), Boolean(data && data.ok !== true));
       await loadChannels();
     } catch (e) {
       primaryBtn.disabled = false;
     }
   });
   ops.appendChild(primaryBtn);
-  const listBtn = el('button', 'cbtn ghost', '拉模型列表');
-  listBtn.type = 'button';
-  listBtn.addEventListener('click', () => toggleModelList(ch, wrap, listBtn));
-  ops.appendChild(listBtn);
   top.appendChild(ops);
   wrap.appendChild(top);
   const sub = el('div', 'sub', [
@@ -682,44 +1063,51 @@ function chanRow(ch) {
     ch.credentialRef ? 'refs: ' + ch.credentialRef : '',
   ].filter(Boolean).join(' · '));
   wrap.appendChild(sub);
-  return wrap;
-}
-
-async function toggleModelList(ch, wrap, btn) {
-  const old = wrap.querySelector('.mlist');
-  if (old) { old.remove(); return; } // 再点一次收起
-  btn.disabled = true;
-  btn.textContent = '拉取中…';
-  try {
-    const { status, data } = await modelsPost('/web/channels/models', { name: ch.name });
-    if (status === 401) { expiredHint(chanRows); return; }
-    const list = el('div', 'mlist');
-    if (!data || data.ok !== true) {
-      list.appendChild(el('span', 'sub', (data && data.error) || '没拉到（HTTP ' + status + '）——真话见上。'));
-    } else {
-      for (const id of data.models || []) {
-        const item = el('button', 'mitem' + (id === ch.model ? ' cur' : ''), id);
-        item.type = 'button';
-        if (id === ch.model) { item.title = '当前 model'; }
-        else item.addEventListener('click', async () => {
-          btn.disabled = true;
-          try {
-            const r2 = await modelsPost('/web/channels', { channel: { name: ch.name, model: id } });
-            if (r2.status === 401) { expiredHint(chanRows); return; }
-            await loadChannels();
-          } finally { btn.disabled = false; }
-        });
-        list.appendChild(item);
-      }
-      if (!(data.models || []).length) list.appendChild(el('span', 'sub', '该 API 返回了空列表（真话）。'));
-    }
-    wrap.appendChild(list);
-  } catch (e) {
-    wrap.appendChild(el('div', 'sub', '壳连不上：' + (e && e.message ? e.message : e)));
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '拉模型列表';
+  // R9 §2.2：同源通道的轮换指路——说明与卡片不脱节（本地通道无需指路，徽章 title 已说）。
+  if (ch.credentialRef) {
+    wrap.appendChild(el('div', 'crefs', `key 走 DSH 同源（${ch.source || ch.credentialRef}）——.credentials.yaml 只读，轮换在 DSH 侧做，壳下一拍即用；本面板不写 yaml。`));
   }
+  const mrow = el('div', 'mrow');
+  mrow.appendChild(el('span', 'mlabel', '模型'));
+  const dd = modelDropdown(ch, wrap);
+  mrow.appendChild(dd.btn);
+  wrap.appendChild(mrow);
+  wrap.appendChild(dd.box);
+  const bal = balanceRow(ch);
+  wrap.appendChild(bal.row);
+  if (isDeepseekCard(ch)) {
+    bal.refBtn.addEventListener('click', () => fetchBalance(ch, bal.val, true));
+    fetchBalance(ch, bal.val); // 卡片缓存 10 分钟——面板常开也不打扰上游（控频靠缓存 + 手动刷新）
+  }
+  // R9 A线续作 §2.1：本地通道的「轮换密钥▸」折叠（点开见 key 输入框，留空 = 不改）——保存走
+  // /web/credentials（M0-3：服务端保存后自动最小测试，败则自动回滚旧 key）；ref 通道无此入口
+  //（换 key 在 DSH 侧——上面 crefs 指路行已说）。
+  if (!ch.credentialRef) {
+    const rot = el('details', 'rotate');
+    const rotSum = el('summary', '', '轮换密钥 ▸');
+    rotSum.title = '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）';
+    rot.appendChild(rotSum);
+    const rotIn = document.createElement('input');
+    rotIn.type = 'password';
+    rotIn.className = 'kin';
+    rotIn.autocomplete = 'off';
+    rotIn.setAttribute('autocomplete', 'off');
+    rotIn.spellcheck = false;
+    rotIn.placeholder = ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…';
+    const rotFoot = el('div', 'kfoot');
+    const rotMsg = el('div', 'kmsg', '');
+    const rotBtn = el('button', 'ksave', '保存');
+    rotBtn.type = 'button';
+    const fireRot = () => saveKey(ch.credential, rotIn, rotBtn, null, rotMsg);
+    rotBtn.addEventListener('click', fireRot);
+    rotIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fireRot(); } });
+    rotFoot.appendChild(rotMsg);
+    rotFoot.appendChild(rotBtn);
+    rot.appendChild(rotIn);
+    rot.appendChild(rotFoot);
+    wrap.appendChild(rot);
+  }
+  return wrap;
 }
 
 async function loadChannels() {
@@ -752,6 +1140,7 @@ async function loadChannels() {
 async function addChannel() {
   const name = document.getElementById('add-name').value.trim();
   const api = document.getElementById('add-api').value;
+  const alias = document.getElementById('add-alias').value.trim();
   const model = document.getElementById('add-model').value.trim();
   const baseURL = document.getElementById('add-base').value.trim();
   const credentialRef = document.getElementById('add-ref').value.trim();
@@ -760,6 +1149,7 @@ async function addChannel() {
   addMsg.className = 'kmsg';
   addMsg.textContent = '加入中…';
   const channel = { name, api, model, baseURL };
+  if (alias) channel.alias = alias; // R9 §2.3：人话名（可省）
   if (credentialRef) channel.credentialRef = credentialRef;
   if (apiKey) channel.apiKey = apiKey; // 值只上行（写本地 credentials.json），不进 DOM 明面之外的地方
   if (ctxRaw) channel.contextWindow = Number(ctxRaw.replace(/[,_\s]/g, ''));
@@ -772,6 +1162,7 @@ async function addChannel() {
       return;
     }
     document.getElementById('add-name').value = '';
+    document.getElementById('add-alias').value = '';
     document.getElementById('add-model').value = '';
     document.getElementById('add-base').value = '';
     document.getElementById('add-ref').value = '';

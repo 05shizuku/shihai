@@ -68,6 +68,24 @@
  *     ref 优先级下本地 key 会被遮蔽；换 key = DSH 侧轮换（壳下一拍即用，mtime 热跟）——真话拒绝，
  *     不假装存上了。
  *
+ * R9 模型通道配置面（A线增量，docs/模型通道配置面-施工稿.md §2.3——key 条目 alias 人话层）：
+ *   · GET /web/credentials 行追加 alias 字段（config.json 通道行的人话名，models-admin 写面）——
+ *     页面显示 alias 优先于凭证键名。盘读合并：sanitizeConfig（config.mjs）不认得 alias，重启后
+ *     内存通道对象不带它——这里每次现读盘上 config.json（companionName 同款口径，盘上是唯一事实）。
+ *   · credentialRef 通道在页上标「同源：.credentials.yaml」+ DSH 侧轮换指路（§2.2 v1 口径；
+ *     写面 409 拦截照旧——yaml 只读永不写，页面渲染层只是把既有真话说得更醒目）。
+ *
+ * R9 A线续作（2026-12-02，第三实例接力补完——M0-3 换 key 即测试 + M0-5 审计一行）：
+ *   · POST /web/credentials 保存成功后**自动对该通道发一个最小请求**（max_tokens 8，shell/lib/
+ *     channel-test.mjs minChannelTest 单实现——models-admin 的 test 路由与 M0-3 同一条实现）：
+ *     通 → 回执 test.ok=true（●绿）；败 → **自动回滚**（旧值在 = credentials.set 恢复旧值，回执
+ *     ok:false + rolledBack + 人话原因；原来没配 = 无旧值可回滚，保留新值 + 真话说明——回滚到
+ *     「缺」只会更糟）；形状不可测（缺 baseURL，测试面不做缺省端点猜想）→ 保留 + 真话「验证留给
+ *     下一轮调用」。测试结果进共享 healthCache（server.mjs 建一份传两个 mount——仪表盘徽章即见）。
+ *   · M0-5 审计一行：换 key 记 {action:'key', channel:凭证键, from:旧describe, to:新describe}
+ *     ——**记 describe 档位（配了/缺），绝不记值**（零值纪律：审计文件零密钥）；回滚另记
+ *     {action:'key.rollback'}。审计写失败出真话不炸操作（channel-test.mjs appendAudit 记因）。
+ *
  * R9 壳批 D-1/D-2 增量（docs/壳聊天页与配置面-施工稿.md §2.1/§2.2/§4 D-1+D-2 行）：
  *   GET /web/body    身体面板数据面（D-2）：服务端代理识海服务 GET /dsh-body/status——serviceUrl
  *                    +token **服务端注入**，页面零密钥（照 /web/session 的代理先例形状；token 只在
@@ -95,6 +113,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 import { sidFor } from './sessions.mjs'
+import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -284,7 +303,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {} } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -297,8 +316,18 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
   /**
    * 通道行（describe 语义，零值）：凭证键集**只来自 config.channels 的 credential 字段**——
    * 页上能写的键就是壳真正会用的键，不替人凭空造凭证；同键多通道只出一行（去重）。
+   * R9 模型通道配置面：行追加 alias（§2.3 人话层——盘读合并，models-admin 写面；内存通道重启后
+   * 不带 alias，盘上是唯一事实，companionName 同款现读口径）。
    */
   function credentialRows() {
+    const aliasMap = new Map()
+    const rawCfg = readJsonSafe(join(shellDir, 'config.json'), {})
+    for (const c of Array.isArray(rawCfg?.channels) ? rawCfg.channels : []) {
+      const al = String(c?.alias ?? '').trim()
+      if (!al) continue
+      const key = String(c?.credential ?? '').trim() || String(c?.name ?? '').trim()
+      if (key && !aliasMap.has(key)) aliasMap.set(key, al)
+    }
     const rows = []
     const seen = new Set()
     for (const ch of cfg?.channels ?? []) {
@@ -307,6 +336,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       seen.add(key)
       rows.push({
         credential: key,
+        alias: aliasMap.get(key) ?? '', // 人话名（没有 = ''，页面回落凭证键名）
         channel: String(ch?.name ?? ''),
         api: String(ch?.api ?? ''),
         model: String(ch?.model ?? ''),
@@ -576,6 +606,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: `apiKey 超长（${apiKey.length} > ${CRED_KEY_MAX}）——不当形状拒。` })
         return true
       }
+      // R9 A线续作：旧值快照（只进回滚变量——绝不进日志/响应/审计，零值纪律）。
+      const priorValue = credentials.channels[channel]?.value ?? null
       try {
         credentials.set(channel, apiKey)
       } catch (err) {
@@ -584,7 +616,102 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 500, { ok: false, error: `没存上：${String(err?.message ?? err).slice(0, 200)}`, channel, status: credentials.describe(channel), hot: false })
         return true
       }
-      // 日志零值：只记键名与 describe 结果
+      // R9 A线续作 M0-5：审计一行（换 key——from/to 是 describe 档位「配了/缺」，绝不记值）。
+      const auditOk = appendAudit(shellDir, { action: 'key', channel, from: priorValue ? '配了' : '缺', to: '配了' })
+      if (!auditOk) log('模型密钥：审计行写失败（key）——操作已生效，痕迹补在日志（appendAudit 记因）。')
+      // R9 A线续作 M0-3（换 key 即测试）：保存成功后自动对该通道发一个最小请求（max_tokens 8）——
+      // 通 → ●绿；败 → 自动回滚（旧值在 = 恢复旧值；原来没配 = 无旧值可回滚，保留 + 真话）；
+      // 形状不可测（缺 baseURL——测试面不做缺省端点猜想）→ 保留 + 真话「验证留给下一轮调用」。
+      const testCh = (cfg?.channels ?? []).find((c) => (String(c?.credential ?? '').trim() || String(c?.name ?? '').trim()) === channel)
+      if (testCh) {
+        const r = await minChannelTest({ ch: testCh, credentials, fetchImpl })
+        if (healthCache && testCh?.name) healthCache.set(testCh.name, r) // 与仪表盘徽章共享（M0-7）
+        if (r.ok) {
+          log(`模型密钥：通道 ${channel} 已更新（describe：${credentials.describe(channel)}）——最小请求测试通过（${r.latencyMs}ms，零值）。`)
+          sendJson(res, 200, {
+            v: 1,
+            ok: true,
+            at: new Date().toISOString(),
+            channel,
+            status: credentials.describe(channel),
+            hot: true,
+            restartRequired: false,
+            test: { ok: true, latencyMs: r.latencyMs },
+            note: `已保存（热生效）——写盘 merge（0600）+ 内存同步；最小请求测试通过（${r.latencyMs}ms），下一次模型调用即用新值。`,
+          })
+          return true
+        }
+        if (r.skipped) {
+          log(`模型密钥：通道 ${channel} 已更新（describe：${credentials.describe(channel)}）——测试没做成（${r.code ?? ''}）：验证留给下一轮调用（零值真话）。`)
+          sendJson(res, 200, {
+            v: 1,
+            ok: true,
+            at: new Date().toISOString(),
+            channel,
+            status: credentials.describe(channel),
+            hot: true,
+            restartRequired: false,
+            test: { ok: false, skipped: true, code: r.code ?? '', truth: r.truth ?? '' },
+            note: `已保存（热生效）——${r.truth ?? '该通道没有可测端点，验证留给下一轮调用。'}`,
+          })
+          return true
+        }
+        // 测试败 → 回滚判断（M0-3：败→自动回滚+人话原因）
+        if (priorValue) {
+          try {
+            credentials.set(channel, priorValue) // 恢复旧值（盘 + 内存同步——set 的 merge 语义同族）
+          } catch (err) {
+            log(`模型密钥：通道 ${channel} 测试失败且回滚也失败（${String(err?.message ?? err).slice(0, 120)}）——真话出声（零值）。`)
+            sendJson(res, 200, {
+              v: 1,
+              ok: false,
+              at: new Date().toISOString(),
+              channel,
+              status: credentials.describe(channel),
+              hot: true,
+              restartRequired: false,
+              rolledBack: false,
+              test: { ok: false, code: r.code ?? '', truth: r.truth ?? '' },
+              error: `新 key 测试失败（${r.truth ?? r.code ?? '原因不明'}），且回滚旧值也失败——describe：${credentials.describe(channel)}。请人工处理。`,
+            })
+            return true
+          }
+          if (!appendAudit(shellDir, { action: 'key.rollback', channel, from: '配了', to: '配了' })) {
+            log('模型密钥：审计行写失败（key.rollback）——回滚已生效，痕迹补在日志。')
+          }
+          log(`模型密钥：通道 ${channel} 新 key 测试失败（${r.code ?? ''}）——已自动回滚到旧 key（describe：${credentials.describe(channel)}；零值）。`)
+          sendJson(res, 200, {
+            v: 1,
+            ok: false,
+            at: new Date().toISOString(),
+            channel,
+            status: credentials.describe(channel),
+            hot: true,
+            restartRequired: false,
+            rolledBack: true,
+            test: { ok: false, code: r.code ?? '', truth: r.truth ?? '' },
+            error: `新 key 没换上：测试失败（${r.truth ?? r.code ?? '原因不明'}）——已自动回滚到旧 key（旧 key 继续在役）。`,
+          })
+          return true
+        }
+        // 无旧值可回滚：保留新值（回滚到「缺」只会更糟）+ 真话说明——M0-3 的「无不知道对不对」由
+        // 回执里的测试结果满足（卡片徽章据 healthCache 如实亮 ✗）。
+        log(`模型密钥：通道 ${channel} 已更新（describe：${credentials.describe(channel)}）——新 key 测试失败（${r.code ?? ''}），原无旧值可回滚，已保留（零值真话）。`)
+        sendJson(res, 200, {
+          v: 1,
+          ok: true,
+          at: new Date().toISOString(),
+          channel,
+          status: credentials.describe(channel),
+          hot: true,
+          restartRequired: false,
+          keptNoPrior: true,
+          test: { ok: false, code: r.code ?? '', truth: r.truth ?? '' },
+          note: `已保存（热生效）——但最小请求测试失败（${r.truth ?? r.code ?? '原因不明'}）；原来没配 key，无旧值可回滚，新 key 已保留。`,
+        })
+        return true
+      }
+      // 日志零值：只记键名与 describe 结果（凭证键未被通道点名时走到这——不测，按旧形状回执）
       log(`模型密钥：通道 ${channel} 已更新（describe：${credentials.describe(channel)}）——零值（不落值；热生效：通道每次调用现取凭证）。`)
       sendJson(res, 200, {
         v: 1,

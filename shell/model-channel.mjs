@@ -37,6 +37,15 @@ import { RETRY_DEFAULTS } from './config.mjs'
 const REQUEST_TIMEOUT_MS = 120_000 // R8 实测：GLM 推理型模型对长 prompt（七段+OS+工具纪律）可超 60s——与 syncTimeoutMs 120s 对齐，避免「同步等得及、通道先掐」的错位（2026-12-01 壳首跑实测 60.1s 恰撞旧值）
 const IGNORE_CODES = new Set(['ABORTED', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED'])
 const BREAKER_EXTEND_CAP_MS = 30 * 60_000
+/**
+ * R9 A线 M-4（施工稿 §2.2 v1 / 契约钉 M0-6）：key 级限流（429→RATE_LIMIT / 402→QUOTA）走**专用短冷却**，
+ * 与通道级熔断 breakerMinutes 彻底分开——限流不触发熔断（429 是「身份忙」不是「通道死」，五把 key
+ * 的链位不该因一把被限流就歇 5 分钟）。时长 = §5 Q-M2 拍板 **B：尊重 Retry-After 头（缺省 90s）**——
+ * 上游给的等待时间是最诚实的；封顶 30min 与 breaker extend cap 同族（防上游给疯值）。
+ * 短冷却只管 key 级限流；真故障（5xx/超时/网络）仍走 breakerMinutes（§4 风险 6 的文档口径）。
+ */
+const RATE_LIMIT_COOLDOWN_MS = 90_000
+const RATE_LIMIT_COOLDOWN_CAP_MS = 30 * 60_000
 
 /**
  * 断供固定真话（R6 壳批 E 字面化——十四⑥①「固定真话」：不假装在、不静默、不拿旧话顶新问）。
@@ -327,6 +336,7 @@ function retryAfterOf(res) {
 export function createChannel({ cfg, credentials, log = () => {}, onOutage = null, onRecover = null, fetchImpl = fetch, now = () => Date.now(), sleepImpl = sleep } = {}) {
   const channels = cfg.channels
   const breakerUntil = new Map()
+  const shortCooldownUntil = new Map() // M-4：429/402 key 级限流专用短冷却（与 breakerMinutes 分离）
   let active = null // { name, until } —— 冷却回主的备选驻留
   let outageOn = false
 
@@ -345,14 +355,28 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
     return ch.api === 'deepseek-account' ? callMessages : callOpenAi
   }
 
-  function restChannel(ch, retryAfterMs) {
+  /**
+   * 失败记档（M-4 改形：入参从 retryAfterMs 升为 failure 对象——短冷却要认失败码）：
+   *   · RATE_LIMIT / QUOTA（429/402）→ key 级专用短冷却（Retry-After 优先，缺省 90s，cap 30min）——
+   *     **不进 breakerUntil**（限流不触发熔断，M0-6）。
+   *   · 其余失败码（SERVER/TIMEOUT/TRANSPORT/AUTH/EMPTY_RESPONSE/HTTP_*…）→ 原通道级熔断
+   *     breakerMinutes（+Retry-After 扩延封顶 30min）——真故障语义零改动（零回归）。
+   */
+  function restChannel(ch, failure) {
+    const code = String(failure?.code ?? '')
+    if (code === 'RATE_LIMIT' || code === 'QUOTA') {
+      const ra = Math.min(Number(failure?.retryAfterMs) || 0, RATE_LIMIT_COOLDOWN_CAP_MS)
+      shortCooldownUntil.set(ch.name, now() + (ra > 0 ? ra : RATE_LIMIT_COOLDOWN_MS))
+      return
+    }
     const base = Math.max(0, cfg.breakerMinutes) * 60_000
-    const extend = Math.min(Number(retryAfterMs) || 0, BREAKER_EXTEND_CAP_MS)
+    const extend = Math.min(Number(failure?.retryAfterMs) || 0, BREAKER_EXTEND_CAP_MS)
     const until = now() + (base > 0 ? base + extend : extend)
     if (base > 0 || extend > 0) breakerUntil.set(ch.name, until)
   }
 
-  const resting = (ch) => (breakerUntil.get(ch.name) ?? 0) > now()
+  /** 休息中 = 通道级熔断在身 或 key 级短冷却在身（候选序两样都躲——休息的通道不当候选）。 */
+  const resting = (ch) => (breakerUntil.get(ch.name) ?? 0) > now() || (shortCooldownUntil.get(ch.name) ?? 0) > now()
 
   /** 候选序：冷却内的备选优先，其余按显式链顺序；全歇着 → 赌链首（README 原口径）。 */
   function candidateOrder() {
@@ -443,7 +467,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
           }
         }
         lastFailure = r.failure
-        restChannel(ch, r.failure.retryAfterMs)
+        restChannel(ch, r.failure)
         // 401 → 清凭 → outage 旗标（§0.6 / #19）：AUTH 且凭证还在时清一次，真话出声。
         if (r.failure.code === 'AUTH' && ch.api === 'deepseek-account') {
           if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401：凭证已清（credentials.json 去键，0600）——describe：缺。`)
@@ -482,7 +506,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
     )
   }
 
-  /** /status 观测面：describe 语义（配没配、歇没歇）——零值。 */
+  /** /status 观测面：describe 语义（配没配、歇没歇）——零值。M-4 增量：key 短冷却单独亮（观察面）。 */
   function snapshot() {
     return channels.map((ch) => ({
       name: ch.name,
@@ -490,8 +514,10 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
       model: ch.model,
       credential: ch.credential,
       hasCredential: Boolean(credentials.channels[ch.credential]),
-      breakerResting: resting(ch),
+      breakerResting: (breakerUntil.get(ch.name) ?? 0) > now(),
       breakerLeftMs: Math.max(0, (breakerUntil.get(ch.name) ?? 0) - now()),
+      keyCooldownResting: (shortCooldownUntil.get(ch.name) ?? 0) > now(), // M-4：429/402 短冷却（限流，非熔断）
+      keyCooldownLeftMs: Math.max(0, (shortCooldownUntil.get(ch.name) ?? 0) - now()),
       isActiveBackup: Boolean(active && active.name === ch.name && now() < active.until),
     }))
   }

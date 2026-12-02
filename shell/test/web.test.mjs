@@ -784,3 +784,142 @@ test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星�
   assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL（数据面地址全部来自响应）')
   assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
 })
+
+/* ================= R9 A线续作钉（M0-3 换 key 即测试 + M0-5 审计一行，2026-12-02） =================
+ * 换 key 保存成功后自动对该通道发一个最小请求（max_tokens 8）：通 → ●绿；败 → 自动回滚（旧值在
+ * = 恢复旧值；原无旧值 = 保留 + 真话）；审计一行（from/to 是 describe 档位「配了/缺」，零值）。
+ * 夹具：mockModelGate——max_tokens=8 的测试请求按 gate 脚本应答（拒/过），正常调用照 mockModel。
+ */
+
+/** 形状门 mock：max_tokens=8 → gate(status)；其余照 mockModel 两段脚本。 */
+function mockModelGate(gateStatus) {
+  const hits = []
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      hits.push({ headers: req.headers, body })
+      if (Number(body.max_tokens) === 8) {
+        res.writeHead(gateStatus, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'probe rejected' } }))
+        return
+      }
+      const n = hits.filter((h) => Number(h.body.max_tokens) !== 8).length
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify(
+          n === 1
+            ? { content: [{ type: 'tool_use', id: 'tu_1', name: 'remember', input: { text: 'x', kind: 'fact', weight: 0.5 } }], stop_reason: 'tool_use', usage: { input_tokens: 30, output_tokens: 10 } }
+            : { content: [{ type: 'text', text: '好。' }], stop_reason: 'end_turn', usage: { input_tokens: 40, output_tokens: 8 } },
+        ),
+      )
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, hits, url: `http://127.0.0.1:${server.address().port}` })))
+}
+
+test('R9 续作 换 key 即测试钉（M0-3）：保存成功 → 自动最小请求通过（回执 test.ok + 审计一行 from/to=describe 档位）+ 零值', async () => {
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const m = await mockModelGate(200)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({ modelBaseURL: m.url }) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_OLD_VALUE' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const KEY = 'TEST_KEY_PROBE_OK_0011'
+    const save = await request(shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: KEY } })
+    assert.equal(save.status, 200, save.raw)
+    assert.equal(save.json.ok, true)
+    assert.equal(save.json.test?.ok, true, 'M0-3：换 key 自动最小测试通过（●绿）')
+    assert.ok(Number.isFinite(save.json.test?.latencyMs))
+    // mock 收到的测试请求：max_tokens 8 + 新 key 头（零值——值只上行）
+    const probe = m.hits.find((h) => Number(h.body.max_tokens) === 8)
+    assert.ok(probe, '测试请求真发了')
+    assert.equal(probe.headers['x-dsh-auth-token'], KEY, '测试用新 key（不假测）')
+    // M0-5 审计一行：from/to 是 describe 档位（配了→配了），绝不记值
+    const audit = JSON.parse(readFileSync(join(shellDir, 'audit.jsonl'), 'utf8').trim().split('\n').at(-1))
+    assert.equal(audit.action, 'key')
+    assert.equal(audit.channel, 'deepseek-account')
+    assert.equal(audit.from, '配了')
+    assert.equal(audit.to, '配了')
+    const auditRaw = readFileSync(join(shellDir, 'audit.jsonl'), 'utf8')
+    assert.doesNotMatch(auditRaw, new RegExp(KEY), '审计零值：新 key 值不进审计')
+    assert.doesNotMatch(auditRaw, /TEST_TOKEN_OLD_VALUE/, '审计零值：旧 key 值不进审计')
+    // 盘上形状照旧（同键只留 apiKey）
+    assert.equal(JSON.parse(readFileSync(join(shellDir, 'credentials.json'), 'utf8')).channels['deepseek-account'].apiKey, KEY)
+  } finally {
+    await shell.close()
+    m.server.close()
+    cleanup(home)
+  }
+})
+
+test('R9 续作 换 key 测试败自动回滚钉（M0-3）：新 key 测试 401 → 回滚旧 key（盘上恢复 + 下一轮调用带旧值）+ key.rollback 审计', async () => {
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const m = await mockModelGate(401)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({ modelBaseURL: m.url }) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_OLD_VALUE' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const KEY = 'TEST_KEY_PROBE_BAD_0012'
+    const save = await request(shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'deepseek-account', apiKey: KEY } })
+    assert.equal(save.status, 200, save.raw)
+    assert.equal(save.json.ok, false, 'M0-3：测试败 → 回执 ok:false（人话真话）')
+    assert.equal(save.json.rolledBack, true, '败 → 自动回滚')
+    assert.match(save.json.error, /回滚到旧 key/)
+    assert.match(save.json.test.truth, /probe rejected/, '人话原因（上游真话截 140）')
+    // 盘上：旧 key 恢复（值等价——回滚走 credentials.set，形状 {apiKey}；读取侧 token/apiKey 同认）
+    const onDisk = JSON.parse(readFileSync(join(shellDir, 'credentials.json'), 'utf8'))
+    assert.equal(onDisk.channels['deepseek-account'].apiKey, 'TEST_TOKEN_OLD_VALUE', '旧 key 恢复（值级）')
+    assert.equal(onDisk.channels['deepseek-account'].token, undefined, '同键单形状（token 优先会让旧值复活——set 同族语义）')
+    // 下一轮调用带旧值（回滚热生效）
+    const r = await shell.channel.call({ system: 'x', history: [{ role: 'user', content: 'hi' }], tools: [] })
+    assert.equal(m.hits.filter((h) => Number(h.body.max_tokens) !== 8).at(-1).headers['x-dsh-auth-token'], 'TEST_TOKEN_OLD_VALUE', '回滚后调用带旧 key')
+    // 审计：key 行 + key.rollback 行（都记 describe 档位，零值）
+    const lines = readFileSync(join(shellDir, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.ok(lines.some((l) => l.action === 'key' && l.from === '配了' && l.to === '配了'))
+    assert.ok(lines.some((l) => l.action === 'key.rollback' && l.channel === 'deepseek-account'), '回滚另记一行')
+    assert.doesNotMatch(readFileSync(join(shellDir, 'audit.jsonl'), 'utf8'), new RegExp(KEY), '审计零值')
+  } finally {
+    await shell.close()
+    m.server.close()
+    cleanup(home)
+  }
+})
+
+test('R9 续作 换 key 测试败无旧值可回滚钉（M0-3 边界）：保留新 key + 真话 keptNoPrior（回滚到「缺」只会更糟）', async () => {
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const m = await mockModelGate(401)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  // openai-completions「还没配 key」合法形态（credential 缺省回落 name——loadShellConfig 放行；
+  // deepseek-account 是命根通道，空凭证直接拒启，到不了这个边界）。
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, channels: [{ name: 'first-ch', api: 'openai-completions', model: 'test/model-1', baseURL: m.url, contextWindow: 128_000, maxTokens: 8_192 }] }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: {} }, 0o600)
+  let shell = null
+  try {
+    shell = await startShell({ home, port: 0, echo: false })
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const KEY = 'TEST_KEY_PROBE_FIRST_0013'
+    const save = await request(shell.port, 'POST', '/web/credentials', { headers: { cookie }, body: { channel: 'first-ch', apiKey: KEY } })
+    assert.equal(save.status, 200, save.raw)
+    assert.equal(save.json.ok, true, '保存动作本身成功')
+    assert.equal(save.json.keptNoPrior, true, '真话：测试败但无旧值可回滚，已保留')
+    assert.equal(save.json.test.ok, false)
+    assert.equal(JSON.parse(readFileSync(join(shellDir, 'credentials.json'), 'utf8')).channels['first-ch'].apiKey, KEY, '新 key 保留（不回滚到「缺」）')
+    const audit = JSON.parse(readFileSync(join(shellDir, 'audit.jsonl'), 'utf8').trim().split('\n').at(-1))
+    assert.equal(audit.action, 'key')
+    assert.equal(audit.from, '缺', '审计 from/to = describe 档位（缺→配了），零值')
+    assert.equal(audit.to, '配了')
+  } finally {
+    if (shell) await shell.close()
+    m.server.close()
+    cleanup(home)
+  }
+})

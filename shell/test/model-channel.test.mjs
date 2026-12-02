@@ -314,3 +314,90 @@ test('通道快照 describe 语义：hasCredential 是布尔不是值（零密�
     cleanup(home)
   }
 })
+
+/* ================= R9 A线续作（M-4 / 契约钉 M0-6 · §5 Q-M2 拍板 B）：429/402 专用短冷却 =================
+ * 限流不触发熔断：429（RATE_LIMIT）/402（QUOTA）→ key 级专用短冷却（Retry-After 头优先，缺省 90s），
+ * 与通道级熔断 breakerMinutes 彻底分开——限流是「身份忙」不是「通道死」。真故障（5xx/超时/网络）
+ * 仍走 breakerMinutes（零回归钉）。观察面：snapshot +keyCooldownResting/keyCooldownLeftMs。
+ */
+
+test('M-4 钉：429×6（无 Retry-After）→ key 短冷却 90s、不进 breaker（breakerResting=false）；链上备选正常接话', async () => {
+  let mode = 'limited'
+  const { server, hits, url } = await mockModel(({ req, res }) => {
+    const token = req.headers['x-dsh-auth-token']
+    if (token === 'TEST_TOKEN_MAIN_VALUE' && mode === 'limited') {
+      res.writeHead(429, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'rate limited' } }))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ content: [{ type: 'text', text: 'from-backup' }], usage: { input_tokens: 2, output_tokens: 3 } }))
+  })
+  const { home, cfg, credentials } = setupHome(baseCfg(url, { backup: true }).channels)
+  try {
+    let clock = 1_000_000
+    const ch = createChannel({ cfg, credentials, log: () => {}, sleepImpl: async () => {}, now: () => clock })
+    const r = await ch.call({ system: '', history: HISTORY, tools: [] })
+    assert.equal(r.channel, 'backup', '主被限流 → 备选接话（failover 照常，不白切）')
+    const snap = ch.snapshot().find((c) => c.name === 'main')
+    assert.equal(snap.keyCooldownResting, true, 'key 短冷却记档（429 专用）')
+    assert.ok(snap.keyCooldownLeftMs > 80_000 && snap.keyCooldownLeftMs <= 90_000, `缺省 90s（Q-M2 拍板 B）：${snap.keyCooldownLeftMs}`)
+    assert.equal(snap.breakerResting, false, '限流不触发熔断（M0-6 核心）——breakerMinutes 没动')
+    assert.equal(hits.filter((h) => h.headers['x-dsh-auth-token'] === 'TEST_TOKEN_MAIN_VALUE').length, 6, '重试层照旧（5 次退避 + 首发 = 6 次）')
+    // 短冷却的通道不当候选：下一轮直接打备选（不白撞限流中的主）
+    await ch.call({ system: '', history: HISTORY, tools: [] })
+    const mainHits = hits.filter((h) => h.headers['x-dsh-auth-token'] === 'TEST_TOKEN_MAIN_VALUE').length
+    assert.equal(mainHits, 6, '短冷却期主不再被打（resting 语义覆盖两种休息）')
+  } finally {
+    server.close()
+    cleanup(home)
+  }
+})
+
+test('M-4 钉：429 + Retry-After 头 → 短冷却尊重上游（leftMs≈Retry-After）；到点自动回池（candidateOrder 现读）', async () => {
+  const { server, hits, url } = await mockModel(({ res }) => {
+    res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '2' })
+    res.end(JSON.stringify({ error: { message: 'rate limited' } }))
+  })
+  const { home, cfg, credentials } = setupHome(baseCfg(url).channels)
+  try {
+    let clock = 2_000_000
+    const ch = createChannel({ cfg, credentials, log: () => {}, sleepImpl: async () => {}, now: () => clock })
+    await assert.rejects(() => ch.call({ system: '', history: HISTORY, tools: [] }), (err) => err.code === 'RATE_LIMIT')
+    const snap = ch.snapshot().find((c) => c.name === 'main')
+    assert.equal(snap.keyCooldownResting, true)
+    assert.ok(snap.keyCooldownLeftMs >= 1_900 && snap.keyCooldownLeftMs <= 2_000, `Retry-After 2s 优先（最诚实的等待时间）：${snap.keyCooldownLeftMs}`)
+    assert.equal(snap.breakerResting, false, '限流不进 breaker')
+    // 到点自动回池：短冷却不是永久放逐——钟推进 3s 后候选序恢复主
+    clock += 3_000
+    const hitsBefore = hits.length
+    await assert.rejects(() => ch.call({ system: '', history: HISTORY, tools: [] }), (err) => err.code === 'RATE_LIMIT')
+    assert.ok(hits.length > hitsBefore, '短冷却过期后主重新入候选（到点回池，不冒充熔断）')
+  } finally {
+    server.close()
+    cleanup(home)
+  }
+})
+
+test('M-4 钉：402（QUOTA）同族 → key 短冷却 90s（不进 breaker）；真故障 500 仍走 breakerMinutes（零回归）', async () => {
+  for (const [status, code, wantBreaker] of [[402, 'QUOTA', false], [500, 'SERVER', true]]) {
+    const { server, url } = await mockModel(({ res }) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'down' } }))
+    })
+    const { home, cfg, credentials } = setupHome(baseCfg(url).channels)
+    try {
+      let clock = 3_000_000
+      const ch = createChannel({ cfg, credentials, log: () => {}, sleepImpl: async () => {}, now: () => clock })
+      await assert.rejects(() => ch.call({ system: '', history: HISTORY, tools: [] }), (err) => err.code === code)
+      const snap = ch.snapshot().find((c) => c.name === 'main')
+      assert.equal(snap.keyCooldownResting, !wantBreaker, `${status} → key 短冷却 ${wantBreaker ? '不亮' : '亮'}`)
+      assert.equal(snap.breakerResting, wantBreaker, `${status} → 通道级熔断 ${wantBreaker ? '照旧记档（真故障语义零回归）' : '不亮（限流不触发熔断）'}`)
+      if (!wantBreaker) assert.ok(snap.keyCooldownLeftMs > 80_000 && snap.keyCooldownLeftMs <= 90_000, '402 缺省 90s 同 429')
+      else assert.ok(snap.breakerLeftMs > 4 * 60_000, '500 仍歇满 breakerMinutes=5（零回归）')
+    } finally {
+      server.close()
+      cleanup(home)
+    }
+  }
+})
