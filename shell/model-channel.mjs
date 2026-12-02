@@ -437,7 +437,14 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
     let switched = 0
     let lastFailure = null
     const tried = new Set()
-    const order = candidateOrder()
+    // R11 册级模型：input.prefer（册绑定的通道名）→ 提到候选序最前；该通道挂了照走全局链
+    // failover。册偏好调用**不更新全局 failover 记忆**（active 不动——某本书的选择不该把
+    // 全局链首拽走）；breaker/短冷却照旧全局生效（死通道对所有人都算死）。
+    const preferName = String(input?.prefer ?? '').trim()
+    const preferCh = preferName ? channels.find((c) => c.name === preferName) : null
+    const preferLive = Boolean(preferCh && !resting(preferCh))
+    let order = candidateOrder()
+    if (preferLive) order = [preferCh, ...order.filter((c) => c !== preferCh)]
     for (const ch of order) {
       while (true) {
         if (tried.has(ch.name)) break
@@ -450,7 +457,9 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
               onRecover?.()
             } catch { /* 恢复回调出错不挡回话 */ }
           }
-          if (ch.name !== primary().name) {
+          if (preferLive) {
+            // 册偏好调用：不动全局 failover 记忆（这本书的选择不是全链的意见）
+          } else if (ch.name !== primary().name) {
             active = { name: ch.name, until: now() + Math.max(0, cfg.cooldownMinutes) * 60_000 }
             log(`failover：本轮起用备选 ${ch.name}（冷却 ${cfg.cooldownMinutes} 分钟，到点自动回主）`)
           } else {

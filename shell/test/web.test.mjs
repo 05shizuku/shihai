@@ -1389,3 +1389,40 @@ test('R11R-09 补钉族②：桥 503 原样转交——假上游 503 + 人话 bo
     cleanup(home)
   }
 })
+
+test('R11 册级模型路由钉：POST /web/books/model 绑定/清除/未知通道 400/未落账册 404/无凭 401 + 审计行 + mark 共存（摘标不丢绑定）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    mkdirSync(join(stack.shellDir, 'sessions'), { recursive: true })
+    const mk = (id, text) => JSON.stringify({ at: Date.now(), kind: 'user', text, event: { id, channel: 'qq', scene: 'private:10001', from: '维护者', origin: 'companion' } })
+    const bookFile = join(stack.shellDir, 'sessions', 'qq-private-10001.jsonl')
+    appendFileSync(bookFile, mk('r11m1', '绑定目标的册') + '\n', 'utf8')
+    const anon = await request(stack.shell.port, 'POST', '/web/books/model', { body: { sid: 'qq-private-10001', model: 'x' } })
+    assert.equal(anon.status, 401, '无凭 401（fail-closed）')
+    const bl0 = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    const names = bl0.json.channelNames || []
+    assert.ok(names.length >= 1, 'channelNames 在场（下拉数据源，键名零密钥）')
+    const model = names[0]
+    const bad1 = await request(stack.shell.port, 'POST', '/web/books/model', { headers: { cookie }, body: { sid: 'qq-private-10001', model: '不存在的通道' } })
+    assert.equal(bad1.status, 400, '未知通道 400（现役名单点名）')
+    const set = await request(stack.shell.port, 'POST', '/web/books/model', { headers: { cookie }, body: { sid: 'qq-private-10001', model } })
+    assert.equal(set.status, 200, '绑定成功')
+    const meta = JSON.parse(readFileSync(join(stack.shellDir, 'sessions', 'books-meta.json'), 'utf8'))
+    assert.equal(meta['qq-private-10001'].model, model, '绑定落 books-meta（0600 元数据账）')
+    const auditRaw = readFileSync(join(stack.shellDir, 'audit.jsonl'), 'utf8')
+    assert.match(auditRaw, /"action":"book\.model"/, '审计一行在场（记动作不记值）')
+    // mark 共存：标测试 → 摘标 → 模型绑定还在
+    await request(stack.shell.port, 'POST', '/web/books/mark', { headers: { cookie }, body: { sid: 'qq-private-10001', test: true } })
+    await request(stack.shell.port, 'POST', '/web/books/mark', { headers: { cookie }, body: { sid: 'qq-private-10001', test: false } })
+    const meta2 = JSON.parse(readFileSync(join(stack.shellDir, 'sessions', 'books-meta.json'), 'utf8'))
+    assert.equal(meta2['qq-private-10001'].model, model, '摘测试标不丢模型绑定（共存）')
+    // 清除
+    const clear = await request(stack.shell.port, 'POST', '/web/books/model', { headers: { cookie }, body: { sid: 'qq-private-10001', model: '' } })
+    assert.equal(clear.status, 200, '清除绑定 200')
+    const meta3 = JSON.parse(readFileSync(join(stack.shellDir, 'sessions', 'books-meta.json'), 'utf8'))
+    assert.ok(!meta3['qq-private-10001'] || !meta3['qq-private-10001'].model, '绑定已清（跟随全局）')
+  } finally {
+    await stopStack(stack)
+  }
+})

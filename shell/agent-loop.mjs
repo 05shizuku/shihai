@@ -83,7 +83,7 @@ export function rowsToHistory(rows) {
  *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
  * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
  */
-export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null } = {}) {
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null } = {}) {
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
@@ -153,6 +153,8 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     }
     sessions.open(sid) // 崩溃收尾在这一步（open 时账尾不完整 → 补 interrupted_turn 行）
     sessions.append(sid, { kind: 'user', text: event.text, event: { id: event.id, channel: event.channel, scene: event.scene, from: event.from ?? '', origin: event.origin ?? '' } })
+    // R11 册级模型：本册绑定的偏好通道（册架元数据 → server 接线注入；缺省 null = 跟随全局链）
+    const prefer = typeof channelPref === 'function' ? channelPref(sid) : null
 
     const usageTotal = { input: 0, output: 0 }
     const calls = []
@@ -174,13 +176,13 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       for (;;) {
         let result
         try {
-          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= MAX_TOOL_ROUNDS ? [] : toolsSchema })
+          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= MAX_TOOL_ROUNDS ? [] : toolsSchema, prefer })
         } catch (err) {
           if (err instanceof ChannelError && err.code === 'CONTEXT_WINDOW_EXCEEDED' && toolRounds === 0) {
             // 溢出 → 压缩后重试一次（compaction-basic 同行为）
             await compress(sid, m)
             m = measure(sid, asm.system, toolsSchema)
-            result = await channel.call({ system: asm.system, history: m.history, tools: toolsSchema })
+            result = await channel.call({ system: asm.system, history: m.history, tools: toolsSchema, prefer })
           } else {
             throw err
           }

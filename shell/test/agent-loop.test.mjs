@@ -35,7 +35,7 @@ function fakeChannel(scripts) {
   }
 }
 
-async function setup({ cfgOverrides = {}, scripts } = {}) {
+async function setup({ cfgOverrides = {}, scripts, channelPref } = {}) {
   const { home, shellDir } = tempHome()
   writeServiceToken(home)
   const { startServer } = await import('../../service/server.mjs')
@@ -45,7 +45,7 @@ async function setup({ cfgOverrides = {}, scripts } = {}) {
   const tools = createTools({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token, toolReceiptMaxBytes: 1 << 20, log: () => {} })
   const prompt = createPrompt({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token })
   const channel = fakeChannel(scripts ?? [{ text: '嗯。' }])
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log: () => {} })
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log: () => {}, channelPref })
   return { home, shellDir, svc, cfg, sessions, tools, prompt, channel, loop }
 }
 
@@ -246,4 +246,33 @@ test('rowsToHistory：user/assistant/tool 三类映射；system 行不进模型�
   assert.equal(history[1].toolCalls[0].id, 't')
   assert.equal(history[2].toolCallId, 't')
   assert.equal(history[2].content, '{"ok":true}')
+})
+
+test('R11 册级模型线程钉：createLoop 的 channelPref(sid) 每轮带到 channel.call 的 prefer 位（缺省 null = 跟随全局）', async () => {
+  const seenSids = []
+  const ctx = await setup({
+    scripts: [{ text: '好。' }],
+    channelPref: (sid) => {
+      seenSids.push(sid)
+      return 'chan-x'
+    },
+  })
+  let ctx2 = null
+  try {
+    const reply = await ctx.loop.handleEvent(EVENT({ text: '绑定册的一轮' }))
+    assert.equal(reply.ok, true)
+    assert.equal(ctx.channel.calls[0].prefer, 'chan-x', '偏好通道每轮随 sid 进 call 的 prefer 位')
+    assert.equal(seenSids.length, 1, 'channelPref 按 sid 查一次')
+    // 缺省（不接 channelPref）= prefer null（跟随全局链——server 接线的回落口径）
+    ctx2 = await setup({ scripts: [{ text: '好。' }] })
+    await ctx2.loop.handleEvent(EVENT({ id: 'e-nopref', text: '全局册的一轮' }))
+    assert.equal(ctx2.channel.calls[0].prefer, null, '未接 channelPref → prefer null（跟随全局）')
+  } finally {
+    // 两个夹具服务都要关——不关 runner 挂着（HTTP 服务拖着事件循环，本件其他测试同款收尾）。
+    // R11 教训入账：finally 里引用 try 内声明的变量 = ReferenceError → 服务永远没关 → runner 挂。
+    try { if (ctx.svc) await ctx.svc.close() } catch { /* 已停就算了 */ }
+    try { if (ctx2 && ctx2.svc) await ctx2.svc.close() } catch { /* 已停就算了 */ }
+    cleanup(ctx.home)
+    if (ctx2 && ctx2.home) cleanup(ctx2.home)
+  }
 })

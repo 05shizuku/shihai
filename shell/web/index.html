@@ -248,6 +248,8 @@
   .bmini { font-size:11px; padding:2px 7px; border-radius:7px; border:1px solid var(--line); background:transparent; color:var(--dim); cursor:pointer; text-decoration:none; }
   .bmini:hover { background:rgba(108,92,231,.16); color:var(--ink); }
   .bmini.bwarn:hover { background:rgba(231,76,60,.18); color:#ffb3a7; border-color:rgba(231,76,60,.5); }
+  /* R11 册级模型：每册一个模型下拉（绑定住 books-meta；空 = 跟随全局链） */
+  .bmodel { font-size:11px; max-width:104px; padding:2px 4px; border-radius:7px; border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--ink); outline:none; }
   .btag { font-size:10px; padding:0 5px; margin-left:6px; border-radius:6px; background:rgba(241,196,15,.18); color:#ffe08a; }
   #newbook .min { display:none; }
   #thinking { position:fixed; left:0; right:0; bottom:66px; text-align:center; font-size:11.5px;
@@ -1746,6 +1748,34 @@ async function loadBooks() {
       row.appendChild(nameBox);
       const marks = [`${b.total} 行`, b.bad > 0 ? `${b.bad} 坏行` : '', b.garbled > 0 ? `${b.garbled} 乱码` : '', bookQuery ? `${b.hits} 命中` : '', fmtWhen(b.lastAt)];
       row.appendChild(el('div', 'bsub', marks.filter(Boolean).join(' · ')));
+      // R11 册级模型：每册一个模型下拉（'' = 跟随全局；绑定住 books-meta，下一轮该册优先走它）
+      const msel = document.createElement('select');
+      msel.className = 'bmini bmodel';
+      msel.title = '这本册用哪个模型（「跟随全局」= 全局链链首优先；绑定后该册优先走它，failover 照旧落全局链）';
+      const optGlobal = document.createElement('option');
+      optGlobal.value = '';
+      optGlobal.textContent = '跟随全局';
+      msel.appendChild(optGlobal);
+      for (const n of data.channelNames || []) {
+        const o = document.createElement('option');
+        o.value = n;
+        o.textContent = n;
+        if (b.model === n) o.selected = true;
+        msel.appendChild(o);
+      }
+      if (!b.model) optGlobal.selected = true;
+      msel.addEventListener('click', (ev) => ev.stopPropagation()); // 别触发切册
+      msel.addEventListener('change', async () => {
+        try {
+          const r = await fetch('/web/books/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid: b.sid, model: msel.value }) });
+          const d = await r.json().catch(() => null);
+          bookOpMsg = (r.ok && d && d.ok) ? `模型已绑定：${label} → ${msel.value || '跟随全局'}` : `没绑成（HTTP ${r.status}）。`;
+        } catch (e) {
+          bookOpMsg = `壳连不上：${e && e.message ? e.message : e}`;
+        }
+        loadBooks();
+      });
+      row.appendChild(msel);
       // R9 D-4 行内小钮：导出（a 直链）/ 标测试↔摘标 / 删除（当前册不显——活跃册服务端也闸死）
       const acts = el('div', 'bacts');
       const exp = el('a', 'bmini', '导出');

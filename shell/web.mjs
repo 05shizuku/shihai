@@ -829,6 +829,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
           lastAt: rows.length ? rows[rows.length - 1].at : null,
           hits, // R9 D-4：命中行数（无 q = 0，形状稳定——页面据此过滤显示）
           test: meta[sid]?.test === true, // R9 D-4：测试标记（「标记为测试 / 清理测试册」的数据源）
+          model: String(meta[sid]?.model ?? ''), // R11 册级模型（空 = 跟随全局链）
         })
       }
       // 默认册置顶，其余按最后活跃新→旧；上限 50（聊天页的列表够用，全量导出是 D-4 的事）
@@ -840,6 +841,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         at: new Date().toISOString(),
         default: def,
         books: books.slice(0, 50),
+        channelNames: (cfg?.channels ?? []).map((c) => String(c.name ?? '')).filter(Boolean), // R11 册级模型下拉的数据源（键名零密钥）
       })
       return true
     }
@@ -1209,8 +1211,13 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         return true
       }
       const markMeta = readBooksMeta(shellDir)
-      if (markTest) markMeta[sid] = { test: true, markedAt: new Date().toISOString() }
-      else delete markMeta[sid]
+      if (markTest) markMeta[sid] = { ...(markMeta[sid] ?? {}), test: true, markedAt: new Date().toISOString() }
+      else if (markMeta[sid]) {
+        // R11 册级模型共存：摘测试标只摘 test/markedAt——册级模型绑定不动
+        delete markMeta[sid].test
+        delete markMeta[sid].markedAt
+        if (!Object.keys(markMeta[sid]).length) delete markMeta[sid]
+      }
       try {
         writeBooksMeta(shellDir, markMeta)
       } catch (err) {
@@ -1310,6 +1317,63 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         skipped,
         note: purged.length ? `清了 ${purged.length} 册（软删，30 天后真删）。` : '没有标了测试的册在盘上——无事可做。',
       })
+      return true
+    }
+
+    // ---- R11 册级模型（维护者「给册单独分配模型」）：POST /web/books/model {sid, model} ----
+    // model = 现役通道名（该册下一轮的模型调用**优先**走它，failover 照旧落全局链；breaker 照旧
+    // 全局生效）；'' = 清除绑定（跟随全局）。绑定住 sessions/books-meta.json（册架件 0600 元数据
+    // 账——与测试标记同柜共存，摘标不丢绑定）；审计一行记动作不记值（通道名是配置键非密钥）。
+    // 生效路径：/chat 与 /hook/qq 的每轮 channel.call 带 prefer（server.mjs channelPref 从
+    // books-meta 现读）→ model-channel.call 把偏好通道提到候选序最前；册偏好调用不动全局
+    // failover 记忆（某本书的选择不该把全局链首拽走）。
+    if (method === 'POST' && path === '/web/books/model') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('册级模型：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendJson(res, 400, { ok: false, error: '要 JSON 对象：{sid, model}' })
+        return true
+      }
+      const sid = typeof body.sid === 'string' ? body.sid.trim() : ''
+      if (!sid || !/^[A-Za-z0-9._-]+$/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: 'sid 缺或不合法（只认 [A-Za-z0-9._-]）。' })
+        return true
+      }
+      const modelWanted = typeof body.model === 'string' ? body.model.trim() : ''
+      const names = (cfg?.channels ?? []).map((c) => String(c.name ?? '')).filter(Boolean)
+      if (modelWanted && !names.includes(modelWanted)) {
+        sendJson(res, 400, { ok: false, error: `不认识的通道「${modelWanted.slice(0, 40)}」（现役：${names.join(' / ') || '无'}）。` })
+        return true
+      }
+      if (modelWanted && !existsSync(join(shellDir, 'sessions', `${sid}.jsonl`))) {
+        sendJson(res, 404, { ok: false, error: '那册不在盘上——绑不了（先说一句话让它落账，或核对 sid）。' })
+        return true
+      }
+      const meta = readBooksMeta(shellDir)
+      if (modelWanted) meta[sid] = { ...(meta[sid] ?? {}), model: modelWanted }
+      else if (meta[sid]) {
+        delete meta[sid].model
+        if (!Object.keys(meta[sid]).length) delete meta[sid]
+      }
+      try {
+        writeBooksMeta(shellDir, meta)
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `绑定没写上（${String(err?.code ?? '盘面错误')}）——详情在壳日志。` })
+        return true
+      }
+      if (!appendAudit(shellDir, { action: 'book.model', sid, model: modelWanted || '(跟随全局)' })) log('册级模型：审计行写失败——绑定已生效，痕迹补在日志。')
+      log(`册级模型：${sid} → ${modelWanted || '跟随全局'}（下一轮该册的模型调用优先走它，failover 照旧落全局链）。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), sid, model: modelWanted, note: modelWanted ? '已绑定——该册下一轮模型调用优先走它（failover 照旧落全局链）。' : '已清除绑定——该册跟随全局链。' })
       return true
     }
 

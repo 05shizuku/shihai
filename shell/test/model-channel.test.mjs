@@ -401,3 +401,39 @@ test('M-4 钉：402（QUOTA）同族 → key 短冷却 90s（不进 breaker）�
     }
   }
 })
+
+test('R11 册级模型：call({ prefer }) 偏好通道置顶——命中不粘全局 failover 记忆；偏好通道歇着照走全局序（死通道对册也不硬等）', async () => {
+  let backupOk = false
+  const { server, hits, url } = await mockModel(({ res, body }) => {
+    if (body.model === 'backup-flash' && !backupOk) {
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'TEST_backup_down' } }))
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ content: [{ type: 'text', text: `来自-${body.model}` }], usage: { input_tokens: 1, output_tokens: 1 } }))
+  })
+  const cfgCh = baseCfg(url, { backup: true }).channels
+  const { home, cfg, credentials } = setupHome(cfgCh)
+  try {
+    const ch = createChannel({ cfg, credentials, log: () => {}, sleepImpl: () => Promise.resolve() })
+    // 阶段一：backup 永远 500 → prefer backup 走不通，failover 回 main，backup 进熔断
+    const r1 = await ch.call({ system: 's', history: HISTORY, tools: [], prefer: 'backup' })
+    assert.equal(r1.channel, 'main', '偏好通道挂了照走全局链 failover（不把一轮拖死）')
+    // 阶段二：backup 好了 + 新通道实例（熔断态清）→ prefer backup 命中
+    backupOk = true
+    const ch2 = createChannel({ cfg, credentials, log: () => {}, sleepImpl: () => Promise.resolve() })
+    const r2 = await ch2.call({ system: 's', history: HISTORY, tools: [], prefer: 'backup' })
+    assert.equal(r2.channel, 'backup', '偏好通道置顶命中（R11 册级模型的模型面）')
+    // 阶段三：偏好命中不粘全局 failover 记忆——同一实例下一轮不带 prefer → 回全局链首 main
+    const r3 = await ch2.call({ system: 's', history: HISTORY, tools: [] })
+    assert.equal(r3.channel, 'main', '册偏好不拽全局链首（active 未被册调用污染）')
+    // 阶段四：偏好通道再挂 → 歇着的偏好不当候选，照走全局序
+    backupOk = false
+    const r4 = await ch2.call({ system: 's', history: HISTORY, tools: [], prefer: 'backup' })
+    assert.equal(r4.channel, 'main', '偏好通道挂了 → 全局序接管（册调用也不硬等死通道）')
+  } finally {
+    server.close()
+    cleanup(home)
+  }
+})

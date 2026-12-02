@@ -40,6 +40,7 @@ import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体�
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
 import { createHealthCache } from './lib/channel-test.mjs' // R9 A线续作：M0-7 健康缓存（两 mount 共享一份）
+import { readBooksMeta } from './lib/bookshelf.mjs' // R11 册级模型：册架元数据读面（绑定住 books-meta.json 0600 账）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -162,7 +163,17 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     log,
   })
   const prompt = createPrompt({ serviceUrl, token: serviceToken, fetchImpl: opts.fetchImpl })
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now() })
+  // R11 册级模型：册架元数据里的绑定（books-meta.json 的 model 字段）→ 每轮模型调用的偏好通道
+  // （缺省 null = 跟随全局链；读失败回落 null——绑定面故障不挡回话）。
+  const channelPref = (sid) => {
+    try {
+      const m = readBooksMeta(shellDir)[String(sid)]?.model
+      return m ? String(m) : null
+    } catch {
+      return null
+    }
+  }
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref })
 
   // 主乘客：message 事件 → 对话循环（同步应答制——任务对象经 bus.publish 的 value 交回 HTTP 面）。
   bus.register({
