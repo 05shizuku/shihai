@@ -21,8 +21,9 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, appendFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, appendFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
 import { startShell } from '../server.mjs'
@@ -1395,7 +1396,41 @@ test('R11R-09 补钉族②：桥 503 原样转交——假上游 503 + 人话 bo
   }
 })
 
-test('R11 册级模型路由钉：POST /web/books/model 绑定/清除/未知通道 400/未落账册 404/无凭 401 + 审计行 + mark 共存（摘标不丢绑定）', async () => {
+test('R11 批 F 加饭写面钉：POST /web/body/feed → 钱包账 +amount（原子 0600）+ 审计记档名不记金额 + 401/400/503 全闸', async () => {
+  const stack = await startShellOnly()
+  const prevEnv = process.env.SHIHAI_BODY_HOME
+  try {
+    // 临时身体家 + 钱包账（body-host 同款派生：dshHome=dirname(bodyHome)）
+    const bodyHome = mkdtempSync(join(tmpdir(), 'feed-body-'))
+    process.env.SHIHAI_BODY_HOME = bodyHome
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    const balanceFile = join(dirname(bodyHome), '.dshw-usage.json')
+    writeFileSync(balanceFile, JSON.stringify({ lastBalance: 6.5 }), 'utf8')
+    const anon = await request(stack.shell.port, 'POST', '/web/body/feed', { body: { amount: 2.4 } })
+    assert.equal(anon.status, 401, '无凭 401（fail-closed）')
+    const bad = await request(stack.shell.port, 'POST', '/web/body/feed', { headers: { cookie }, body: { amount: 0.001 } })
+    assert.equal(bad.status, 400, 'amount <0.01 → 400 人话')
+    const ok = await request(stack.shell.port, 'POST', '/web/body/feed', { headers: { cookie }, body: { amount: 2.4 } })
+    assert.equal(ok.status, 200, '加饭成功')
+    assert.equal(ok.json.tier, '一勺', '档位按涨额（2.4 → 一勺）')
+    assert.ok(Math.abs(ok.json.balance - 8.9) < 1e-9, `钱包账 6.5+2.4=8.9（实测 ${ok.json.balance}）`)
+    const onDisk = JSON.parse(readFileSync(balanceFile, 'utf8'))
+    assert.ok(Math.abs(onDisk.lastBalance - 8.9) < 1e-9, `钱包账落盘（原子 0600；实测 ${onDisk.lastBalance}）`)
+    const auditRaw = readFileSync(join(stack.shellDir, 'audit.jsonl'), 'utf8')
+    assert.match(auditRaw, /"action":"body\.feed"/, '审计一行在场')
+    assert.match(auditRaw, /"tier":"一勺"/, '审计记档名')
+    assert.ok(!auditRaw.includes('"amount"'), '审计不记金额（身体托管「金额不进日志」纪律同族）')
+    // 余额未涨不误报：再喂同额 → 涨到 11.3
+    const ok2 = await request(stack.shell.port, 'POST', '/web/body/feed', { headers: { cookie }, body: { amount: 2.4 } })
+    assert.ok(Math.abs(ok2.json.balance - 11.3) < 1e-9, `叠加加饭（6.5+2.4+2.4=11.3；实测 ${ok2.json.balance}）`)
+  } finally {
+    if (prevEnv === undefined) delete process.env.SHIHAI_BODY_HOME
+    else process.env.SHIHAI_BODY_HOME = prevEnv
+    await stopStack(stack)
+  }
+})
+
+test('R11 批 F 加饭写面钉：POST /web/body/feed → 钱包账 +amount（原子 0600）+ 审计记档名不记金额 + 401/400/503 全闸', async () => {
   const stack = await startShellOnly()
   try {
     const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))

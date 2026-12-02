@@ -15,6 +15,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { atomicWriteJson, readJsonSafe } from '../../dsh-remember/lib/store.js'
+import { readBalance } from '../../dsh-body/lib/store.js'
 
 /** 测试册标记元数据文件名（相对 <shellDir>/sessions/）。 */
 export const BOOKS_META_FILE = 'books-meta.json'
@@ -116,4 +117,22 @@ export function sweepPhotos(shellDir, ttlMs, isExpired) {
     } catch { /* 单件读不动就跳过（下拍再算） */ }
   }
   return gone
+}
+
+/**
+ * bumpBalance(balanceFile, amount) —— 加饭写面（R11 批 F：维护者「关 DSH 后加饭不好加」）。
+ * 钱包账（.dshw-usage.json 的 lastBalance）+amount，原子写 0600；身体托管下一拍 readBalance
+ * 认出涨额 → topup 事件喂核（档位按涨额——一大勺/一勺/半勺/一点，核内整条链现成）。
+ * 这是钱包文件唯一的壳侧写面（加饭按钮专用）；她身体状态文件（state.json/mood）永不经此。
+ * 两个世界读同一份钱包账：DSH 开着时宿主钱包记账、关着时这份按钮顶上——接口天然统一。
+ */
+export function bumpBalance(balanceFile, amount) {
+  if (!balanceFile || typeof balanceFile !== 'string') throw new Error('bumpBalance：balanceFile 缺。')
+  const rise = Number(amount)
+  if (!Number.isFinite(rise) || rise <= 0) throw new Error('bumpBalance：amount 必须是正数。')
+  // readBalance 返回数值（lastBalance 元）或 null——不是对象（store.js:197）
+  const base = Number(readBalance(balanceFile, null)) || 0
+  const next = base + rise
+  atomicWriteJson(balanceFile, { lastBalance: next })
+  return { base, next, rise }
 }

@@ -1853,6 +1853,27 @@ const bodybox = document.getElementById('bodybox');
 const bodyPane = document.getElementById('bodypane');
 let bodyTimer = null;
 
+/* R11 批 F：加饭按钮（喂食侧的 data-feed 委托）——POST /web/body/feed {amount} → 钱包账 +X
+ * → 下一拍身体托管认出涨额，topup 事件喂核（她感到被喂；档位按涨额，核内整条链现成）。 */
+bodyPane.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest && e.target.closest('[data-feed]');
+  if (!b) return;
+  e.stopPropagation();
+  const amount = Number(b.dataset.feed);
+  if (!Number.isFinite(amount)) return;
+  feedHer(amount);
+});
+async function feedHer(amount) {
+  try {
+    const r = await fetch('/web/body/feed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount }) });
+    const d = await r.json().catch(() => null);
+    feedMsg = (r.ok && d && d.ok) ? (d.note || '已加。') : `没加成（HTTP ${r.status}）。`;
+  } catch (e) {
+    feedMsg = `壳连不上：${e && e.message ? e.message : e}`;
+  }
+  loadBody();
+}
+
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—'; }
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -1924,7 +1945,8 @@ function bodySayings(v2) {
   }
   return head + out;
 }
-/* 第一层 ③：喂食侧（余额 / 加饭 / 漏餐清单） */
+/* 第一层 ③：喂食侧（余额 / 加饭 / 漏餐清单）——R11 批 F：加饭按钮（钱包账 +X → 下一拍身体托管喂核） */
+let feedMsg = '';
 function bodyFeed(v2) {
   const top = v2.topUp || {};
   const lastTop = top.last && top.last.atMs
@@ -1940,10 +1962,15 @@ function bodyFeed(v2) {
     const eaten = (v2.mealsEaten || []).some((s) => String(s).slice(0, 10) === String(v2.dayKey || '').slice(0, 10) && String(s).endsWith(`:${k}`));
     chips += `<span class="chip${eaten ? '' : ' off'}">${slots[k]}</span>`;
   }
+  const feedBtns = [[8, '一大勺'], [2.4, '一勺'], [0.4, '半勺'], [0.01, '一点']]
+    .map(([a, n]) => `<button class="chip" data-feed="${a}" style="cursor:pointer" title="钱包账 +${a}——下一拍身体托管认出涨额，加饭事件喂核（档位：${n}）">+${a} ${n}</button>`)
+    .join('');
   return `<div class="kv"><span class="k">余额</span><span class="v mono">${v2.balance == null ? '—（v2 不记账）' : esc(num(v2.balance, 2))}</span></div>` +
     `<div class="kv"><span class="k">加饭</span><span class="v">累计 ${Number(top.count) || 0} 次${lastTop}</span></div>` +
     `<div class="kv"><span class="k">漏餐</span><span class="v">${missedTxt}</span></div>` +
-    (chips ? `<div class="feedrow">${chips}</div>` : '');
+    (chips ? `<div class="feedrow">${chips}</div>` : '') +
+    `<div class="feedrow">${feedBtns}</div>` +
+    (feedMsg ? `<div class="kv"><span class="k">加饭回执</span><span class="v" style="color:#2ecc71">${esc(feedMsg)}</span></div>` : '');
 }
 /* 第一层 ④：日净变幅用量（dayMoodEventSum / 45——今天情绪被事件推了多少，离钳位还剩多少） */
 function bodyDayNet(v2) {

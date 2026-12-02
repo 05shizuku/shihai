@@ -106,7 +106,7 @@ test('桥托管③：QQ 进出全链 e2e——假事件 → 不可信包裹 → 
       // 不 connect（死 WS 不用）——QQ 事件走 handleOnebotEvent 手喂（冒烟面）
       const ev = {
         post_type: 'message', message_type: 'private', user_id: 10001,
-        message: '在吗', raw_message: '在吗', message_id: 99001, self_id: 2754618374,
+        message: '在吗', raw_message: '在吗', message_id: 99001, self_id: 30001,
         sender: { nickname: '维护者' },
       }
       await host.bridge.handleOnebotEvent(ev)
@@ -161,7 +161,7 @@ test('桥托管④：群流托管期留证不递（dump 文件在场、零 crash
       await host.bridge.handleOnebotEvent({
         post_type: 'message', message_type: 'group', group_id: 60001, user_id: 20002,
         message: '（闲聊一句）', raw_message: '（闲聊一句）',
-        message_id: 99003, self_id: 2754618374, sender: { nickname: '路人' },
+        message_id: 99003, self_id: 30001, sender: { nickname: '路人' },
       })
       await new Promise((r) => setTimeout(r, 200))
       // 强制窗过期结算 → 托管期留证不递

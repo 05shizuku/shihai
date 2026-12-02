@@ -195,7 +195,7 @@ import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
-import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
+import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, bumpBalance } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -1002,6 +1002,53 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     // §2.5：桥状态只读页（GET /web/bridge）——代理识海服务 /dsh-qq-bridge/status（/web/body 同族
     // 代理先例：token 服务端注入、200 原样转交、401→502 人话、不在→502 人话）。过渡期服务侧
     // 503（「该器官在 DSH 侧」）真话原样转交——换跑道后此页自动活。
+    // ---- R11 批 F：加饭写面（POST /web/body/feed {amount}）——维护者「关 DSH 后加饭不好加」----
+    // 钱包账（.dshw-usage.json 的 lastBalance）+amount 原子写 0600；身体托管下一拍 readBalance
+    // 认出涨额 → topup 事件喂核（档位按涨额——一大勺/一勺/半勺/一点，核内整条链现成）。
+    // 与身体托管的余额读面同源同派生（body-host:374——dshHome=dirname(bodyHome)，balanceFile
+    // 取身体 config 覆盖或缺省）。D0-4 收窄为「身体状态文件零写」（state/mood 永不经此）——
+    // 钱包是喂食接口不是身体账，两个世界读同一份（DSH 开着时宿主钱包记账，关着这份按钮顶上）。
+    if (method === 'POST' && path === '/web/body/feed') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('加饭：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const bodyHome = String(process.env.SHIHAI_BODY_HOME ?? '').trim()
+      if (!bodyHome || !existsSync(bodyHome)) {
+        sendJson(res, 503, { ok: false, error: '身体托管不在役（SHIHAI_BODY_HOME 未点名或目录不在）——加饭面只在壳托管身体时开放。' })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      const amount = Number(body?.amount)
+      if (!Number.isFinite(amount) || amount < 0.01 || amount > 1000) {
+        sendJson(res, 400, { ok: false, error: 'amount 要在 0.01 ~ 1000 之间（加多少她 felt 多少——档位按涨额）。' })
+        return true
+      }
+      const dshHome = dirname(bodyHome)
+      const bodyCfg = readJsonSafe(join(bodyHome, 'config.json'), {}) || {}
+      const balanceFile = String(bodyCfg.balanceFile ?? '').trim() || join(dshHome, '.dshw-usage.json')
+      let bumped
+      try {
+        bumped = bumpBalance(balanceFile, amount)
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `加饭没写上（${String(err?.message ?? err).slice(0, 120)}）` })
+        return true
+      }
+      // 档名与核 topup 档同阈（8/2.4/0.4/0.01）；审计记档名不记金额（身体托管「金额不进日志」纪律同族）
+      const tier = amount >= 8 ? '一大勺' : amount >= 2.4 ? '一勺' : amount >= 0.4 ? '半勺' : '一点'
+      if (!appendAudit(shellDir, { action: 'body.feed', tier })) log('加饭：审计行写失败——余额已顶上，痕迹补在日志。')
+      log(`加饭：钱包账顶上（档位 ${tier}）——下一拍身体托管认出涨额喂核。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), tier, balance: bumped.next, note: '已加——身体托管下一拍（约半分钟）认出涨额，加饭事件喂核。' })
+      return true
+    }
+
     if (method === 'GET' && path === '/web/bridge') {
       // R11 批 F：桥壳侧托管在役时直读本进程桥的状态（零代理零跳转）；未托管照旧代理服务侧
       // （过渡期 503=「该器官在 DSH 侧」真话原样转交——DSH 侧桥在役时的形状）。
