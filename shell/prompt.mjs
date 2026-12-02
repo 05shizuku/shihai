@@ -30,7 +30,15 @@ export function audienceOf(scene) {
 async function fetchJson(url, headers, fetchImpl) {
   let res
   try {
-    res = await fetchImpl(url, { headers })
+    try {
+      res = await fetchImpl(url, { headers })
+    } catch (err) {
+      // R11 追记：QQ 在壳上跑之后每轮都打 12741（tools+sections）——瞬时 connect 失败（服务同步
+      // 忙段/accept 队列瞬满）重试一次；仍失败才上真话（LOOP_THREW 家族——真话纪律不破，只是
+      // 不让一次瞬断变成一轮「没回上」）。
+      await new Promise((r) => setTimeout(r, 250))
+      res = await fetchImpl(url, { headers })
+    }
   } catch (err) {
     throw new PromptError(`识海服务连不上：${String(err?.message ?? err).slice(0, 140)}`)
   }

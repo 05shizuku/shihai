@@ -600,7 +600,7 @@ test('新册钉（R9 D-1）：/chat book=r9d1 → sid=web-r9d1-private-companion
 
 /* ---------------- ⑫ 册列表钉：/web/books 列 web 家族、default 字段、鉴权闸 ---------------- */
 
-test('册列表钉（R9 D-1）：/web/books 列出两册（默认册置顶）+ title/total/bad/lastAt；无凭 401；别家册不进列表', async () => {
+test('册列表钉（R9 D-1 + R11 换轴追记）：/web/books 全家族列出（默认册置顶、QQ 册在场）+ title/total/bad/lastAt；无凭 401', async () => {
   const stack = await startFullStack()
   try {
     const token = webTokenOf(stack.shellDir)
@@ -610,7 +610,7 @@ test('册列表钉（R9 D-1）：/web/books 列出两册（默认册置顶）+ t
     assert.equal(seed.json.ok, true)
     const nb = await request(stack.shell.port, 'POST', '/chat', { body: { text: '第二册在', scene: WEB_SCENE, book: 'r9d2' } })
     assert.equal(nb.json.ok, true)
-    // 别家册（qq 家族）不进列表：直写一个非 web 前缀的册文件
+    // R11 换轴：QQ 对话册经 /hook/qq 住在壳里=壳原生会话账——直写一个 qq 册，它该进列表
     appendFileSync(join(stack.shellDir, 'sessions', 'qq-private-123456.jsonl'), JSON.stringify({ at: Date.now(), kind: 'user', text: '别家的册', event: { id: 'q1', channel: 'qq', scene: 'private:123456', from: '', origin: '' } }) + '\n')
     const bare = await request(stack.shell.port, 'GET', '/web/books')
     assert.equal(bare.status, 401, '无凭 401（fail-closed）')
@@ -619,12 +619,13 @@ test('册列表钉（R9 D-1）：/web/books 列出两册（默认册置顶）+ t
     assert.equal(list.json.ok, true)
     assert.equal(list.json.default, 'web-private-companion', 'default 字段 = 聊天页默认册')
     const sids = list.json.books.map((b) => b.sid)
-    assert.deepEqual(sids, ['web-private-companion', 'web-r9d2-private-companion'], '默认册置顶，web 家族才进列表（qq-* 不进）')
+    assert.deepEqual(sids, ['web-private-companion', 'qq-private-123456', 'web-r9d2-private-companion'], '全家族列出：默认册置顶，其余按 lastAt 新→旧（qq 夹具时间戳最新居中）')
     assert.equal(list.json.books[0].title, '默认册在')
-    assert.equal(list.json.books[1].title, '第二册在')
+    assert.equal(list.json.books[1].title, '别家的册')
+    assert.equal(list.json.books[2].title, '第二册在')
     // 夹具 mock 的行为：首轮 /chat 走 remember 舞步（4 行），后续 /chat 直接收口（2 行）——列表如实回数
     assert.equal(list.json.books[0].total, 4)
-    assert.equal(list.json.books[1].total, 2)
+    assert.equal(list.json.books[2].total, 2)
     assert.ok(list.json.books.every((b) => b.lastAt > 0), '每册带 lastAt（列表如实）')
     assert.ok(list.json.books.every((b) => typeof b.bad === 'number' && typeof b.garbled === 'number'), 'bad/garbled 计数在场')
   } finally {

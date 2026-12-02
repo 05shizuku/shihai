@@ -96,7 +96,8 @@
  *                    4xx/5xx 原码转交（真话不过代理的嘴改写）。壳对身体目录零触碰（D0-4 只读钉：
  *                    本路由只发一个 GET，不读不写任何 .dsh-body 文件——state.json 归服务读）。
  *   GET /web/books   册列表（D-1 顶栏「册名点击展开册列表」的最小版；§2.4 全量版在 D-4）：读
- *                    <shellDir>/sessions/*.jsonl 里 web 家族（sid 以 web- 开头），每册给
+ *                    <shellDir>/sessions/*.jsonl **全家族**（R11 换轴后：QQ 对话册经 /hook/qq
+ *                    住在壳里=壳原生会话账，不再按家族过滤），每册给
  *                    sid/title（首句截断）/total/bad/lastAt——新册按钮切走的册从这里切回来，
  *                    不 stranded。default 字段 = 聊天页默认册（sidFor({channel:'web',scene})）。
  *   /web/session 响应追加 garbled 字段（D-1 乱码诚实提示）：册尾（本次回放的尾窗行）里「乱码行」
@@ -739,13 +740,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
         return true
       }
-      // R10A-03（P2，读写分治）：读面只开 web 家族——聊天页的册。QQ/其他通道的会话册不走面板
-      // 读面（回放/导出），与 /web/books「只列 web 家族」边界对齐；删除面仍按 D0-10 全家族开
-      // （挂起闸②的落点册是 qq 家族——闸要够得着它才有意义）。
-      if (!/^web-/.test(sid)) {
-        sendJson(res, 400, { ok: false, error: '读面只开 web 家族（聊天页自己的册）——其他通道的册不走面板回放。' })
-        return true
-      }
+      // R11 追记（换轴后边界更新）：QQ 对话册经 /hook/qq 住在壳里=壳原生会话账——读面全家族开
+      // （R10A-03 的 web-only 闸随换轴退役；charset 闸仍在，穿越闸仍在；删除面照旧全家族）。
       const tailRaw = Number(url.searchParams.get('tail') ?? DEFAULT_TAIL)
       const tail = Math.max(1, Math.min(MAX_TAIL, Number.isFinite(tailRaw) ? Math.floor(tailRaw) : DEFAULT_TAIL))
       const { rows, bad } = readBookFile(join(shellDir, 'sessions', `${sid}.jsonl`))
@@ -815,7 +811,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       }
       const books = []
       for (const name of names) {
-        if (!name.endsWith('.jsonl') || !name.startsWith('web-')) continue // 只列 web 家族——别家册（qq-*）不进聊天页
+        if (!name.endsWith('.jsonl')) continue // R11 换轴后全家族列出（QQ 对话册经 /hook/qq 住在壳里=壳原生会话账）
         const sid = name.slice(0, -'.jsonl'.length)
         if (!/^[A-Za-z0-9._-]+$/.test(sid)) continue
         const { rows, bad } = readBookFile(join(shellDir, 'sessions', name))
@@ -1068,11 +1064,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
         return true
       }
-      // R10A-03（P2，读写分治）：导出与回放同边界——只开 web 家族（见 /web/session 同款闸注）。
-      if (!/^web-/.test(expSid)) {
-        sendJson(res, 400, { ok: false, error: '导出只开 web 家族（聊天页自己的册）——其他通道的册不走面板导出。' })
-        return true
-      }
+      // R11 追记：导出与回放同边界——全家族开（见 /web/session 换轴后闸注）。
       const expFile = join(shellDir, 'sessions', `${expSid}.jsonl`)
       if (!existsSync(expFile)) {
         sendJson(res, 404, { ok: false, error: '那册不在盘上（sessions/ 里没有它的账）——没得导。' })

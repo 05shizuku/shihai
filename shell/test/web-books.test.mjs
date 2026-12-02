@@ -441,21 +441,28 @@ test('页面钉（R9 D-4）：搜索框（输入即过滤）+ 导出 a 链 + 删
   assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头')
 })
 
-/* ---------------- ⑦ R10 修复钉（读面家族闸 R10A-03 + 挂起闸按册拦 R10A-02） ---------------- */
+/* ---------------- ⑦ R10/R11 修复钉（挂起闸按册拦 R10A-02 + 换轴后读面全家族） ---------------- */
 
-test('读面家族闸（R10A-03）：/web/session 与 /web/export 对非 web 家族 sid 400 人话（读写分治——删除面仍按 D0-10 全家族开）', async () => {
+test('换轴后读面全家族（R11 追记，R10A-03 边界随现实更新）：QQ 对话册经 /hook/qq 住在壳里=壳原生会话账——/web/books 全家族列出、/web/session 与 /web/export 对 qq 册 200（旧 web-only 闸随换轴退役）', async () => {
   const stack = await startShellOnly()
   try {
     const token = webTokenOf(stack.shellDir)
     const cookie = await login(stack.shell.port, token)
     seedBook(stack.shellDir, 'qq-private-10001', [rowUser])
     const s1 = await request(stack.shell.port, 'GET', '/web/session?sid=qq-private-10001', { headers: { cookie } })
-    assert.equal(s1.status, 400, '回放面拒非 web 家族册（修复前 200 带正文）')
-    assert.match(s1.json.error, /web 家族/, '400 人话点名边界')
+    assert.equal(s1.status, 200, 'QQ 册回放可达（壳原生会话账，R10A-03 的旧边界随换轴退役）')
     const e1 = await request(stack.shell.port, 'GET', '/web/export?sid=qq-private-10001', { headers: { cookie } })
-    assert.equal(e1.status, 400, '导出面拒非 web 家族册（修复前可导全文）')
+    assert.equal(e1.status, 200, 'QQ 册导出可达')
     const w1 = await request(stack.shell.port, 'GET', '/web/session?sid=web-private-companion', { headers: { cookie } })
-    assert.equal(w1.status, 200, 'web 家族册照常回放（缺省册形状零变化）')
+    assert.equal(w1.status, 200, 'web 家族册照常回放（形状零变化）')
+    // 全家族列出：qq 册进 /web/books（R11 换轴后册列表不再过滤家族）
+    const bl = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    assert.equal(bl.status, 200)
+    const sids = (bl.json.books || []).map((b) => b.sid)
+    assert.ok(sids.includes('qq-private-10001'), 'QQ 册进册列表（维护者要在面板看到 QQ 对话）')
+    // 坏 sid 照旧 400（charset 闸仍在——退役的只是家族闸）
+    const bad = await request(stack.shell.port, 'GET', '/web/session?sid=' + encodeURIComponent('../x'), { headers: { cookie } })
+    assert.equal(bad.status, 400, '路径穿越闸仍在')
   } finally {
     await stopStack(stack)
   }
