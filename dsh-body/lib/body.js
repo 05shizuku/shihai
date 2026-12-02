@@ -125,8 +125,11 @@ export function mealSlotDayKey(d, meal, graceMinutes = 5) {
  * 不额外拖两小时 —— 那顿是吃不着了，拖着不登记才是不老实。
  * 跨午夜的窗：deadline 折回第二天 —— 过了折回点、还没到下一轮 at，就是错过了
  * （按**前一天的槽**记，键跟 eatMeal 对得上。自 shihai 合并，2026-11-15 审查）。
+ *
+ * R9 三餐喂核（2026-12-02）：本函数导出给壳侧适配层（shell/body-host.mjs）复用——漏餐检测
+ * 与防重喂都要「槽位键」，v1 index.js 的调用点与行为一字不动（本行只开导出面，不改语义）。
  */
-function missedEntries(now, meals, state, graceMinutes) {
+export function missedEntries(now, meals, state, graceMinutes) {
   const min = minutesOfDay(now)
   const grace = Number.isFinite(Number(graceMinutes)) ? Math.max(0, Number(graceMinutes)) : 5
   const eaten = new Set(state?.mealsToday || [])

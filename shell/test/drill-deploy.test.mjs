@@ -40,7 +40,10 @@ function v1State(atMs) {
     lastTick: new Date(atMs).toISOString(),
     lastActiveAt: new Date(atMs - 30 * 60_000).toISOString(),
     lastMeal: { at: new Date(atMs - 2 * 3600_000).toISOString(), id: 'lunch', label: '午饭', tier: 'full', tierLabel: '一顿正餐', fill: 40, balance: 12.5, topUp: false },
-    mealsToday: [`${new Date(atMs).toISOString().slice(0, 10)}:breakfast`],
+    // R9 三餐喂核（2026-12-02）：12:00 正落在中饭窗口里（11:30 + 60min）——夹具让中饭已吃，
+    // 本钉只钉「迁移零跳变」（喂核那拍饥饿会真降、心情会真抬，那是真行为，不是漂移）。
+    // 三餐喂核的行为钉另见 shell/test/body-host-meal.test.mjs（同口径夹具：已吃的槽不重喂）。
+    mealsToday: [`${new Date(atMs).toISOString().slice(0, 10)}:breakfast`, `${new Date(atMs).toISOString().slice(0, 10)}:lunch`],
     missed: [], missedKeys: [], lastMissedAt: null, lastMissedLabels: [],
     moodEventsConsumed: 3,
     lastMoodEvent: { at: new Date(atMs - 3600_000).toISOString(), kind: 'sprout', reason: '心头一暖', from: 'dsh-remember' },

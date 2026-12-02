@@ -122,15 +122,59 @@
  *   · 零密钥钉照家族：token 只在已过本壳闸的 loopback 请求里由服务端注入（x-shihai-token 头），
  *     页面与响应零 token；401/网络失败的人话零值（不记 token 不漏堆栈）。壳对 os-rules.jsonl
  *     零触碰（D0-4 只读钉同族：本路由只给服务发 GET/POST，不读不写任何规则文件——账归服务）。
+ *
+ * R9 D-4 增量（2026-12-02，册删除安全族 + 导出 TXT + 册搜索——D0-10 全条落壳）：
+ *   GET  /web/export?sid=   导出 TXT（判官件①）：读该册会话账全文 → 纯文本一行账行 =
+ *                    `[HH:MM] 谁：内容`（本地时；user 行带 from、缺省 user；assistant 原文；
+ *                    system 行 text||summary；**工具行只 name+ok——回执/args 不进导出面**）。
+ *                    多行文本压一行（换行可见化成「 ⏎ 」——一行账行 = 一行 TXT，「行数对」的
+ *                    对账口径；正文无标题行，册名在文件名里）。响应头 content-type
+ *                    text/plain + content-disposition attachment（RFC 5987 filename*=
+ *                    UTF-8'' 百分号编码 + ASCII 兜底 filename）。鉴权同款（闸/401/503）；
+ *                    册不在盘上 404 人话。
+ *   GET  /web/books?q=    册搜索（判官件②）：q 非空 → 逐册逐行扫 text（user/assistant 的
+ *                    text、system 的 text||summary；tool 无 text 不扫）的 includes，
+ *                    大小写不敏感 → 每册行追加 hits（命中**行数**；无 q 时 hits=0 字段仍在
+ *                    ——形状稳定）。行另追加 firstAt（确认弹窗的时间范围起点）与 test
+ *                    （books-meta.json 的测试标记）。页面过滤显示在页侧做（hits>0 才显）。
+ *   POST /web/books/delete  册删除安全族（判官件③，D0-10）：{sid} → **软删除**——
+ *                    sessions/<sid>.jsonl 移入 sessions/.trash/（renameSync；.trash 不存在
+ *                    则建；撞名加 .1/.2 序号——不覆盖已躺 trash 的历史），→ 审计一行
+ *                   （audit.jsonl：action='book.delete'，记 sid+行数+去向文件名，**零内容**）
+ *                    → 回执 {ok, sid, lines, trash}。**两个不可删**（服务端 400 人话）：
+ *                    ① sid=当前活跃册——server.mjs 没有 currentSid 概念（核对结论：壳侧唯一
+ *                    可判的「活跃」= 聊天页默认册 defaultSid()=sidFor({channel:'web',scene})，
+ *                    即本比较对象）；② 该册有未消费挂起——灯文件在（cfg.urgeStatePath）且
+ *                    parseUrge 接（urge-hook 同款参数）且票不在 urge-consumed.json = 挂起在，
+ *                    落点册按 urge-hook.resolveScene 同款解析（最新 qq-private 册 → 兜底
+ *                    private:companion，channel=qq——proactive.mjs 合成事件的通道）；**无挂起
+ *                    面（urgeStatePath 未配置/灯文件不在）→ 跳过此检查并记档**（审计行
+ *                    urgeCheck='skipped' + 日志一行真话）。册不存在 404 人话。
+ *   （GET /web/books 顺手）30 天自动真删：进列表前扫 .trash（含 export/ 子目录），mtime 超
+ *                    30 天的删掉，每件记审计行 {action:'book.trash.purge', file, ttlDays}。
+ *   POST /web/books/mark    测试册标记（判官件④）：{sid, test:true|false} → 元数据落
+ *                    sessions/books-meta.json（{<sid>:{test:true,markedAt}}；false = 摘标记
+ *                    ——删键）。标 true 要求那册在盘上（404 人话）；摘标记永远允许（顺手清残）。
+ *   POST /web/books/purge-test  测试册一键清：{export:bool} → 批量软删所有 test 标记且在盘上
+ *                    的册（export=true 时先逐册走导出逻辑把 TXT 落 sessions/.trash/export/，
+ *                    回执只带文件名与行数——**正文不进回执不进日志**）；两个不可删闸在这里
+ *                    不 400 而是跳过并进回执 skipped（安全闸批量面不炸整批）；每册审计一行
+ *                    （via='purge-test'）+ 一行汇总 {action:'book.purge-test', count}。
+ *                    没有标记册 = 无事可做（ok:true, purged:[]，不写审计——没发生的不记账）。
+ *   隐私钉（本批四件的公共纪律）：导出/删除的全部正文只活在两处——HTTP 响应体与
+ *                    sessions/.trash/（运行时数据，不进仓）；日志与审计只有 sid、行数、
+ *                    文件名、动作，零正文零回执（§0.6 家族）。
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
+import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
+import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'

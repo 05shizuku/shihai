@@ -34,6 +34,32 @@
  *   （核 normalizeState 对 v2 状态 {...base,...p} 跨拍保留；/dsh-body/status v2.balance+v2.topUp
  *   透传 state——服务侧零改动星图自动跟上）。金额不进日志（隐私纪律；测试全 TEST_ 夹具值）。
  *   三餐/漏餐/长沉默/宿主活跃事件仍不喂（V2-3/V2-5 后续接线面，设计稿 §9.3 全表届时归一）。
+ *   → R9 三餐喂核（2026-12-02）已收口三餐与漏餐两面（长沉默/宿主活跃事件仍待 V2-5），见下段。
+ *
+ * R9 三餐喂核（2026-12-02，维护者实报「吃饭没减饥饿」的收口）：
+ *   病根：本适配层只喂 sprout/topup 两类事件，**三餐 meal 事件从来没人喂核**——核的 meal 分支
+ *   （body-v2.mjs:805-822：减 hunger + 写 mealsEaten + 饥饿基线出餐后谷 + 出词汇）永不执行，
+ *   hunger 只剩「涨」的一侧（OU 向漏餐抬升的基线回归）→ 生产 state.hunger 79.2 只涨不降、
+ *   mealsEaten 停在 2026-12-01:dinner。核零改，缺的是喂。
+ *   接线（照 topup 同款「读面 → 判定 → 归一事件」模式，本层仍零数值加工）：
+ *   ① 到点吃：v1 纯函数链 mealDue（body.js:243-259，窗口内 + 该槽没吃）判定出餐 →
+ *      tierOf（body.js:230-241，余额 → 档位，v1 同一把尺；config 没带 tiers 时按 v1 DEFAULTS 兜底）
+ *      → 档位键映射到核认识的档位（mealTierKeyOf：现役 tiers 有同名键就用同名键——核按自己的参数表
+ *      取份量（现役 config 带了 fill 时 digestV1Cfg 已把 v1 的 fill 收进 cfg.tiers.meal，配置真值不丢）；
+ *      没有同名键才按 fill 最近邻落位（v1 seven 30 → 核 full 30、three 15 → light 15、sip 5 → snack 5、
+ *      「不知道」20 → light）——「哪个档」由 v1 的余额判定，「扣多少」由核的参数表定，核是数值的单一作者）
+ *      → 喂 {t:'meal', tier, id, label, fill}（核减 hunger + energy 回 + 解火气/委屈 + 写
+ *      `${civ.dayKey}:${id}` 进 mealsEaten + 出「吃过X了」词汇——饥饿基线随之出餐后谷）。
+ *   ② 漏餐：v1 missedEntries（body.js:129-156，2026-12-02 开导出面）认出「窗口关了、那槽没吃」→
+ *      每槽只喂一次（侧账 missedFedKeys 记键，同键不重喂）→ 喂 {t:'missed', labels:[...], ids:[...]}
+ *      （核的 missed 分支 :847-860：抽 anger/sadness 冲击 ÷resilience + mood −6 + 出漏餐词汇）。
+ *   ③ 防重复：到点吃的判据 = 核的账键 `${civ.dayKey}:${id}`（核写进 mealsEaten 就是这把键，
+ *      喂过即命中，同餐同 id 只喂一次）；漏餐判据 = 侧账 missedFedKeys（按日回剪，留最近 64 键）。
+ *      跨午夜窗口（宵夜类）口径注记：v1 用「槽日」记键、核用当日 dayKey 记键，本层以**核的键**为准
+ *      （核是 mealsEaten 的唯一写者，防重复必须跟它对齐）；现役 config 三餐都不跨午夜，无差。
+ *   ④ 余额读不出（null）：tierOf 给「不知道」档（fill 20）→ 最近邻映射到核的 light（15）——
+ *      「读不出」不等于「没钱」，照吃不假（v1 tierOf 同口径：Number(null)=0 陷阱已挡）。
+ *   零触碰：核（body-v2.mjs）/ v1 index.js / 真账一字不动；state.json 仍只经本壳正常写。
  *
  * R9 接管首拍钳位修复（2026-12-01，维护者+Amikar 联合异常实录 19:29–19:33 的收口）：
  *   ① 接管首拍拨尾失败（probe.blocked）= 本拍零事件（旧代码漏置 blocked，拨尾静默失效后仍从
@@ -53,7 +79,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs } from '../dsh-body/lib/body-v2.mjs'
 import { readBalance, readMoodEvents, readJsonSafe, atomicWriteJson } from '../dsh-body/lib/store.js'
-import { detectTopUp } from '../dsh-body/lib/body.js'
+import { detectTopUp, mealDue, mealSlotDayKey, missedEntries, tierOf, parseHHMM } from '../dsh-body/lib/body.js'
 import { appendEvent, makeEvent } from '../dsh-body/lib/fast.js'
 
 /** 壳侧 tick 拍距：60 秒（R9 维护者实测「上一拍 59 分钟前」的体感=拍距太长像掉线；v1 tickMs 同款 1 分钟）。
@@ -76,14 +102,91 @@ export function normalizeMoodEvent(row) {
   return null // 其余 kind 丢弃（核只认归一形状；未知事件核内静默忽略——双重安全）
 }
 
-/** 侧账读入（游标 + 校准旗；文件不在 = 合法首拍，L60 判据）。 */
+/** 侧账读入（游标 + 校准旗 + 漏餐账；文件不在 = 合法首拍，L60 判据）。 */
 function readSidecar(bodyHome) {
   const raw = readJsonSafe(join(bodyHome, HOST_SIDECAR), null)
   return {
     moodEventsConsumed: Number(raw?.moodEventsConsumed) || 0,
     moodCursorNeedsCalibration: raw?.moodCursorNeedsCalibration === true,
     lastTickAtMs: Number(raw?.lastTickAtMs) || 0,
+    // R9 三餐喂核：漏餐已喂账（槽位键 `${slotDay}:${id}`——同键不重喂，按日回剪）
+    missedFedKeys: Array.isArray(raw?.missedFedKeys) ? raw.missedFedKeys.filter((k) => typeof k === 'string' && k) : [],
   }
+}
+
+// ─────────────────────────── R9 三餐喂核：饭点/档位 判定面（v1 纯函数之上的一层薄选择） ───────────────────────────
+
+/** 餐名（v1 三餐槽 id 集合；核的 hunger 基线也按这三个 id 认槽——body-v2.mjs:552-555）。 */
+const MEAL_IDS = ['breakfast', 'lunch', 'dinner']
+/** 餐名默认标签（v1 DEFAULTS.meals 同源；config.json 里带了 label 就用配置的）。 */
+const MEAL_LABELS = { breakfast: '早饭', lunch: '中饭', dinner: '晚饭' }
+
+/**
+ * v1 默认饭钱档位（dsh-body/index.js DEFAULTS.tiers 同源）。
+ * 只在现役 config.json **没带 tiers** 时兜底——不然 tierOf 认不出档位（余额有限也落 none/0 档，
+ * 等于「有钱也吃不上」）；带了 tiers 就一律走配置（配置是唯一真值，C0-9）。
+ */
+const DEFAULT_MEAL_TIERS = [
+  { min: 5, key: 'full', label: '吃饱', fill: 40, mood: 6 },
+  { min: 2, key: 'seven', label: '七分饱', fill: 30, mood: 4 },
+  { min: 0.5, key: 'three', label: '三分饱', fill: 15, mood: 2 },
+  { min: 0.0000001, key: 'sip', label: '只喝到点水', fill: 5, mood: 0 },
+]
+
+/**
+ * 饭点表（喂 v1 mealDue / missedEntries 的形状 [{id,label,at,windowMinutes}]）。
+ * 优先用现役 config 的 meals 数组（v1 同源：逐餐窗口 + 中文名 + 顺序都在），
+ * 配置缺 meals 时退回 v2 的 meals 对象（{breakfast:'08:30', …, windowMinutes}——时间同一份真值）。
+ */
+export function mealPlanOf(rawCfg, cfg) {
+  const rows = Array.isArray(rawCfg?.meals) ? rawCfg.meals : []
+  const v2Meals = cfg?.meals && typeof cfg.meals === 'object' ? cfg.meals : {}
+  const v2Win = Number(v2Meals.windowMinutes) > 0 ? Number(v2Meals.windowMinutes) : 60
+  const plan = []
+  for (const id of MEAL_IDS) {
+    const row = rows.find((m) => m && typeof m === 'object' && String(m.id) === id)
+    const atRaw = row ? String(row.at ?? '') : String(v2Meals[id] ?? '')
+    if (parseHHMM(atRaw) == null) continue // 坏时刻跳过（v1 mealDue 内同款 continue）
+    const win = Number(row?.windowMinutes) > 0 ? Number(row.windowMinutes) : v2Win
+    const label = String(row?.label ?? '').trim() || MEAL_LABELS[id]
+    plan.push({ id, label, at: atRaw, windowMinutes: win })
+  }
+  return plan
+}
+
+/** 漏餐宽限（v1 missedGraceMinutes 同源；显式配 0 也算数——`Number(x) || 5` 会把 0 吞成 5）。 */
+export function mealGraceOf(rawCfg, cfg) {
+  const raw = Number(rawCfg?.missedGraceMinutes)
+  if (Number.isFinite(raw) && raw >= 0) return raw
+  const fromV2 = Number(cfg?.meals?.graceMinutes)
+  return Number.isFinite(fromV2) && fromV2 >= 0 ? fromV2 : 5
+}
+
+/**
+ * v1 档位 → 核认识的档位键。两种口径，先后有序：
+ *   ① 同名键：现役 config 的 tiers 键（full/seven/three/sip…）经 digestV1Cfg 原样进了
+ *      cfg.tiers.meal——同名就直接用（配置真值，fill 也是配置的）；
+ *   ② 最近邻 fill：配置没带 tiers（纯默认）时，v1 默认档位与核默认表按份量对齐
+ *      （v1 full 40 ↔ 核 feast 40、seven 30 ↔ full 30、three 15 ↔ light 15、sip 5 ↔ snack 5），
+ *      「不知道」档（fill 20）落 light——读不出余额不等于没钱，照吃不假。
+ */
+export function mealTierKeyOf(mealTiers, v1Tier) {
+  const table = mealTiers && typeof mealTiers === 'object' ? mealTiers : {}
+  const keys = Object.keys(table)
+  const key = String(v1Tier?.key ?? '')
+  if (key && Object.prototype.hasOwnProperty.call(table, key)) return key
+  if (!keys.length) return 'full'
+  const fill = Number(v1Tier?.fill) || 0
+  let best = keys[0]
+  let bestD = Infinity
+  for (const k of keys) {
+    const d = Math.abs((Number(table[k]?.fill) || 0) - fill)
+    if (d < bestD) {
+      bestD = d
+      best = k
+    }
+  }
+  return best
 }
 
 /**
@@ -215,6 +318,39 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
     }
   }
 
+  // ---- R9 三餐喂核（2026-12-02）：到点吃 / 漏餐 → 归一事件喂核（语义见头注）----
+  // 判据全走 v1 纯函数（mealDue / tierOf / missedEntries / mealSlotDayKey），本层只做「喂哪个事件」的选择。
+  const meals = mealPlanOf(rawCfgObj, cfg)
+  const graceMin = mealGraceOf(rawCfgObj, cfg)
+  const eaten = Array.isArray(prevState?.mealsEaten) ? prevState.mealsEaten : []
+  const civDay = dayKeyFromMs(t, tzMin) // 核内 civ.dayKey 同源（同一 dayKeyFromMs/同一 tz）——防重复以它的账键为准
+  const nowDate = new Date(t)
+  const mealEvents = []
+  if (meals.length) {
+    const v1Tier = tierOf(balance, Array.isArray(rawCfgObj.tiers) && rawCfgObj.tiers.length ? rawCfgObj.tiers : DEFAULT_MEAL_TIERS)
+    const tierKey = mealTierKeyOf(cfg?.tiers?.meal, v1Tier)
+    const due = mealDue(nowDate, meals, { mealsToday: eaten })
+    if (due && !eaten.includes(`${civDay}:${due.id}`) && !eaten.includes(`${mealSlotDayKey(nowDate, due, graceMin)}:${due.id}`)) {
+      const fill = Number(cfg?.tiers?.meal?.[tierKey]?.fill) || 0
+      mealEvents.push({ t: 'meal', tier: tierKey, id: due.id, label: due.label, fill })
+      log(`body-host：三餐检测——${due.label}到点且这槽没吃（余额档 ${v1Tier?.key ?? '?'}/${tierKey}），meal 事件已喂核（核内减 hunger + 记账 + 出词汇）。`)
+    }
+    // 漏餐：窗口关了、那槽没吃（v1 missedEntries 同源：槽位键 `${slotDay}:${id}`，不存在的槽不吃）
+    const fedSet = new Set(sidecar.missedFedKeys)
+    const fresh = missedEntries(nowDate, meals, { mealsToday: eaten }, graceMin).filter(
+      (m) => !fedSet.has(m.key) && !eaten.includes(m.key) && !eaten.includes(`${civDay}:${m.id}`),
+    )
+    if (fresh.length) {
+      mealEvents.push({ t: 'missed', labels: fresh.map((m) => m.label), ids: fresh.map((m) => m.id) })
+      for (const m of fresh) sidecar.missedFedKeys.push(m.key)
+      log(`body-host：漏餐检测——${fresh.map((m) => m.label).join('、')}窗口已过且没吃，missed 事件已喂核（anger/sadness 冲击走 v2 路径；同槽不再重喂）。`)
+    }
+    // 侧账回剪：留最近两日内的槽位键（跨午夜窗的昨日槽也算在内），最多 64 键
+    const keepFrom = dayKeyFromMs(t - 2 * 86_400_000, tzMin)
+    sidecar.missedFedKeys = sidecar.missedFedKeys.filter((k) => String(k).slice(0, 10) >= keepFrom).slice(-64)
+  }
+  if (mealEvents.length) tickEvents = [...tickEvents, ...mealEvents]
+
   // ---- 核 tick（同输入必同输出——C0-12；本层零数值加工）----
   const { state, utterances } = coreTick(prevState, { nowMs: t, events: tickEvents, daySeed, cfg, tzOffsetMinutes: tzMin })
   state.lastSeenBalance = balance // R9 余额读面落账：本拍读出什么落什么（读不出=null 如实）——星图 v2.balance 透传自此活
@@ -237,7 +373,7 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
   //   逐拍透传）——本修复把这条生命线从「事故遗产」变成「每拍显式回写」，fresh 迁移不再裸奔。
   const sharedCursor = v1Cursor != null ? v1Cursor : Math.max(Math.floor(Number(prevState?.moodEventsConsumed) || 0), cursor)
   atomicWriteJson(stateFile, { ...state, moodEventsConsumed: sharedCursor })
-  atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记）' })
+  atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, missedFedKeys: sidecar.missedFedKeys ?? [], note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记；missedFedKeys=R9 三餐喂核的漏餐已喂账）' })
   if (written) log(`body-host：快层词汇 ${written} 条落 ${eventsOut}；五驱力已写回 state.json（本拍消费 ${rows.length} 行 mood-events）。`)
   return { ran: true, state, utterances: utterances ?? [], events: tickEvents, daySeed, consumed: rows.length, seeded: firstHostedTick } // events 含 R9 topup（本拍喂核的完整归一事件流）
 }
@@ -288,7 +424,7 @@ export function startBodyHost({ bodyHome, moodEventsPath = '', cfgPath = '', log
 
   function describe() {
     const side = readSidecar(String(bodyHome ?? '').trim() || '')
-    return { bodyHome, moodEventsPath: moodEventsPath || join(String(bodyHome ?? ''), 'mood-events.jsonl'), ticking: Boolean(timer), cursor: side.moodEventsConsumed, calibrationFlag: side.moodCursorNeedsCalibration }
+    return { bodyHome, moodEventsPath: moodEventsPath || join(String(bodyHome ?? ''), 'mood-events.jsonl'), ticking: Boolean(timer), cursor: side.moodEventsConsumed, calibrationFlag: side.moodCursorNeedsCalibration, missedFed: (side.missedFedKeys ?? []).length }
   }
 
   return { tick, start, stop, describe }

@@ -1748,22 +1748,21 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   /** 公共发送路（v0.9.1 从 turn/end 收尾块里抽出来）：[发图:…]/[表情:…] 拆成图片段，
    *  先说话再给图（图单独一条）。群发还是私发、发给谁，由调用方定 —— 串台改道
    *  （发群）和正常回话（发挂起对应的门）走同一条路，行为才一致。 */
-  function normText(t) {
-    return String(t ?? '').replace(/\s+/g, '')
-  }
   function deliver(toGroup, groupId, userId, raw) {
     const dest = toGroup ? `群 ${groupId}` : userId
-    /* 2026-11-30 去重护栏 v3：侧门工具（_send_grp.mjs）发完写 tool-sent.json（目标+正文指纹+时间）。
-     * 认领正文可能与此重复（Amikar 的「正文+工具」双发）——逐气泡比对，命中即跳过该气泡。 */
-    let sideDoorMark = null
+    /* 2026-12-02 去重护栏 v4「一轮一出口」：侧门工具（_grp.mjs）发完写 tool-sent.json。
+     * 同目标 120 秒内侧门已发过 → 本轮正文认领**整轮跳过**（不逐气泡比对——
+     * 「工具发原文+正文写摘要复述」内容不同，指纹比对拦不住，必须按轮拦）。
+ * 代价：侧门发完后正文确实有新话也会被吞——规避法：两条都走侧门（一轮一出口）。 */
     try {
       const markPath = join(homeDir, 'tool-sent.json')
       if (existsSync(markPath)) {
         const mark = JSON.parse(readFileSync(markPath, 'utf8'))
-        const fresh = Date.now() - Number(mark.at ?? 0) < 5 * 60 * 1000
+        const fresh = Date.now() - Number(mark.at ?? 0) < 120 * 1000
         const target = toGroup ? "group:" + groupId : "private:" + userId
-        if (fresh && mark.target === target && typeof mark.text === "string" && mark.text.length >= 10) {
-          sideDoorMark = mark
+        if (fresh && mark.target === target) {
+          log(`去重v4：同目标 120 秒内侧门已发（${String(mark.text ?? "").slice(0, 40)}…）→ ${dest}，本轮正文认领整轮跳过`)
+          return
         }
       }
     } catch { /* 标记读不了不挡发送 */ }
@@ -1810,14 +1809,6 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       if (isSelfTalkBubble(b) && !(missingNote && b.includes(missingNote))) {
         log(`自言自语不外发 → ${dest}：${b.slice(0, 60)}${b.length > 60 ? '…' : ''}`)
         continue
-      }
-      if (sideDoorMark) {
-        const bn = normText(b)
-        const sn = String(sideDoorMark.text)
-        if (bn.length >= 10 && (sn.includes(bn) || bn.slice(0, 40) === sn.slice(0, 40))) {
-          log(`去重：气泡「${b.slice(0, 50)}…」侧门 5 分钟内已发过 → ${dest}，跳过`)
-          continue
-        }
       }
       bubbles.push(b)
     }
