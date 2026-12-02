@@ -41,6 +41,7 @@ import {
   splitBubbles,
   userText
 } from './lib/bridge.js'
+import { createTransport, buildEvent } from './lib/transport.js' // R11 换轴接线①（§0.11 挂载位；彩排 step 4/6 同款）
 import { OnebotClient } from './lib/onebot.js'
 import { normalizeRoots, scopeOk } from './lib/scope.js'
 import { applyConfigPatch } from './lib/report.js'
@@ -1219,6 +1220,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     initial: readPendingFile(),
     onChange: writePendingFile
   })
+  // R11 换轴接线②（§0.11 挂载位；彩排 step 4/6 同款）：双模式递话口——cfg.transport 缺省 'dsh'
+  //  = 现行为零变化（forward 内 pending.mark→prompt→fail/unsee 逐字继承，认领链仍在本件）；
+  //  'shell' = 同步应答制（buildEvent 事件对象 → 壳 /hook/qq → 任务对象 → 拆气泡 deliver）。
+  //  回滚门 = 桥配置 transport 一行切回 'dsh'（一场一锁由 transport 注册表守门，dispose 对称摘牌）。
+  //  并存期过渡语义（本批记因）：群流结算与邀请卡通报两处仍走宿主会话递送（非回话面/罕见路径），
+  //  部署日随 group-stream 事件收编（契约值域已留位）。
+  const transport = createTransport({ mode: cfg.transport, cfg, log, sessionController, pending, seenRecently })
   const cleanups = []
   let disposed = false
   let targetSid = cfg.sessionId ? String(cfg.sessionId) : null
@@ -1648,26 +1656,26 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const sid = await targetSessionId()
       if (!sid) return
       const line = formatPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, text }) + mediaLines(media0) + photoLines(saved0)
-      const requestId = `qq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-      // 先挂起再递话：user/message 事件可能在 prompt 返回之前就流回来。
-      // meta.requestId 跟着挂起走 —— 宿主把 prompt 的 requestId 当 source.rpcId 回显在
-      // user/message 事件上（app.asar :364116），回话就靠它精确认主。
-      const key = pending.mark(ev.user_id, line, Date.now(), { requestId })
-      try {
-        // prompt 是 @Remote：宿主实现会 signal.throwIfAborted()，第二个参数必须给真的 AbortSignal
-        await sessionController.prompt({
-          requestId,
-          sessionId: sid,
-          mode: 'queue',
-          content: [{ type: 'text', text: line }],
-          clientTimeZone: 'Asia/Shanghai'
-        }, AbortSignal.timeout(30000))
-        targetSid = sid
-        log(`递进会话 ${sid}：${line}`)
-      } catch (err) {
-        pending.fail(key)
-        if (mid) seenRecently.unsee(mid) // 批 D8①：没递进去的从 seen 摘掉，重发能再走一遍
-        log(`递话失败（${sid}）：${err?.message ?? err}`)
+      // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——私聊递话按 transport.mode 分流：
+      //   dsh（缺省）= 现行为原样：forward 内先挂起再递话（meta.requestId 跟着挂起走——宿主把
+      //   prompt 的 requestId 当 source.rpcId 回显，回话靠它精确认主），失败 pending.fail +
+      //   seenRecently.unsee（批 D8① 语义逐字在 transport 内）。
+      //   shell = 同步应答制：buildEvent 事件对象（含 formatPrompt 不可信包裹——P0② 契约 5 桥收侧
+      //   完成壳不重包）→ 壳 /hook/qq → 任务对象 → splitBubbles 拆气泡 → deliver 逐条发回。
+      if (transport.mode === 'shell') {
+        const event = buildEvent({ ev, line, mid, origin: 'companion' })
+        const task = await transport.forward({ event })
+        if (task && task.ok && task.payload && task.payload.text) {
+          targetSid = String(task.sid ?? '') || sid
+          for (const b of splitBubbles(task.payload.text)) deliver(false, '', String(ev.user_id ?? ''), b)
+        } else {
+          log(`递话失败（shell）：${(task && (task.note || task.code)) || '不知何故'}——按真话记「没回上」，补告面接手。`)
+        }
+        return
+      }
+      const fwd = await transport.forward({ kind: 'private', sid, line, userId: String(ev.user_id ?? ''), mid })
+      if (fwd.ok) {
+        targetSid = String(fwd.sid ?? '') || sid
       }
       return
     }
@@ -1722,25 +1730,26 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
       // @ 那句没说清目的，会话那边自己拿 OneBot HTTP get_group_msg_history 拉（README「群话带上下文」节）。
       const line = formatGroupPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text }) + mediaLines(mediaG) + photoLines(savedG)
-      const requestId = `qqg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-      // 先挂起再递话；挂起带 meta（chatType/groupId），回话才知道发回哪个群
-      const key = pending.mark(ev.user_id, line, Date.now(), { chatType: 'group', groupId: String(ev.group_id), requestId })
-      try {
-        await sessionController.prompt({
-          requestId,
-          sessionId: sid,
-          mode: 'queue',
-          content: [{ type: 'text', text: line }],
-          clientTimeZone: 'Asia/Shanghai'
-        }, AbortSignal.timeout(30000))
-        targetSid = sid
-        log(`群 @ 递进会话 ${sid}：${line}`)
+      // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——群 @ 递话按 transport.mode 分流：
+      //   dsh（缺省）= 现行为原样（挂起带 meta chatType/groupId，回话才知道发回哪个群）；
+      //   shell = 同步应答制（origin='group'——群内他人档），任务对象 → 拆气泡群发；话题窗照开。
+      if (transport.mode === 'shell') {
+        const event = buildEvent({ ev, line, mid: midG, origin: 'group' })
+        const task = await transport.forward({ event })
+        if (task && task.ok && task.payload && task.payload.text) {
+          targetSid = String(task.sid ?? '') || sid
+          for (const b of splitBubbles(task.payload.text)) deliver(true, String(ev.group_id ?? ''), String(ev.user_id ?? ''), b)
+          openTopicWindow(ev.group_id)
+        } else {
+          log(`群 @ 递话失败（shell）：${(task && (task.note || task.code)) || '不知何故'}——真话记「没回上」。`)
+        }
+        return
+      }
+      const fwd = await transport.forward({ kind: 'group', sid, line, userId: String(ev.user_id ?? ''), groupId: String(ev.group_id ?? ''), mid: midG })
+      if (fwd.ok) {
+        targetSid = String(fwd.sid ?? '') || sid
         // 群参与 v1：群 @ 递话成功 = 话题开始，开窗（窗内非 @ 消息开始攒）
         openTopicWindow(ev.group_id)
-      } catch (err) {
-        pending.fail(key)
-        if (midG) seenRecently.unsee(midG) // 批 D8①：没递进去的从 seen 摘掉，重发能再走一遍
-        log(`群 @ 递话失败（${sid}）：${err?.message ?? err}`)
       }
     }
   }
@@ -2083,6 +2092,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     dispose() {
       disposed = true
       writeLastEventAt(Date.now()) // 停机时刻落盘——下次起来才算得出停了多久
+      transport.dispose() // R11 换轴：一场一锁对称摘牌（重载/换轴后同键可再立）
       onebot.close()
       for (const fn of cleanups.splice(0)) {
         try {

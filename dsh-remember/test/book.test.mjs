@@ -10,7 +10,12 @@ import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, pullIntent, re
 import { makeNode, normNode } from '../../core/memory.js'
 
 const MIN = 60_000
-const T0 = Date.now() - 2 * 24 * 3600 * 1000 // R9 修：原固定 2026-11-25 被 7 天修剪窗（真钟）追上——定时炸弹（12-02 起爆）；改对齐真钟回退 2 天，永在窗内
+// R11 拆弹（R9 同族第二颗）：R9 把 T0 改成「真钟回退 2 天」躲 7 天修剪窗——但 T0 的**时刻**跟着
+// 真钟走，文件里最长跨度 244 分钟，每晚 19:56 后 T0+244min 跨午夜 → 全局日帽按新一天重置 → 日帽钉必红
+// （2026-12-02 19:57 实爆）。修法：回退 2 天后**钉在当天本地 12:00**——永在 7 天窗内（距真钟 36~60h）+
+// 当天时刻固定，文件内全部分钟跨度（≤4h）不再可能跨午夜。
+const _t0base = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+const T0 = new Date(_t0base.getFullYear(), _t0base.getMonth(), _t0base.getDate(), 12, 0, 0, 0).getTime()
 
 const dyed = (id, dominant) =>
   makeNode({ id, text: `种子 ${id}`, kind: 'fact', weight: 0.5, changes: 'x', moodAt: { dominant, level: 0.9 } }, T0)

@@ -272,8 +272,13 @@ test('transport buildEvent：OneBot 事件 → 壳事件对象 v:1（id=qq-<mid>
   assert.match(noMid.id, /^qq-\d+-[0-9a-z]{6}$/, 'mid 缺 → 时间戳形 id 兜底')
 })
 
-test('transport 模块自证：本批不接线（index.js 未 import transport——收发闸零触碰的负向证明）', async () => {
+test('transport 接线自证（R11 换轴）：index.js 已按挂载位接线——import + createTransport（cfg.transport 缺省 dsh）+ 私聊/群 @ 两处分流 + dispose 摘牌', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../../dsh-qq-bridge/index.js', import.meta.url), 'utf8')
-  assert.ok(!src.includes('lib/transport'), 'index.js 零触碰：transport 的挂载位只预留不接线（部署日一行 + 两处调用点换轴）')
+  assert.match(src, /import \{ createTransport, buildEvent \} from '\.\/lib\/transport\.js'/, '接线①：import 在场')
+  assert.match(src, /createTransport\(\{ mode: cfg\.transport/, '接线②：createBridge 内建 transport（cfg.transport 缺省 dsh = 零变化）')
+  const branches = src.match(/transport\.mode === 'shell'/g) || []
+  assert.equal(branches.length, 2, `接线③：私聊 + 群 @ 两处按 mode 分流（实得 ${branches.length}）`)
+  assert.match(src, /transport\.dispose\(\)/, 'dispose 对称摘牌（一场一锁不泄漏）')
+  assert.match(src, /origin: 'group'/, '群 @ 事件 origin=group（契约值域）')
 })

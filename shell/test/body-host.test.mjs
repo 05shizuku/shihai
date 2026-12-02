@@ -545,6 +545,41 @@ test('R11-G2 长沉默喂核（V2-3 残量）：安静过「阈值×今天社交
   }
 })
 
+test('R11R-09 沉默锚前移重计时（复审补钉）：同段喂过后新活跃把锚前移 → 计时重新起算不立即重喂；新锚再过阈值 → 第二段 silence（核日限 2 内合法）', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    const rawCfg = JSON.parse(readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'))
+    const cfg = mergeV2Cfg(rawCfg)
+    const tzMin = cfg.tzOffsetMinutes
+    const daySeed = daySeedOf(dayKeyFromMs(T1, tzMin), cfg.traitsEpoch) >>> 0
+    const soc = traitsForDay(T1, cfg, tzMin, daySeed).sociability
+    const thMs = cfg.silence.baseHours * soc * 3600_000
+    // 第一段：老锚（过阈值）→ 喂一次，侧账记锚 A
+    const anchorA = T1 - Math.round(thMs) - 60_000
+    atomicWriteJson(join(fx.bodyHome, 'state.json'), { ...v1State(T1), lastActiveAt: new Date(anchorA).toISOString() }, 0o600)
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: anchorA, silenceFedAnchorMs: 0 }, 0o600)
+    const a = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.equal(a.events.filter((e) => e.t === 'silence').length, 1, '第一段沉默恰喂一次')
+    const sideA = JSON.parse(readFileSync(join(fx.bodyHome, 'shell-host.json'), 'utf8'))
+    assert.equal(sideA.silenceFedAnchorMs, anchorA, '侧账记锚 A')
+    // 锚前移（新活跃）到 2 分钟前：计时重新起算——新锚远未过阈值，不立即重喂
+    const anchorB = T1 - 120_000
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: anchorB, silenceFedAnchorMs: anchorA }, 0o600)
+    atomicWriteJson(join(fx.bodyHome, 'state.json'), { ...v1State(T1), lastActiveAt: new Date(anchorB).toISOString() }, 0o600)
+    const b = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.ok(!b.events.some((e) => e.t === 'silence'), '锚前移 → 计时重新起算（不拿老锚的「已安静很久」立刻重喂）')
+    // 新锚安静继续过阈值 → 第二段 silence（同一天第二段，核日限 2 之内合法）
+    const t2 = anchorB + Math.round(thMs) + 60_000
+    const c = await tickOnce({ bodyHome: fx.bodyHome, nowMs: t2, log: () => {} })
+    assert.equal(c.events.filter((e) => e.t === 'silence').length, 1, '新锚过阈值 → 第二段 silence 喂核')
+    assert.ok(c.state.silenceCountToday <= 2, '核日限 2 兜底仍然成立')
+    const sideC = JSON.parse(readFileSync(join(fx.bodyHome, 'shell-host.json'), 'utf8'))
+    assert.equal(sideC.silenceFedAnchorMs, anchorB, '侧账锚前移到 B（防重喂账跟着走）')
+  } finally {
+    cleanup(fx.home)
+  }
+})
+
 test('R11-G2 关闸与缺省目录（V2-3 残量）：cfg.v2.silence.baseHours=0 → 长沉默关（Q4 档 C 对应物）；不点名 sessionsDir = <身体家父>/shihai-shell/sessions 照样观测', async () => {
   const fx = bodyHomeFixture()
   try {
