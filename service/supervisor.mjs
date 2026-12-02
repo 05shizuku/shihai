@@ -190,7 +190,8 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   const shellOut = openSync(join(shellDir, 'shell-out.log'), 'a')
   const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`)
   const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: '' } // 服务家目录恒回落 <home>\.dsh（run-service.cmd 原口径）
-  const shellEnv = { ...process.env, SHIHAI_BODY_HOME: bodyHome } // 壳 child 带 v2 身体托管点名（run-shell.cmd 原口径）
+  // 壳 child：v2 身体托管 + QQ 桥壳侧托管（R11 批 F 第一批——桥本体出 DSH 宿主；DSH 侧桥在役时删此键不双开）
+  const shellEnv = { ...process.env, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: join(dshHome, '.dsh-qq-bridge') }
   const children = [
     {
       name: '识海服务(12741)',

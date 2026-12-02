@@ -1113,6 +1113,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     topicFlowCache.delete(String(groupId))
     topicWindows.delete(String(groupId))
     if (!cache || cache.length === 0) return
+    if (!sessionController) {
+      // R11 壳侧托管（批 F 一批）：群流·仅供知悉的宿主会话递送面不在——壳的 group-stream 会被当
+      // 普通消息回话（违背「看见不等于要回应」的本意），v1 留证不递（收编归批 F 二批）。
+      log(`群流托管期留证不递（群 ${groupId}，${cache.length} 条——仅供知悉收编待批 F 二批）`)
+      dumpFailedFlow(groupId, cache, 'shell-hosted-no-session-controller')
+      return
+    }
     const sid = await targetSessionId()
     if (!sid) {
       log(`群流递送跳过：无目标会话（群 ${groupId}，${cache.length} 条缓存丢弃）`)
@@ -1309,6 +1316,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       return targetSid
     }
     try {
+      if (!sessionController) {
+        // R11 壳侧托管：无宿主会话面，也无 cfg.sessionId——如实说没有目标（私聊/群 @ 递话面走 transport=shell，不受此影响）
+        log('targetSessionId：无 sessionController（壳侧托管）且未配 sessionId——无目标会话')
+        return null
+      }
       const list = await sessionController.list({})
       const items = Array.isArray(list?.items) ? list.items : []
       const plain = items.filter((it) => it && !it.blank && String(it.origin ?? '') !== 'subagent')
@@ -1628,8 +1640,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         try {
           await onebot.call('set_group_add_request', { flag: String(invite.sequence), approve: true })
           log(`群 ${invite.groupId} 已加入（按邀请卡片的 msgseq 点头）`)
-          const sid = await targetSessionId()
-          if (sid) {
+          if (!sessionController) {
+            log(`邀请卡通报跳过（壳侧托管：宿主会话递送面不在——已进群，通报面收编待批 F 二批）`)
+          }
+          const sid = sessionController ? await targetSessionId() : null
+          if (sid && sessionController) {
             const line = `${prefix}（自动）：他邀我进的群 ${invite.groupId}，我点头进去了`
             const requestId0 = `qq-invite-${Date.now()}`
             const key0 = pending.mark(ev.user_id, line, Date.now(), { requestId: requestId0 })
@@ -2085,6 +2100,23 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     /** 群参与 v1：窗过期结算（心跳每分钟兜底调用；测试可传未来时刻强制过期） */
     flushExpiredFlows(now) {
       flushExpiredFlows(Number.isFinite(now) ? now : Date.now())
+    },
+    /** R11 壳侧托管：状态快照（/web/bridge 面板数据源——headless 拓扑下宿主设置页不在） */
+    status() {
+      return {
+        ok: true,
+        running: !disposed,
+        transport: transport.describe(),
+        groupFlowEnabled,
+        pendingSize: pending.size,
+        cfg: {
+          transport: cfg.transport ?? 'dsh',
+          allowUsers: cfg.allowUsers,
+          allowGroups: cfg.allowGroups,
+          groupFlow: cfg.groupFlow,
+          sessionId: cfg.sessionId ?? '',
+        },
+      }
     },
     get groupFlowEnabled() {
       return groupFlowEnabled

@@ -37,6 +37,7 @@ import { createLoop, validateEvent } from './agent-loop.mjs'
 import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
+import { createBridgeHost } from './bridge-host.mjs' // R11 批 F 第一批：QQ 桥壳侧托管（桥本体出 DSH 宿主）
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
 import { createHealthCache } from './lib/channel-test.mjs' // R9 A线续作：M0-7 健康缓存（两 mount 共享一份）
@@ -236,7 +237,22 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // R9 A线续作（M0-7）：健康测试结果缓存——server 建一份，mountWeb（换 key 的自动测试）与
   // mountModelsAdmin（test 路由/仪表盘徽章）共享：换 key 测试完，仪表盘徽章立刻同源反映。
   const healthCache = createHealthCache({})
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache })
+  // R11 批 F 第一批：QQ 桥壳侧托管（桥本体出 DSH 宿主——维护者「直接关 DSH 跑测试」）。
+  // 门与身体托管同款点名式：SHIHAI_BRIDGE_HOME / opts.bridgeHome 点名桥家才起拍；DSH 侧桥在役时不设（不双开）。
+  const bridgeHomeOpt = String(opts.bridgeHome ?? process.env.SHIHAI_BRIDGE_HOME ?? '').trim()
+  let bridgeHost = null
+  if (bridgeHomeOpt) {
+    try {
+      bridgeHost = createBridgeHost({ bridgeHome: bridgeHomeOpt, log })
+      bridgeHost.start()
+    } catch (err) {
+      bridgeHost = null
+      log(`桥托管起失败（真话）：${String(err?.message ?? err).slice(0, 160)}——桥不在役，QQ 面不通（DSH 侧桥也没起的话）`)
+    }
+  } else {
+    log('桥托管挂载位在、未接：SHIHAI_BRIDGE_HOME / opts.bridgeHome 点名桥家才起拍——DSH 侧桥在役时不设（不双开）。')
+  }
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**
@@ -443,6 +459,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   async function close() {
     stopped = true
     try {
+      bridgeHost?.dispose() // R11 批 F：桥托管对称收尾（transport 摘牌 + OneBot 关）
+    } catch { /* ignore */ }
+    try {
       clearInterval(beatTimer)
     } catch { /* ignore */ }
     try {
@@ -468,7 +487,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     }
   }
 
-  return { port: actualPort, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, home, log }
+  return { port: actualPort, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, home, log, bridgeHost }
 }
 
 /* ---------------------------------------------------------------- main（直接运行时） */

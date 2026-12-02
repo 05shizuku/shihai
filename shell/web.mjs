@@ -584,7 +584,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1003,6 +1003,16 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     // 代理先例：token 服务端注入、200 原样转交、401→502 人话、不在→502 人话）。过渡期服务侧
     // 503（「该器官在 DSH 侧」）真话原样转交——换跑道后此页自动活。
     if (method === 'GET' && path === '/web/bridge') {
+      // R11 批 F：桥壳侧托管在役时直读本进程桥的状态（零代理零跳转）；未托管照旧代理服务侧
+      // （过渡期 503=「该器官在 DSH 侧」真话原样转交——DSH 侧桥在役时的形状）。
+      if (typeof bridgeStatus === 'function') {
+        try {
+          sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), hostedBy: 'shihai-shell', bridge: bridgeStatus() })
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: `桥状态读不出（${String(err?.message ?? err).slice(0, 120)}）` })
+        }
+        return true
+      }
       return await osProxy(req, res, '/dsh-qq-bridge/status', { label: '桥状态面板' })
     }
 
