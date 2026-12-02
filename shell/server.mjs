@@ -22,7 +22,7 @@
  */
 
 import http from 'node:http'
-import { existsSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
@@ -174,7 +174,26 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       return null
     }
   }
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref })
+  // R11 批 F：图片入上下文——图源解析（[图:…] 占位 → 文件 → base64）：壳 photos（网页发图）+
+  // 桥 photos（QQ 图片——桥家在 <home>\.dsh-qq-bridge\photos，DSH 侧桥与壳侧桥同位）；读不出 = null 如实。
+  const imageRoots = [join(shellDir, 'photos'), join(home, '.dsh-qq-bridge', 'photos')]
+  const imageOf = (ref) => {
+    try {
+      const clean = String(ref ?? '').replace(/\\/g, '/').replace(/\.\./g, '').replace(/^\/+/, '')
+      if (!clean) return null
+      for (const root of imageRoots) {
+        const f = join(root, clean)
+        if (!existsSync(f)) continue
+        const st = statSync(f)
+        if (!st.isFile() || st.size > 8 * 1024 * 1024) continue // 8MB 上限（D-5 同款）
+        const buf = readFileSync(f)
+        const media = /\.png$/i.test(f) ? 'image/png' : /\.gif$/i.test(f) ? 'image/gif' : /\.webp$/i.test(f) ? 'image/webp' : 'image/jpeg'
+        return { media_type: media, base64: buf.toString('base64') }
+      }
+    } catch { /* 读不出 = null 如实 */ }
+    return null
+  }
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf })
 
   // 主乘客：message 事件 → 对话循环（同步应答制——任务对象经 bus.publish 的 value 交回 HTTP 面）。
   bus.register({

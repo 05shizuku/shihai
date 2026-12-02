@@ -77,3 +77,14 @@ test('确定性钉：同输入两次估算逐字同（无随机无时钟）', ()
   const input = { system: '系统段', messages: [{ role: 'user', content: '话' }, { role: 'assistant', content: '答' }], tools: [{ name: 'remember', description: '记', parameters: {} }] }
   assert.equal(estimateTurn(input), estimateTurn(input))
 })
+
+test('R11 批 F：图片入上下文按 1100 tok/张计入水位（维护者「一两张可以」——预算跟图片走）', () => {
+  const base = estimateTurn({ system: 's', messages: [{ role: 'user', content: '早' }, { role: 'user', content: '早' }] })
+  const withImg = estimateTurn({ system: 's', messages: [{ role: 'user', content: '早', image: { media_type: 'image/jpeg', base64: 'x' } }, { role: 'user', content: '早' }] })
+  assert.equal(withImg - base, 1100, `带图消息比纯文本多 1100（实测 ${withImg - base}）`)
+  const two = estimateTurn({ system: 's', messages: [
+    { role: 'user', content: '早', image: { media_type: 'image/jpeg', base64: 'x' } },
+    { role: 'user', content: '早', image: { media_type: 'image/jpeg', base64: 'y' } },
+  ] })
+  assert.equal(two - base, 2200, '两张按 2200 计')
+})

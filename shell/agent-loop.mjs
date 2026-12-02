@@ -53,12 +53,30 @@ export function validateEvent(event) {
   return ''
 }
 
-/** 会话账行 → 归一历史（model-channel 适配层吃这个形状再转线格式）。 */
-export function rowsToHistory(rows) {
+/** 会话账行 → 归一历史（model-channel 适配层吃这个形状再转线格式）。
+ * R11 批 F（维护者拍板「上下文不能有太多附带图片一两张可以」）：行可带 image（[图:photos/…]
+ * 占位解析出的相对路径）——imageOf 解析成功且属于**最后 maxImages 张**的行携带
+ * image:{media_type,base64} 进模型上下文；更早的图行文本加「（图已省略）」占位、解析失败的
+ * 加「（图读不出）」——预算按 estimateTurn 的 1100/张计，水位闸自然兜底。 */
+export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
+  const handling = typeof imageOf === 'function' // R11 批 F：imageOf 不在场 = 旧调用形状，图片逻辑整体不走（零回归门）
+  const imageIdx = []
+  if (handling) for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].image) imageIdx.push(i)
+  const keep = new Set(handling ? imageIdx.slice(Math.max(0, imageIdx.length - Math.max(1, maxImages))) : [])
   const history = []
-  for (const row of rows) {
-    if (row.kind === 'user') history.push({ role: 'user', content: String(row.text ?? '') })
-    else if (row.kind === 'assistant') {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const tail = handling && row.image && !keep.has(i) ? '（图已省略）' : ''
+    if (row.kind === 'user') {
+      let text = String(row.text ?? '') + tail
+      let image = null
+      if (row.image && keep.has(i)) {
+        const resolved = imageOf(row.image)
+        if (resolved) image = resolved
+        else text += '（图读不出）'
+      }
+      history.push({ role: 'user', content: text, ...(image ? { image } : {}) })
+    } else if (row.kind === 'assistant') {
       history.push({
         role: 'assistant',
         content: String(row.text ?? ''),
@@ -83,7 +101,7 @@ export function rowsToHistory(rows) {
  *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
  * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
  */
-export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null } = {}) {
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null, imageOf = null } = {}) {
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
@@ -96,7 +114,9 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
   /** 派生 + 估水位（折叠摘要合成首行——遮蔽不删除，摘要进上下文可追溯）。 */
   function measure(sid, system, toolsSchema) {
     const { rows, fold } = sessions.deriveRows(sid)
-    const history = rowsToHistory(rows)
+    // R11 批 F：图片入上下文——上限 cfg.images.maxInContext（缺省 2，维护者「一两张可以」）
+    const maxImages = Math.max(1, Math.min(4, Number(cfg.images?.maxInContext) || 2))
+    const history = rowsToHistory(rows, imageOf, maxImages)
     if (fold?.summary) {
       history.unshift({ role: 'user', content: `（早前对话已折叠，摘要：${fold.summary}）` })
     }
@@ -152,7 +172,10 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       outageOpenAtStart = true
     }
     sessions.open(sid) // 崩溃收尾在这一步（open 时账尾不完整 → 补 interrupted_turn 行）
-    sessions.append(sid, { kind: 'user', text: event.text, event: { id: event.id, channel: event.channel, scene: event.scene, from: event.from ?? '', origin: event.origin ?? '' } })
+    // R11 批 F：[图:photos/…] 占位解析 → 行带 image（相对路径）——rowsToHistory 按 maxImages
+    // 决定进模型还是省略占位；账面文本原样（显示面纪律不变，D-5 的占位即显示）
+    const imgRef = (String(event.text ?? '').match(/\[图:([^\]]+)\]/) || [])[1]
+    sessions.append(sid, { kind: 'user', text: event.text, ...(imgRef ? { image: imgRef.trim() } : {}), event: { id: event.id, channel: event.channel, scene: event.scene, from: event.from ?? '', origin: event.origin ?? '' } })
     // R11 册级模型：本册绑定的偏好通道（册架元数据 → server 接线注入；缺省 null = 跟随全局链）
     const prefer = typeof channelPref === 'function' ? channelPref(sid) : null
 

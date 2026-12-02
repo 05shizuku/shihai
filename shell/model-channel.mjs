@@ -178,7 +178,14 @@ async function callMessages({ ch, cred, system, history, tools, signal, fetchImp
 }
 
 function rowToMessagesWire(row) {
-  if (row.role === 'user') return { role: 'user', content: [{ type: 'text', text: String(row.content ?? '') }] }
+  // R11 批 F：图片入上下文——user 行带 image:{media_type,base64} → Messages 图像块（Anthropic 形状）
+  if (row.role === 'user') {
+    const content = [{ type: 'text', text: String(row.content ?? '') }]
+    if (row.image && row.image.base64) {
+      content.push({ type: 'image', source: { type: 'base64', media_type: String(row.image.media_type ?? 'image/jpeg'), data: String(row.image.base64) } })
+    }
+    return { role: 'user', content }
+  }
   if (row.role === 'assistant') {
     const content = []
     if (row.content) content.push({ type: 'text', text: String(row.content) })
@@ -231,7 +238,20 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
   const messages = []
   if (system) messages.push({ role: 'system', content: system })
   for (const row of history) {
-    if (row.role === 'user') messages.push({ role: 'user', content: String(row.content ?? '') })
+    // R11 批 F：图片入上下文——user 行带 image → OpenAI 视觉形状（data URL 的 image_url）
+    if (row.role === 'user') {
+      if (row.image && row.image.base64) {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: String(row.content ?? '') },
+            { type: 'image_url', image_url: { url: `data:${String(row.image.media_type ?? 'image/jpeg')};base64,${String(row.image.base64)}` } },
+          ],
+        })
+      } else {
+        messages.push({ role: 'user', content: String(row.content ?? '') })
+      }
+    }
     else if (row.role === 'assistant') {
       const m = { role: 'assistant', content: row.content ? String(row.content) : null }
       if (row.toolCalls?.length) {

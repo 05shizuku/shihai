@@ -81,6 +81,8 @@ export function estimateTurn({ system = '', messages = [], tools = [] }) {
   let total = estimateTok(typeof system === 'string' ? system : JSON.stringify(system ?? ''))
   for (const m of messages) {
     total += estimateTok(typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? ''))
+    // R11 批 F：图片入上下文（维护者拍板「一两张可以」）——每张按 countImages 同源常数 1100 计
+    if (m?.image) total += 1100
   }
   if (Array.isArray(tools) && tools.length) {
     total += estimateTok(JSON.stringify(tools))

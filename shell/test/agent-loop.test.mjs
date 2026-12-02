@@ -35,7 +35,7 @@ function fakeChannel(scripts) {
   }
 }
 
-async function setup({ cfgOverrides = {}, scripts, channelPref } = {}) {
+async function setup({ cfgOverrides = {}, scripts, channelPref, imageOf } = {}) {
   const { home, shellDir } = tempHome()
   writeServiceToken(home)
   const { startServer } = await import('../../service/server.mjs')
@@ -45,7 +45,7 @@ async function setup({ cfgOverrides = {}, scripts, channelPref } = {}) {
   const tools = createTools({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token, toolReceiptMaxBytes: 1 << 20, log: () => {} })
   const prompt = createPrompt({ serviceUrl: `http://127.0.0.1:${svc.port}`, token: svc.token })
   const channel = fakeChannel(scripts ?? [{ text: '嗯。' }])
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log: () => {}, channelPref })
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log: () => {}, channelPref, imageOf })
   return { home, shellDir, svc, cfg, sessions, tools, prompt, channel, loop }
 }
 
@@ -275,4 +275,25 @@ test('R11 册级模型线程钉：createLoop 的 channelPref(sid) 每轮带到 c
     cleanup(ctx.home)
     if (ctx2 && ctx2.home) cleanup(ctx2.home)
   }
+})
+
+test('R11 批 F：rowsToHistory 图片上限——最后 2 张进模型（imageOf 解析）、更早的「（图已省略）」占位、解析失败「（图读不出）」', () => {
+  const rows = [
+    { kind: 'user', text: '第一张 [图:photos/a.jpg]', image: 'photos/a.jpg' },
+    { kind: 'assistant', text: '嗯' },
+    { kind: 'user', text: '第二张 [图:photos/b.jpg]', image: 'photos/b.jpg' },
+    { kind: 'user', text: '第三张 [图:photos/c.jpg]', image: 'photos/c.jpg' },
+  ]
+  const imageOf = (ref) => (ref.endsWith('b.jpg') ? null : { media_type: 'image/jpeg', base64: `b64-${ref}` })
+  const h = rowsToHistory(rows, imageOf, 2)
+  assert.ok(h[0].content.includes('图已省略'), '最早的图行省略占位')
+  assert.ok(!h[0].image, '省略行不携带 image')
+  assert.ok(h[2].content.includes('图读不出'), '解析失败的图行如实标注（b.jpg 读不出）')
+  assert.ok(!h[2].image, '解析失败不携带 image')
+  assert.equal(h[3].image.media_type, 'image/jpeg', '最后一张携带 image（进模型）')
+  assert.equal(h[3].image.base64, 'b64-photos/c.jpg', 'base64 解析在场')
+  // 无 imageOf（旧调用形状）→ 零回归：不携带 image、不加省略尾巴
+  const h2 = rowsToHistory(rows)
+  assert.ok(!h2[0].content.includes('图已省略'), '旧调用形状零回归（无 imageOf 不省略）')
+  assert.ok(!h2[3].image, '旧调用形状不携带 image')
 })

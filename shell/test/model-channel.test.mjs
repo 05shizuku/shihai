@@ -437,3 +437,31 @@ test('R11 册级模型：call({ prefer }) 偏好通道置顶——命中不粘�
     cleanup(home)
   }
 })
+
+test('R11 批 F：Messages 线格式图像块——user 行带 image → content 加 base64 image 块（Anthropic 形状）', async () => {
+  const { server, hits, url } = await mockModel(({ res }) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ content: [{ type: 'text', text: '看到了' }], usage: { input_tokens: 1, output_tokens: 1 } }))
+  })
+  const { home, cfg, credentials } = setupHome(baseCfg(url).channels)
+  try {
+    const ch = createChannel({ cfg, credentials, log: () => {}, sleepImpl: () => Promise.resolve() })
+    const r = await ch.call({
+      system: 's',
+      history: [{ role: 'user', content: '这是什么', image: { media_type: 'image/jpeg', base64: 'TESTB64' } }],
+      tools: [],
+    })
+    assert.equal(r.text, '看到了')
+    const h = hits[0]
+    const content = h.body.messages[0].content
+    assert.equal(content[0].type, 'text', 'text 块在前')
+    assert.equal(content[0].text, '这是什么')
+    assert.equal(content[1].type, 'image', 'image 块在后（Anthropic base64 形状）')
+    assert.equal(content[1].source.type, 'base64')
+    assert.equal(content[1].source.media_type, 'image/jpeg')
+    assert.equal(content[1].source.data, 'TESTB64')
+  } finally {
+    server.close()
+    cleanup(home)
+  }
+})
