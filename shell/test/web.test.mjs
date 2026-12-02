@@ -975,3 +975,180 @@ test('R9 续作 换 key 测试败无旧值可回滚钉（M0-3 边界）：保留
     cleanup(home)
   }
 })
+
+/* ================= R9 D-3 第二步钉（OS 规则编辑器页面 UI，2026-12-02） =================
+ * 写路由已在役（GET/POST /os/rules 于 12741，第一步收口）；本批钉壳代理与页面：
+ *   · 代理钉：/web/os/rules GET（全量行原样转交）/ POST（body 原样转交，壳侧零校验——服务侧 400
+ *     真话原码过代理的嘴）/ 无凭 401 / POST 后 GET 复验；壳源码代理指向 + 405 方法闸。
+ *   · 预览钉：/web/os/preview → 服务 /sections?audience=private&os=1（os.text/used/dropped 原样）
+ *     + 编译联动（POST 一条 private 规则后 os.used 含新 id——「提交成功后自动刷新预览」的服务面基座）。
+ *   · 人话钉：服务不在 → 502 固定人话（D0-5 家族）；册尾回放不陪葬。
+ *   · 页面钉：⚙ 菜单「OS 规则」项 + #osrules 面板（列表/六枚举/scene 多选/500 计数/查看当前编译/
+ *     面板追记 vs 种子徽章/（已停用）标记）+ 零密钥零依赖不变。
+ * 一切值都是 TEST_ 假规则；真账/生产服务/在跑的壳（12742）零触碰——一切在 mkdtemp 临时目录。
+ */
+
+test('OS 规则代理钉（R9 D-3 第二步）：/web/os/rules 无凭 401；GET 服务 200 原样转交（rules/bad 全透传、种子行原样）；POST body 原样转交（壳侧零校验：合法一条 → id 顺延 + source=web-panel；坏形状 → 服务 400 人话原码）+ POST 后 GET 复验', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = cookieOf(await login(stack.shell.port, token))
+    // ① 无凭 401（GET/POST/preview 同一条闸）
+    const bareG = await request(stack.shell.port, 'GET', '/web/os/rules')
+    assert.equal(bareG.status, 401)
+    assert.match(bareG.json.error, /令牌缺失/)
+    const bareP = await request(stack.shell.port, 'POST', '/web/os/rules', { body: { kind: '回话纪律', scene: ['private'], rule: 'x' } })
+    assert.equal(bareP.status, 401)
+    const bareV = await request(stack.shell.port, 'GET', '/web/os/preview')
+    assert.equal(bareV.status, 401)
+    // ② GET：种子 20 行原样转交（行形状 + bad 真话键 + 零密钥）
+    const g1 = await request(stack.shell.port, 'GET', '/web/os/rules', { headers: { cookie } })
+    assert.equal(g1.status, 200)
+    assert.equal(g1.json.ok, true)
+    assert.equal(g1.json.v, 1)
+    assert.ok(Array.isArray(g1.json.rules) && g1.json.rules.length === 20, `种子落户 20 行原样（实际 ${g1.json.rules?.length}）`)
+    const row1 = g1.json.rules[0]
+    assert.equal(row1.id, 'os_0001')
+    assert.equal(row1.kind, 'persona')
+    assert.ok(Array.isArray(row1.scene), '行形状原样（scene 数组透传）')
+    assert.ok(Array.isArray(g1.json.bad), 'bad 坏行真话键在场')
+    assert.doesNotMatch(g1.raw, /TEST_SVC_TOKEN/, '页面零密钥：服务 token 绝不进响应（服务端注入纪律）')
+    // ③ POST body 原样转交：合法一条 → {ok:true,id:'os_0021'}；GET 复验见到（source=web-panel 服务端写死的旁证）
+    const p1 = await request(stack.shell.port, 'POST', '/web/os/rules', { headers: { cookie }, body: { kind: '回话纪律', scene: ['private'], rule: 'TEST_规则（代理钉）' } })
+    assert.equal(p1.status, 200)
+    assert.equal(p1.json.ok, true)
+    assert.equal(p1.json.id, 'os_0021', 'id 服务侧自动顺延（壳不改写）')
+    assert.doesNotMatch(p1.raw, /TEST_SVC_TOKEN/, '零密钥（POST 回执同样无 token）')
+    const g2 = await request(stack.shell.port, 'GET', '/web/os/rules', { headers: { cookie } })
+    assert.equal(g2.json.rules.length, 21, 'POST 后 GET 复验：行数 +1')
+    const added = g2.json.rules.find((r) => r.id === 'os_0021')
+    assert.ok(added, 'POST 后 GET 复验：新行在场')
+    assert.equal(added.source, 'web-panel', 'source 服务端写死 web-panel（壳侧零改写的旁证）')
+    assert.deepEqual(added.scene, ['private'])
+    assert.equal(added.rule, 'TEST_规则（代理钉）')
+    // ④ 壳侧零校验：坏形状 body 原样转交 → 服务 400 人话原码（壳不改写不吞——schema 在服务侧）
+    const badKind = await request(stack.shell.port, 'POST', '/web/os/rules', { headers: { cookie }, body: { kind: '不存在的kind', scene: [], rule: '' } })
+    assert.equal(badKind.status, 400, '服务侧 400 原码转交')
+    assert.match(badKind.json.error, /kind 只认六枚举/, '服务侧 schema 人话原样（代理的嘴不改写）')
+    const badJson = await request(stack.shell.port, 'POST', '/web/os/rules', { headers: { cookie }, body: '这不是JSON' })
+    assert.equal(badJson.status, 400)
+    assert.match(badJson.json.error, /不是 JSON/, '非 JSON body 原样转交 → 服务 400 人话')
+    // ⑤ 方法闸：DELETE 不收（双方法路由自带方法闸）
+    const wm = await request(stack.shell.port, 'DELETE', '/web/os/rules', { headers: { cookie } })
+    assert.equal(wm.status, 405, 'DELETE → 405（/web/os/rules 只收 GET / POST）')
+    // ⑥ 壳源码钉：preview 代理指向服务编译段（os=1 + audience=private）；壳对身体/规则目录零写（家族钉）
+    const webSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'web.mjs'), 'utf8')
+    assert.match(webSrc, /\/sections\?audience=private&os=1/, 'preview 代理指向服务 /sections?audience=private&os=1')
+    const code = webSrc.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+    const writes = code.match(/atomicWriteJson\(([^),\s]+)/g) ?? []
+    assert.deepEqual(writes, ['atomicWriteJson(file'], 'web.mjs 唯一写调用仍 = web-token 原子写（D0-4 家族：OS 规则文件零触碰）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('编译预览代理钉（R9 D-3 第二步）：/web/os/preview → 服务 /sections?audience=private&os=1（os.text/used/dropped 原样、零改写零密钥）+ 编译联动（POST 一条 private 场规则后 os.used 含新 id、os.text 含正文）', async () => {
+  const stack = await startFullStack()
+  try {
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    const v1 = await request(stack.shell.port, 'GET', '/web/os/preview', { headers: { cookie } })
+    assert.equal(v1.status, 200)
+    assert.equal(v1.json.ok, true)
+    assert.equal(v1.json.audience, 'private', 'preview 固定 private 档（聊天页同伴白名单场的受众）')
+    assert.ok(v1.json.os && typeof v1.json.os.text === 'string', 'os.text 在场（全文原样）')
+    assert.ok(Array.isArray(v1.json.os.used), 'used 在场')
+    assert.ok(Array.isArray(v1.json.os.dropped), 'dropped 在场')
+    assert.ok(v1.json.os.used.includes('os_0001'), 'persona 恒选行在 private 档被选上（种子行为基线）')
+    assert.ok(v1.json.os.text.includes('简洁白话'), 'os.text 全文原样（种子正文在场）')
+    assert.doesNotMatch(v1.raw, /TEST_SVC_TOKEN/, '页面零密钥')
+    // 编译联动：POST 一条 private 场规则 → 预览 os.used 含新 id、os.text 含正文
+    const p = await request(stack.shell.port, 'POST', '/web/os/rules', { headers: { cookie }, body: { kind: '回话纪律', scene: ['private'], rule: 'TEST_预览联动规则（代理钉）' } })
+    assert.equal(p.status, 200)
+    const v2 = await request(stack.shell.port, 'GET', '/web/os/preview', { headers: { cookie } })
+    assert.ok(v2.json.os.used.includes('os_0021'), '新规则进编译（used）——「提交成功后自动刷新预览」的服务面基座')
+    assert.ok(v2.json.os.text.includes('TEST_预览联动规则'), '新规则正文进 os.text')
+    assert.ok(v2.json.os.used.includes('os_0001'), '既有选上规则不因新增而掉出（编译确定性）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('OS 规则人话钉（R9 D-3 第二步）：服务不在 → /web/os/rules（GET/POST）与 /web/os/preview 全 502 固定人话（D0-5 家族——不漏堆栈不漏值）；册尾回放不陪葬', async () => {
+  // 指一个保证没人听的口：先占一个口再关掉（port 0 → close）——身体面板人话钉同款夹具
+  const dead = http.createServer(() => {})
+  await new Promise((r) => dead.listen(0, '127.0.0.1', r))
+  const deadPort = dead.address().port
+  await new Promise((r) => dead.close(r))
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${deadPort}` })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const g = await request(shell.port, 'GET', '/web/os/rules', { headers: { cookie } })
+    assert.equal(g.status, 502)
+    assert.equal(g.json.ok, false)
+    assert.match(g.json.error, /识海服务不在/, '固定人话（服务不在）')
+    assert.doesNotMatch(g.json.error, /Error|at\s+\w+\s\(/, '不漏堆栈（D0-5）')
+    const p = await request(shell.port, 'POST', '/web/os/rules', { headers: { cookie }, body: { kind: '回话纪律', scene: ['private'], rule: 'TEST_x' } })
+    assert.equal(p.status, 502)
+    assert.match(p.json.error, /识海服务不在/, 'POST 同一条固定人话')
+    const v = await request(shell.port, 'GET', '/web/os/preview', { headers: { cookie } })
+    assert.equal(v.status, 502)
+    assert.match(v.json.error, /识海服务不在/, 'preview 同一条固定人话')
+    // 册尾回放不陪葬（OS 规则面板只是页面的一层——壳其余路由照役）
+    const session = await request(shell.port, 'GET', '/web/session', { headers: { cookie } })
+    assert.equal(session.status, 200)
+    assert.equal(session.json.ok, true)
+  } finally {
+    await shell.close()
+    cleanup(home)
+  }
+})
+
+test('OS 规则页面钉（R9 D-3 第二步）：⚙ 菜单「OS 规则」项 + #osrules 面板（查看当前编译/规则列表徽章族/新增表单六枚举/scene 多选/500 字计数）+ 零密钥零依赖不变', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  // ⚙ 菜单与面板（#dash 面板家族形状）
+  assert.match(html, /id="m-osrules"[^]*?OS 规则/, '⚙ 菜单「OS 规则」项在场')
+  assert.match(html, /<details id="osrules">/, '#osrules 面板（面板家族形状）')
+  assert.match(html, /#osrules > summary \{ display:none; \}/, '面板 summary 照 #dash 家族藏进菜单')
+  assert.match(html, /id="osclose"/, '✕ 收起钮（家族形状）')
+  // ① 编译预览（面板顶部）
+  assert.match(html, /查看当前编译/, '「查看当前编译」折叠在场')
+  assert.match(html, /id="os-preview-box"/, '预览折叠容器')
+  assert.match(html, /fetch\('\/web\/os\/preview'\)/, '编译预览走 /web/os/preview（页面零密钥）')
+  assert.match(html, /os\.text/, '渲染 os.text（全文）')
+  assert.match(html, /选上 \$\{used\.length\} 条/, 'used 条数显示')
+  assert.match(html, /loadOsPreview\(true\)/, '提交成功后自动刷新预览（新规则可见）')
+  // ② 规则列表（徽章族 + 顶替判定）
+  assert.match(html, /fetch\('\/web\/os\/rules'\)/, '列表走 GET /web/os/rules')
+  assert.match(html, /面板追记/, 'source=web-panel 徽章「面板追记」')
+  assert.match(html, /'种子'/, '其余行徽章「种子」')
+  assert.match(html, /（已停用）/, '被顶替旧行显示「（已停用）」')
+  assert.match(html, /同 id 后行顶前行/, '顶替判定口径（os.mjs 同款注释在场）')
+  assert.match(html, /function osSuperseded\(/, '顶替判定实现（同 id 后行 enabled=false）')
+  assert.match(html, /txt\.length > 80/, 'rule 摘要 ≤80 字')
+  // ③ 新增表单
+  assert.match(html, /id="os-kind"/, 'kind 下拉')
+  for (const k of ['persona', '回话纪律', '分寸规则', '受众规则', '工具纪律', '话题路由']) {
+    assert.ok(html.includes(`value="${k}"`), `kind 六枚举之一「${k}」在下拉里`)
+  }
+  assert.match(html, /id="os-scenes"/, 'scene 多选组（checkbox）')
+  for (const s of ['*', 'solo', 'private', 'group:\\*']) {
+    assert.ok(new RegExp(`value="${s}"`).test(html), `scene 勾选项 ${s} 在场`)
+  }
+  assert.match(html, /id="os-rule"/, 'rule 文本域')
+  assert.match(html, /maxlength="500"/, 'rule ≤500 字（maxlength）')
+  assert.match(html, /\/ 500 字/, '字数计数显示')
+  assert.match(html, /id="os-add"/, '提交钮')
+  assert.match(html, /fetch\('\/web\/os\/rules', \{\s*method: 'POST'/, '提交打 POST /web/os/rules')
+  assert.match(html, /JSON\.stringify\(\{ kind, scene, rule \}\)/, 'scene 勾选组数组提交')
+  // 家族钉：零密钥 + 零依赖不变（本增量不得引入外链/构建/硬编码 URL/令牌头）
+  assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头（密钥全在服务端注入）')
+  assert.doesNotMatch(html, /<script\s+src=/i)
+  assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL')
+  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
+})

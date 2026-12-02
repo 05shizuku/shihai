@@ -50,6 +50,16 @@
     仪表盘（m-keys 额外展开主力本地卡的「轮换密钥」折叠）；移除日期 2027-01-01（届时菜单两旧项、
     openDash 跳转段与本注释一并删除）。
   · 合一动作记 audit.jsonl 一行（M0-5 同款：action=m0-1.merge，记动作不记值）。
+  R9 D-3 第二步（2026-12-02，OS 规则编辑器页面 UI——写路由已在役 GET/POST /os/rules 于 12741）：
+  · ⚙ 菜单新增「OS 规则」项（#m-osrules）→ #osrules 面板（#dash 面板家族形状：summary 藏菜单、
+    .pane 定宽滚动、行卡/徽章/表单复用家族类；两面板同位互斥）。
+  · 三块：①「查看当前编译」折叠（面板顶部，GET /web/os/preview 代理服务 /sections?audience=private&os=1
+    ——os.text 全文 + used 条数；提交成功后自动刷新预览）；②规则列表（GET /web/os/rules 全量回放：
+    kind 徽章/scene/摘要 ≤80 字/enabled/source 徽章「面板追记」vs「种子」+ 日期；被顶替旧行显示
+    「（已停用）」——按同 id 后行 enabled=false 判定）；③新增表单（kind 六枚举下拉 + scene 多选
+    checkbox + rule ≤500 字计数 + 提交——壳侧零校验，schema 在服务侧，400 人话原样回显）。
+  · 零密钥照家族：三条数据面全走壳代理，页面无 token；服务不在/401 → 502/会话人话（D0-5 家族）。
+    规则是数据、编译器住服务侧（§4.2 接口唯一）——本页只追记与预览，零编译逻辑。
 -->
 <html lang="zh">
 <head>
@@ -93,6 +103,31 @@
     backdrop-filter:blur(8px); scrollbar-width:thin; }
   #dash .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
   #dash .hint code { font-size:10.5px; color:#9fb3ff; }
+  /* ---------------- R9 D-3 第二步：OS 规则编辑器面板（#osrules——照 #dash 面板家族形状：
+     summary 藏进 ⚙ 菜单、.pane 定宽滚动、行卡/徽章/表单复用 .crow/.csrc/.cstat/.kin/.kgrid 家族；
+     移动端窄屏适配走家族既有 media 断点（.pane 92vw 自适应），不另立一套） ---------------- */
+  #osrules { position:fixed; top:58px; right:12px; z-index:25; }
+  #osrules > summary { display:none; }
+  #osrules .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
+    padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
+    backdrop-filter:blur(8px); scrollbar-width:thin; }
+  #osrules .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
+  #osrules .osrow { padding:9px 10px; margin:7px 0; border:1px solid rgba(108,92,231,.28); border-radius:11px;
+    background:rgba(255,255,255,.03); }
+  #osrules .osrow.dead { opacity:.6; }
+  #osrules .osrow .top { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  #osrules .oskind { font-size:10px; color:#9fb3ff; border:1px solid rgba(108,92,231,.35); border-radius:6px;
+    padding:1px 6px; white-space:nowrap; }
+  #osrules .osscene { font-size:10.5px; color:var(--dim); white-space:nowrap; }
+  #osrules .ostext { font-size:12px; color:var(--ink); line-height:1.5; margin-top:4px; word-break:break-word; }
+  #osrules .osmeta { font-size:10px; color:var(--dim); line-height:1.5; margin-top:4px; word-break:break-all; }
+  #osrules .ossences { grid-column:1 / -1; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    font-size:12px; color:var(--ink); }
+  #osrules .ossences label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+  #osrules .ossences input { accent-color:var(--acc); }
+  #osrules .ostext-pre { white-space:pre-wrap; font-size:11.5px; line-height:1.6; color:#dfe6ff;
+    word-break:break-word; border:1px solid var(--line); border-radius:9px; padding:8px;
+    background:rgba(255,255,255,.03); max-height:220px; overflow-y:auto; scrollbar-width:thin; }
   .crow { padding:10px; margin:8px 0; border:1px solid rgba(108,92,231,.28); border-radius:11px;
     background:rgba(255,255,255,.03); }
   .crow.primary { border-color:rgba(247,215,116,.4); }
@@ -304,6 +339,8 @@
            旧入口「模型密钥/模型管理」保留 30 天兼容（点击 = 跳转仪表盘，m-keys 额外展开
            主力本地卡的「轮换密钥」折叠）——移除日期 2027-01-01，届时连同本注释一并删除。 -->
       <button class="menuitem" id="m-dash" type="button" title="唯一配置入口（M0-1 两页合一）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带余额。写 config.json，热生效不重启壳">通道仪表盘</button>
+      <!-- R9 D-3 第二步：OS 规则编辑器入口（规则是数据，编译器住服务侧——本页只追记与预览） -->
+      <button class="menuitem" id="m-osrules" type="button" title="OS 规则编辑器（R9 D-3 第二步）：规则列表（append-only 全量回放）+ 新增追记（source 服务端写死 web-panel）+ 当前编译预览——schema 与编译都在服务侧（§4.2 接口唯一）">OS 规则</button>
     </div>
   </details>
 </div>
@@ -345,6 +382,52 @@
       <button class="cbtn" id="add-btn" type="button" style="justify-self:end;">加入</button>
     </div>
     <div class="kmsg" id="add-msg"></div>
+  </div>
+</details>
+<!-- R9 D-3 第二步（2026-12-02）：OS 规则编辑器面板（#osrules，⚙ 菜单进入——#dash 面板家族形状）。
+     三块：①「查看当前编译」折叠（面板顶部——GET /web/os/preview 代理服务 /sections?audience=private&os=1，
+     显示 os.text 全文 + used 条数；提交成功后自动刷新，新规则立即可见）；②规则列表（GET /web/os/rules
+     全量回放：kind 徽章/scene/摘要 ≤80 字/enabled/source 徽章（web-panel→「面板追记」，其余→「种子」）/
+     日期；被顶替旧行显示「（已停用）」——按同 id 后行 enabled=false 判定，os.mjs「同 id 后行顶前行」的
+     显示面判读）；③新增表单（kind 六枚举下拉 + scene 多选 + rule ≤500 字计数 + 提交——POST 原样过壳代理，
+     壳侧零校验，schema 在服务侧）。零密钥：三条数据面都走壳的服务代理，页面上无 token。 -->
+<details id="osrules">
+  <summary class="btn" title="OS 规则编辑器（R9 D-3 第二步）：规则是数据，编译器住服务侧——本页追记与预览">OS 规则</summary>
+  <div class="pane">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="cbtn ghost" id="osclose" type="button" title="收起面板">✕ 收起</button></div>
+    <details class="helpbox" id="os-preview-box">
+      <summary>查看当前编译 ▸（private 档·os=1——壳代理服务 /sections，页面零密钥）</summary>
+      <div id="os-preview" style="margin-top:6px;"><div class="hint">展开后读当前编译…（提交新规则后自动刷新）</div></div>
+    </details>
+    <details class="helpbox">
+      <summary>ⓘ 这张面板怎么读（点开说明）</summary>
+      <div class="hint">规则是数据（os-rules.jsonl，append-only——只追记不删改），编译器住服务侧（§4.2 接口唯一），本页只是它的观察与追记面。<b>列表</b> = 全量行回放：kind 徽章 / scene / 摘要（≤80 字）/ 在役状态 / 出处徽章（服务端写死 web-panel 的是「面板追记」，其余是「种子」）+ 日期；旧行被同 id 后行顶替且后行 enabled=false 时标「（已停用）」（顶替判定照 os.mjs「同 id 后行顶前行」）。<b>新增</b> = 追记一条：kind 六枚举（persona/回话纪律/分寸规则/受众规则/工具纪律/话题路由）+ scene 多选（* = 恒选）+ rule ≤500 字——服务端校验 schema，400 人话原样回显；成功即 append-only 落盘（不可删改），列表与编译预览自动刷新。</div>
+    </details>
+    <div id="osrulelist"><div class="hint">展开后读规则…</div></div>
+    <div class="ksub" style="margin-top:12px; font-size:12px; color:var(--ink);">新增规则（append-only 追记一条——落盘不可删改；source 服务端写死 web-panel）</div>
+    <div class="kgrid">
+      <select class="kin" id="os-kind">
+        <option value="persona">persona（她是谁）</option>
+        <option value="回话纪律">回话纪律</option>
+        <option value="分寸规则">分寸规则</option>
+        <option value="受众规则">受众规则</option>
+        <option value="工具纪律">工具纪律</option>
+        <option value="话题路由">话题路由</option>
+      </select>
+      <div class="ossences" id="os-scenes">
+        <span class="ksub">scene：</span>
+        <label title="恒选——任何受众档都选上"><input type="checkbox" value="*" checked> *（恒选）</label>
+        <label><input type="checkbox" value="solo"> solo</label>
+        <label><input type="checkbox" value="private"> private</label>
+        <label><input type="checkbox" value="group:*"> group:*</label>
+      </div>
+      <textarea class="kin wide" id="os-rule" rows="3" maxlength="500" placeholder="rule 正文（≤500 字；提交后 append-only 落盘，不可删改）"></textarea>
+      <div class="kfoot">
+        <span class="kmsg" id="os-count">0 / 500 字</span>
+        <button class="ksave" id="os-add" type="button">追记这条</button>
+      </div>
+    </div>
+    <div class="kmsg" id="os-msg"></div>
   </div>
 </details>
 <div id="bar">
@@ -1125,9 +1208,143 @@ function expandKeyRotate() {
   const rot = chanRows.querySelector('.crow details.rotate');
   if (rot) rot.open = true;
 }
-document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) loadChannels(); });
+document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { osPanel.open = false; loadChannels(); } }); // R9 D-3 第二步：两面板同位互斥——开仪表盘时收 OS 规则面板
 document.getElementById('dashclose').addEventListener('click', () => { dashPanel.open = false; });
 // M0-1 旧入口兼容（30 天，2027-01-01 移除）：跳转 = 打开唯一面板 + 按旧语义展开对应功能
+
+/* ================= R9 D-3 第二步：OS 规则编辑器（⚙ 菜单 → #osrules 面板，2026-12-02） =================
+ * 数据面三条全走壳代理（页面零密钥——token 服务端注入，本页无任何 token 拼接）：
+ *   · GET  /web/os/rules    → 服务 /os/rules 全量行（append-only 回放，含被顶替旧行；bad 坏行真话）
+ *   · POST /web/os/rules    → 服务 /os/rules 追记（壳侧零校验，schema 在服务侧——400 人话原样回显）
+ *   · GET  /web/os/preview  → 服务 /sections?audience=private&os=1（os.text/used/dropped——编译器住服务侧）
+ * 顶替判定（显示面判读，os.mjs「同 id 后行顶前行」）：某行之后存在同 id 行且该后行 enabled=false
+ * → 该行标「（已停用）」；后行 enabled=true = 接力改写（如生产账 os_0020 的 scene 形状修复），不标。 */
+const osPanel = document.getElementById('osrules');
+const osList = document.getElementById('osrulelist');
+const osPreviewBox = document.getElementById('os-preview-box');
+const osPreview = document.getElementById('os-preview');
+const osKind = document.getElementById('os-kind');
+const osRuleIn = document.getElementById('os-rule');
+const osCount = document.getElementById('os-count');
+const osAddBtn = document.getElementById('os-add');
+const osMsg = document.getElementById('os-msg');
+function osSuperseded(rules, i) {
+  for (let j = i + 1; j < rules.length; j++) {
+    if (String(rules[j].id) === String(rules[i].id)) return rules[j].enabled === false;
+  }
+  return false;
+}
+function osRow(r, dead) {
+  const row = el('div', 'osrow' + (dead || r.enabled === false ? ' dead' : ''));
+  const top = el('div', 'top');
+  top.appendChild(el('span', 'oskind', String(r.kind ?? '?')));
+  top.appendChild(el('span', 'osscene', 'scene: ' + (Array.isArray(r.scene) ? r.scene.join(' | ') : String(r.scene ?? ''))));
+  top.appendChild(el('span', 'cstat ' + (r.enabled === false || dead ? 'miss' : 'ok'), r.enabled === false ? '停用' : dead ? '（已停用）' : '在役'));
+  top.appendChild(el('span', 'csrc', String(r.source) === 'web-panel' ? '面板追记' : '种子'));
+  top.appendChild(el('span', 'clag', fmtWhen(r.at)));
+  row.appendChild(top);
+  const txt = String(r.rule ?? '');
+  row.appendChild(el('div', 'ostext', txt.length > 80 ? txt.slice(0, 80) + '…' : txt));
+  row.appendChild(el('div', 'osmeta', String(r.id ?? '') + (Array.isArray(r.topic) && r.topic.length ? ` · topic: ${r.topic.join(',')}` : '') + (r.source && String(r.source) !== 'web-panel' ? ` · ${r.source}` : '')));
+  return row;
+}
+async function loadOsRules() {
+  osList.textContent = '';
+  osList.appendChild(el('div', 'hint', '读规则…'));
+  try {
+    const res = await fetch('/web/os/rules');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    osList.textContent = '';
+    if (res.status === 401) { osList.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true) {
+      osList.appendChild(el('div', 'hint', (data && data.error) || `读不出规则（HTTP ${res.status}）。`));
+      return;
+    }
+    const rules = Array.isArray(data.rules) ? data.rules : [];
+    const bad = Array.isArray(data.bad) ? data.bad : [];
+    osList.appendChild(el('div', 'hint', `共 ${rules.length} 行（append-only 全量回放，含被顶替旧行）${bad.length ? ` · 坏行 ${bad.length}（真话：原样保留，不假装没看见）` : ''}`));
+    rules.forEach((r, i) => osList.appendChild(osRow(r, osSuperseded(rules, i))));
+  } catch (e) {
+    osList.textContent = '';
+    osList.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+  }
+}
+async function loadOsPreview(force) {
+  if (!force && osPreview._loaded) return;
+  osPreview.textContent = '';
+  osPreview.appendChild(el('div', 'hint', '读当前编译…'));
+  try {
+    const res = await fetch('/web/os/preview');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    osPreview.textContent = '';
+    if (res.status === 401) { osPreview.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true || !data.os) {
+      osPreview.appendChild(el('div', 'hint', (data && data.error) || `编译读不出（HTTP ${res.status}）。`));
+      return;
+    }
+    const used = Array.isArray(data.os.used) ? data.os.used : [];
+    osPreview.appendChild(el('div', 'hint', `audience=${data.audience} · 选上 ${used.length} 条（used: ${used.join(', ') || '无'}）`));
+    osPreview.appendChild(el('div', 'ostext-pre', String(data.os.text || '') || '（本轮编译空段——没有选上的规则正文）'));
+    if (Array.isArray(data.os.dropped) && data.os.dropped.length) {
+      osPreview.appendChild(el('div', 'osmeta', 'dropped: ' + data.os.dropped.join(' · ')));
+    }
+    osPreview._loaded = true;
+    osPreview._stale = false;
+  } catch (e) {
+    osPreview.textContent = '';
+    osPreview.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+  }
+}
+osPreviewBox.addEventListener('toggle', () => { if (osPreviewBox.open) loadOsPreview(osPreview._stale !== false); });
+osPanel.addEventListener('toggle', () => { if (osPanel.open) loadOsRules(); });
+document.getElementById('m-osrules').addEventListener('click', () => {
+  const next = !osPanel.open;
+  osPanel.open = next;
+  gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
+  if (next) { dashPanel.open = false; loadOsRules(); } // 两面板同位互斥——开 OS 规则时收仪表盘
+});
+document.getElementById('osclose').addEventListener('click', () => { osPanel.open = false; });
+const syncOsCount = () => { osCount.textContent = `${osRuleIn.value.length} / 500 字`; };
+osRuleIn.addEventListener('input', syncOsCount);
+syncOsCount();
+osAddBtn.addEventListener('click', async () => {
+  const kind = osKind.value;
+  const scene = Array.from(document.querySelectorAll('#os-scenes input:checked')).map((c) => c.value);
+  const rule = osRuleIn.value.trim();
+  osMsg.className = 'kmsg';
+  osMsg.textContent = '';
+  if (!scene.length) { osMsg.textContent = 'scene 至少勾一个（* / solo / private / group:*——提交时组数组）。'; osMsg.classList.add('bad'); return; }
+  if (!rule) { osMsg.textContent = 'rule 正文必填（空文本不追记）。'; osMsg.classList.add('bad'); return; }
+  osAddBtn.disabled = true;
+  try {
+    const res = await fetch('/web/os/rules', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, scene, rule }),
+    });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.status === 401) { osMsg.textContent = '会话过期：带 ?token= 重开本页。'; osMsg.classList.add('bad'); return; }
+    if (!data || data.ok !== true) {
+      // 服务侧 schema 人话原样回显（壳侧零校验——400 的裁定权在服务）
+      osMsg.textContent = (data && data.error) || `没存上（HTTP ${res.status}）。`;
+      osMsg.classList.add('bad');
+      return;
+    }
+    osMsg.textContent = `已追记：${data.id}（append-only 落盘，不可删改；source 服务端写死 web-panel）——列表与编译预览已刷新。`;
+    osRuleIn.value = '';
+    syncOsCount();
+    loadOsRules();
+    loadOsPreview(true); // 提交成功后自动刷新预览（新规则可见）
+  } catch (e) {
+    osMsg.textContent = `壳连不上：${e && e.message ? e.message : e}`;
+    osMsg.classList.add('bad');
+  } finally {
+    osAddBtn.disabled = false;
+  }
+});
 
 /* +新册（§2.1 高频动作）：确认后换新 nonce（b<时间36进制>）→ localStorage → 重放（空册）。
  * 当前册仍在账上（册列表随时切回）；新册落第一行才在盘上立文件（sessions.open 首轮开册，无空册垃圾）。 */

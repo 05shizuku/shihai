@@ -105,6 +105,23 @@
  *   新册调用面：/chat 的 book 字段在 server.mjs 追加段（channel=`web-<book>` → sidFor 派生
  *                    `web-<book>-private-companion`）——本文件不重复实现，只在 /web/books 的
  *                    default 字段与页面 sid 镜像里保持同一拼法（sessions.mjs sidFor 唯一事实源）。
+ *
+ * R9 D-3 第二步增量（2026-12-02，OS 规则编辑器页面 UI——写路由已在役：GET/POST /os/rules 于
+ * 12741 生产实测通过；本批只做壳代理与页面，服务侧零改动）：
+ *   GET  /web/os/rules    身体面板同族服务代理（照 /web/body 先例形状）：→ 服务 GET /os/rules。
+ *                    服务 200 → 原样转交（零改写：{v:1,ok,rules,bad} 全透传——append-only 账本行
+ *                    原样，含被顶替旧行与休眠行；bad 坏行真话）；401（token 被拒）→ 502 人话；
+ *                    服务不在/超时 → 502 固定人话；服务侧其余 4xx/5xx 原码转交。
+ *   POST /web/os/rules    → 服务 POST /os/rules：**body 原样转交，壳侧零校验**——schema 在服务侧
+ *                    （kind 六枚举/scene 白名单/rule ≤500/source 服务端写死，全部 12741 裁定）；
+ *                    400 真话原码过代理的嘴（壳不改写不吞）；超上限体被 readBody 掐成空体 →
+ *                    服务 400 人话（内存不泡超长体，形状裁定权仍在服务）。成功回执 {ok:true,id} 原样。
+ *   GET  /web/os/preview  → 服务 GET /sections?audience=private&os=1（§4.2 接口唯一：编译器住
+ *                    服务侧，壳内零编译逻辑）：os.text/used/dropped 原样透传，页面渲染「查看当前
+ *                    编译」折叠——面板提交成功后自动刷新预览（新规则可见）。
+ *   · 零密钥钉照家族：token 只在已过本壳闸的 loopback 请求里由服务端注入（x-shihai-token 头），
+ *     页面与响应零 token；401/网络失败的人话零值（不记 token 不漏堆栈）。壳对 os-rules.jsonl
+ *     零触碰（D0-4 只读钉同族：本路由只给服务发 GET/POST，不读不写任何规则文件——账归服务）。
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -306,7 +323,7 @@ const AUTHDOWN_PAGE =
 export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
-  if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
+  if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
 
   const defaultSid = () => sidFor({ channel: 'web', scene: WEB_SCENE })
 
@@ -354,6 +371,66 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     const header = req.headers?.['x-shihai-token']
     const presented = (typeof header === 'string' && header) || cookieValue(req.headers?.cookie, COOKIE_NAME) || ''
     return tokenMatches(presented, webToken.token)
+  }
+
+  /**
+   * OS 规则编辑器的服务代理内核（R9 D-3 第二步，/web/body 同族形状抽出的共用体——三条路
+   * /web/os/rules GET/POST 与 /web/os/preview 只差 upstream 路径与方法，闸/人话/转交形状全同族）：
+   *   · 壳闸：web-token 建不出 503；无凭 401；壳没拿到服务 token 503 人话（不做注定 401 的调用）。
+   *   · token 服务端注入（x-shihai-token 头）——页面与响应零密钥（零密钥钉，D-2 家族）。
+   *   · 服务 200 → 原样转交（零改写：rules/bad 与 os.text/used/dropped 全透传，壳不派生新语义量）；
+   *     401（token 被拒）→ 502 人话；网络失败（不在/超时）→ 502 固定人话（D0-5：不漏堆栈不漏值）；
+   *     服务侧其余 4xx/5xx 原码转交（真话不过代理的嘴改写——400 的 schema 人话是服务侧写的）。
+   */
+  async function osProxy(req, res, upstreamPath, { method = 'GET', body = null } = {}) {
+    if (!webToken) {
+      sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+      return true
+    }
+    if (!authed(req)) {
+      sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+      return true
+    }
+    if (!serviceToken) {
+      // 壳侧没拿到服务令牌（server.mjs 启动序同款真话）——不做注定 401 的调用，直接人话
+      sendJson(res, 503, { ok: false, error: '壳没拿到识海服务 token——先起服务（12741）再开 OS 规则面板；工具与八段同样会被 401 拒。' })
+      return true
+    }
+    try {
+      const upstream = await fetch(`${serviceUrl}${upstreamPath}`, {
+        method,
+        headers: {
+          'x-shihai-token': serviceToken, // token 服务端注入，页面零密钥
+          ...(body != null ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(body != null ? { body } : {}),
+        signal: AbortSignal.timeout(5000),
+      })
+      if (upstream.status === 401) {
+        log(`OS 规则代理：服务把壳的令牌拒了（401，${upstreamPath}）——零值（不记 token）。`)
+        sendJson(res, 502, { ok: false, error: '识海服务把壳的令牌拒了（服务 token 不在或过期）——先起服务/换 token，OS 规则面板等它回来。' })
+        return true
+      }
+      let data = null
+      try {
+        data = await upstream.json()
+      } catch {
+        data = null
+      }
+      if (upstream.ok && data) {
+        sendJson(res, 200, data) // 原样转交（零改写）：append-only 行与编译账全透传，壳不派生新语义量
+        return true
+      }
+      // 服务侧其余 4xx/5xx 原码转交（真话不过代理的嘴改写）；读不出 body 时给一句人话兜底
+      sendJson(res, upstream.status >= 400 ? upstream.status : 502, data ?? { ok: false, error: `识海服务应答异常（HTTP ${upstream.status}）——OS 规则面板先亮真话。` })
+      return true
+    } catch (err) {
+      // 网络层失败（服务不在/超时）——固定人话，不漏堆栈不漏密钥形状（D0-5 错误人话钉）
+      const host = String(serviceUrl).replace(/^https?:\/\//, '').replace(/\/+$/, '')
+      log(`OS 规则代理：服务没应答（${String(err?.name ?? err)}，${upstreamPath}）——零值。`)
+      sendJson(res, 502, { ok: false, error: `识海服务不在（${host} 没应答）——OS 规则面板等它回来。` })
+      return true
+    }
   }
 
   async function handle(req, res, { url, path, method }) {
@@ -515,6 +592,27 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 502, { ok: false, error: `识海服务不在（${host} 没应答）——身体面板等它回来。` })
         return true
       }
+    }
+
+    // ---- R9 D-3 第二步：OS 规则编辑器数据面（三条路走 osProxy 同族内核——见 osProxy 注）----
+    // 壳对 os-rules.jsonl 零触碰（D0-4 只读钉同族：只给服务发 GET/POST，不读不写任何规则文件）。
+    if (path === '/web/os/rules') {
+      if (method === 'GET') {
+        // 全量行回执原样转交：{v:1,ok,rules,bad}——append-only 账本行原样（含被顶替旧行），bad 坏行真话
+        return await osProxy(req, res, '/os/rules')
+      }
+      if (method === 'POST') {
+        // body 原样转交，壳侧零校验（schema 在服务侧）；超上限体被 readBody 掐成空体 → 服务 400 人话
+        const raw = await readBody(req)
+        return await osProxy(req, res, '/os/rules', { method: 'POST', body: raw })
+      }
+      sendJson(res, 405, { ok: false, error: '/web/os/rules 只收 GET / POST' })
+      return true
+    }
+    if (method === 'GET' && path === '/web/os/preview') {
+      // 编译预览：服务 GET /sections?audience=private&os=1（§4.2 接口唯一——编译器住服务侧，
+      // 壳内零编译逻辑；audience=private = 聊天页同伴白名单场的受众档，页面只渲染 os.text/used/dropped）
+      return await osProxy(req, res, '/sections?audience=private&os=1')
     }
 
     // ---- 模型密钥状态（R8 壳批 D 延伸：describe 语义、零值——响应里没有 key 字段）----
