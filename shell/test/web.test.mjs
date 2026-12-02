@@ -523,17 +523,12 @@ test('M0-1 唯一入口钉：⚙ 菜单一主入口（m-dash）+ #dash 唯一面
   assert.match(html, /<details id="dash">[\s\S]*?id="add-btn"/, '#dash 面板装着加通道表单（原位保留）')
 })
 
-test('M0-1 旧入口兼容跳转钉：m-keys/m-models 点击 = openDash 跳转（只开不关）；m-keys 额外展开「轮换密钥」折叠；移除日期 2027-01-01 字面在位', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.match(html, /移除日期 2027-01-01/, '30 天移除日期字面在位（代码注释标注，届时连注释一并删）')
-  assert.match(html, /旧入口（30 天兼容，2027-01-01 移除）/, '两个旧菜单项 title 标注兼容窗口与移除日期')
-  assert.match(html, /function openDash\(toggle\)[\s\S]*?dashPanel\.open = next/, '跳转实现 = openDash（开唯一面板，⚙ 随即收起）')
-  assert.match(html, /const next = toggle \? !dashPanel\.open : true/, '主入口可开合；旧入口（toggle=false）只开不关——跳转语义')
-  assert.match(html, /getElementById\('m-keys'\)\.addEventListener\('click', async \(\) => \{[\s\S]*?openDash\(false\);[\s\S]*?await loadChannels\(\);[\s\S]*?expandKeyRotate\(\);/, 'm-keys 跳转 + 等卡片渲染 + 展开「轮换密钥」折叠（换 key 唯一入口在卡片内）')
-  assert.match(html, /getElementById\('m-models'\)\.addEventListener\('click', \(\) => \{ if \(openDash\(false\)\) loadChannels\(\); \}\)/, 'm-models 纯跳转（模型管理已整体并入仪表盘）')
-  assert.match(html, /function expandKeyRotate\(\)[\s\S]*?querySelector\('\.crow details\.rotate'\)/, '展开目标 = 链首本地卡的「轮换密钥」折叠（链序即卡序）')
-  assert.match(html, /getElementById\('m-dash'\)\.addEventListener\('click', \(\) => \{ if \(openDash\(true\)\) loadChannels\(\); \}\)/, '主入口 m-dash 可开合（点开拉通道）')
+test('M0-1 旧入口已移除钉（R9 维护者裁决：菜单三项同指一页纯冗余——旧项即删，30 天兼容窗口作废）', () => {
+  const html = readFileSync(fileURLToPath(new URL('../web/index.html', import.meta.url)), 'utf8')
+  assert.ok(!html.includes('id="m-keys"'), '旧菜单按钮 m-keys 已移除')
+  assert.ok(!html.includes('id="m-models"'), '旧菜单按钮 m-models 已移除')
+  assert.ok(!html.includes("getElementById('m-keys')"), '死 handler 已清（null 崩溃防线）')
+  assert.ok(!html.includes("getElementById('m-models')"), '死 handler 已清②')
 })
 
 test('M0-1 无功能丢失清单钉：alias 改/换 key/测试/模型下拉/设主力/加通道——全部在仪表盘（#dash 卡片族）可达', () => {
@@ -794,8 +789,7 @@ test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星�
   assert.match(html, /<details id="gear">/, '⚙ 设置入口（低频降位）')
   assert.match(html, /⚙/, '⚙ 字符在顶栏')
   assert.match(html, /id="m-dash"[^]*?通道仪表盘/, '⚙ 菜单唯一配置入口 = 通道仪表盘（R9 A线 M0-1）')
-  assert.match(html, /id="m-keys"[^]*?模型密钥/, '⚙ 菜单旧入口「模型密钥」保留（30 天兼容跳转，M0-1）')
-  assert.match(html, /id="m-models"[^]*?模型管理/, '⚙ 菜单旧入口「模型管理」保留（30 天兼容跳转，M0-1）')
+  assert.ok(!html.includes('id="m-keys"') && !html.includes('id="m-models"'), '⚙ 菜单旧入口已移除（R9 维护者裁决：三项同指一页纯冗余）')
   assert.match(html, /#dash > summary \{ display:none; \}/, '唯一配置面板 summary 不再常驻顶栏')
   assert.match(html, /id="newbook"/, '+新册按钮（高频动作进黄金位）')
   assert.match(html, /\+新册/, '+新册文案在场')
