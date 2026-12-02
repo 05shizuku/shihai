@@ -1533,7 +1533,10 @@ window.__ModuleLoader__.load({
           // 单线程上排到了队尾。灯灰的时候别冤枉插件，说清是「没响应」。
           if (r?.error) {
             const detail = String(r.error)
-            note = /timed out|timeout|abort/i.test(detail)
+            if (/HTTP 503/.test(detail)) {
+              // R11 换轴过渡：服务侧没有该器官的状态面（器官本体在 DSH 宿主里跑）——503 是占位真话，不是没起。
+              note = '在 DSH 侧跑（状态面过渡期 503）'
+            } else note = /timed out|timeout|abort/i.test(detail)
               ? `在跑，状态响应慢（${detail.slice(0, 40)}）`
               : `没起来（${detail.slice(0, 48)}）`
           }

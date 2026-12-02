@@ -441,7 +441,7 @@ const pills = mod.hubPills(hubStatuses)
 ok(pills.length === 3, 'hubPills: 三盏灯')
 ok(pills[0].ok === true && pills[0].note === '账本 42 条', 'hubPills: 记忆灯看账本条数')
 ok(pills[1].ok === true && pills[1].note === '桥接着', 'hubPills: 桥灯看 running')
-ok(pills[2].ok === false && pills[2].note === '没起来（HTTP 503）', 'hubPills: 没起来的灯不连坐')
+ok(pills[2].ok === false && pills[2].note === '在 DSH 侧跑（状态面过渡期 503）', 'hubPills: 503 过渡期=器官在宿主侧跑（R11 换轴注记），不连坐')
 // R1D-03 重钉（2026-11-29）：空结果口径诚实化——没读到过这一路（面板刚挂载、首拍未回）
 // 说「正在读…」，不再冤枉成「没起来」（client.js:1510-1512）。原「diag 三分支」回归钉
 // 保留并补全：error（超时→在跑响应慢 / 其余→没起来，client.js:1517-1521）、
@@ -482,7 +482,7 @@ hookCalls = 0
 const hubText = flat(mod.HubSection())
 ok(hubText.includes('识海'), '识海标题（唯一入口）')
 ok(hubText.includes('状态灯每 5 秒自刷'), '状态灯行（5 秒纪律）')
-ok(hubText.includes('没起来（HTTP 503）'), '身体的灯灰着并给出原因')
+ok(hubText.includes('在 DSH 侧跑（状态面过渡期 503）'), '身体的灯 503 过渡期如实给原因（R11 换轴注记）')
 ok(hubText.includes('总开关'), '桥/身的总开关块还在（bridge/body 部分不动）')
 ok(hubText.includes('饭钱到线自动添饭'), '身体的总开关是 topUpEnabled')
 // R1D-03 重钉（2026-11-29）：「总览在场」加钉顶栏健康锚点——证明内嵌 RememberSection 真渲染出了

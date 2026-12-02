@@ -877,7 +877,9 @@
     var out = ''
     var defs = [
       { key: 'st', label: '识海记忆', data: S.st, v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? '账本 ' + ((S.st.summary || {}).total || 0) + ' 条' : '没起来' },
-      { key: 'bridge', label: 'QQ 桥', data: S.bridge, v: S.bridge && S.bridge.version ? S.bridge.version : '', ok: !!(S.bridge && S.bridge.running), note: S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来' },
+      { key: 'bridge', label: 'QQ 桥', data: S.bridge, v: S.bridge && S.bridge.version ? S.bridge.version : '',
+        ok: (S.net && S.net.bridge === 'HTTP 503') ? 'transitional' : !!(S.bridge && S.bridge.running),
+        note: (S.net && S.net.bridge === 'HTTP 503') ? '在 DSH 侧跑（状态面过渡期 503）' : (S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来') },
       { key: 'body', label: '身体', data: S.body, v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? '心跳在' : '没起来' },
     ]
     for (var i = 0; i < defs.length; i++) {
@@ -885,7 +887,7 @@
       var net = (S.net || {})[d.key]
       var stale = d.data && d.data._stale ? '（数据 ' + Math.round(d.data._stale / 1000) + ' 秒前）' : ''
       var note = d.note + (d.ok ? stale : (net ? '（' + net + '）' : ''))
-      out += '<span class="pill"><span class="dot" style="background:' + (d.ok ? ACCENT : '#5b6478') + '"></span>' +
+      out += '<span class="pill"><span class="dot" style="background:' + (d.ok === 'transitional' ? '#f0b429' : (d.ok ? ACCENT : '#5b6478')) + '"></span>' +
         esc(d.label + (d.v ? ' ' + d.v : '')) + '<span style="color:var(--dim)">' + esc(note) + '</span></span>'
     }
     $('pills').innerHTML = out
