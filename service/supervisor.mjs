@@ -1,0 +1,223 @@
+/**
+ * supervisor.mjs —— 识海全家监督器（R11，维护者「把所有识海的服务都做到 run-service.cmd」+ 13:28 停摆事故的根治）。
+ *
+ * 职责：按序拉起识海的两个在役进程（①识海服务 12741 → ②壳 12742 含身体托管），并在任一
+ * 自己拉起的子进程退出后自动重启（退避升级）；启动时发现某 child 的健康检查已通过 = 已有
+ * 实例在役——**不双开**，转入接管监视（它死了我就拉起自己的）。
+ *
+ * 为什么存在：2026-12-02 13:28 壳+服务静默双消失（会话内 start 启动 → 宿主作业 KILL_ON_CLOSE
+ * 连坐，OVERNIGHT.md 已记的坑），身体托管离线 5h16m，维护者的加饭落在无人检测的窗口
+ * （审计总账 R11 生产事件）。amikar-watchdog 只管她六器官——识海侧此前无自愈。
+ *
+ * 红线与边界：
+ *   · 本件是**进程监督**，不碰账本、不碰任何数据文件（读 service-token 只为 health 探活）；
+ *   · 桥（QQ）在 DSH 宿主里，不由本件管；SnowLuma 是第三方；
+ *   · 修法级别：这是批 F 部署日「WMI 逃逸+计划任务」落地前的过渡自愈层——正式切换日照
+ *     docs/部署日彩排报告.md 的仪式走，本件继续当日常看门狗。
+ *
+ * 用法：run-service.cmd（本目录）→ node supervisor.mjs。停全家 = 停监督进程（子进程随停）。
+ */
+
+import { spawn } from 'node:child_process'
+import { openSync, readFileSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const dshHome = join(homedir(), '.dsh')
+
+/**
+ * createSupervisor({ children, log, now, restartDelayMs, fastExitMs, fastRestartLimit,
+ *                    escalatedDelayMs, monitorPollMs, healthWaitMs })
+ *   children：[{ name, healthy: async () => boolean, spawn: () => ChildProcess }]——数组序即启动序，
+ *             后一个 child 的拉起会等前一个健康通过（或 healthWaitMs 超时，真话照说）。
+ *   语义：
+ *     · 启动时 health 已通过 = 已有实例在役 → **不双开**，转入接管监视（连续两拍不健康 →
+ *       拉起自己的子进程顶上——原进程死透后端口空出，自己的子进程接得住）；
+ *     · 自己拉起的子进程退出 → 退避后重启（连续快退 fastRestartLimit 次 → 退避升级，防崩溃循环刷屏）；
+ *     · stop() = 停全家（owned 子进程逐个杀；adopted 的外部进程不碰——不是我的孩子）。
+ */
+export function createSupervisor({
+  children,
+  log = () => {},
+  now = () => Date.now(),
+  restartDelayMs = 5_000,
+  fastExitMs = 10_000,
+  fastRestartLimit = 3,
+  escalatedDelayMs = 60_000,
+  monitorPollMs = 15_000,
+  healthWaitMs = 30_000,
+} = {}) {
+  if (!Array.isArray(children) || children.length === 0) {
+    throw new Error('监督器：children 缺失或为空——没有可看护的进程。')
+  }
+  const st = new Map() // name -> { spec, child, startedAt, fastRestarts, mode: 'owned' | 'adopted' }
+  const monitors = new Set() // 所有挂起的定时器句柄（stop 清）
+  let stopping = false
+  let started = false
+
+  function spawnChild(spec) {
+    if (stopping) return
+    log(`监督器：拉起 ${spec.name}…`)
+    let child
+    try {
+      child = spec.spawn()
+    } catch (err) {
+      log(`监督器：${spec.name} 拉起失败（真话）：${String(err?.message ?? err).slice(0, 160)}——退避后重试。`)
+      scheduleRestart(spec)
+      return
+    }
+    const startedAt = now()
+    const fastRestarts = st.get(spec.name)?.fastRestarts ?? 0
+    st.set(spec.name, { spec, child, startedAt, fastRestarts, mode: 'owned' })
+    child.on('exit', (code) => {
+      const r = st.get(spec.name)
+      if (stopping || !r || r.child !== child) return // 停机中/被新实例顶掉：不重复处理
+      const life = now() - startedAt
+      const fr = life < fastExitMs ? r.fastRestarts + 1 : 0
+      const delay = fr >= fastRestartLimit ? escalatedDelayMs : restartDelayMs
+      log(`监督器：${spec.name} 退出（code=${code}，存活 ${Math.round(life / 1000)}s，连续快退 ${fr}）——${Math.round(delay / 1000)}s 后重启${fr >= fastRestartLimit ? '（升级退避）' : ''}。`)
+      st.set(spec.name, { ...r, child: null, fastRestarts: fr })
+      const t = setTimeout(() => {
+        monitors.delete(t)
+        if (!stopping) spawnChild(spec)
+      }, delay)
+      monitors.add(t)
+    })
+  }
+
+  function scheduleRestart(spec) {
+    const t = setTimeout(() => {
+      monitors.delete(t)
+      if (!stopping) spawnChild(spec)
+    }, restartDelayMs)
+    monitors.add(t)
+  }
+
+  /** 接管监视（adopted）：轮询健康；连续两拍不通过 = 原进程死透 → 拉起自己的子进程顶上。 */
+  function monitorAdopted(spec) {
+    let downs = 0
+    const poll = async () => {
+      if (stopping) return
+      const r = st.get(spec.name)
+      if (!r || r.mode !== 'adopted') return // 已经被自己的子进程顶成 owned：监视位退役
+      let ok = false
+      try { ok = await spec.healthy() } catch { ok = false }
+      downs = ok ? 0 : downs + 1
+      if (downs >= 2) {
+        log(`监督器：${spec.name} 健康连续 ${downs} 拍不通过——原进程不在了？接管（拉起自己的子进程）。`)
+        spawnChild(spec)
+        return
+      }
+      const t = setTimeout(poll, monitorPollMs)
+      monitors.add(t)
+    }
+    const t = setTimeout(poll, monitorPollMs)
+    monitors.add(t)
+  }
+
+  function waitHealthy(spec, timeoutMs) {
+    return new Promise((resolve) => {
+      const t0 = now()
+      const poll = async () => {
+        if (stopping) return resolve(false)
+        let ok = false
+        try { ok = await spec.healthy() } catch { ok = false }
+        if (ok) return resolve(true)
+        if (now() - t0 >= timeoutMs) return resolve(false)
+        const t = setTimeout(poll, 1000)
+        monitors.add(t)
+      }
+      poll()
+    })
+  }
+
+  async function start() {
+    if (started) return
+    started = true
+    for (let i = 0; i < children.length; i++) {
+      const spec = children[i]
+      let ok = false
+      try { ok = await spec.healthy() } catch { ok = false }
+      if (ok) {
+        st.set(spec.name, { spec, child: null, fastRestarts: 0, mode: 'adopted' })
+        log(`监督器：${spec.name} 已在役（健康通过）——不双开，转入接管监视（它死了我就拉起自己的）。`)
+        monitorAdopted(spec)
+        continue
+      }
+      if (i > 0) {
+        const prev = children[i - 1]
+        log(`监督器：等 ${prev.name} 健康（最多 ${Math.round(healthWaitMs / 1000)}s）再拉 ${spec.name}…`)
+        const healthy = await waitHealthy(prev, healthWaitMs)
+        log(healthy ? `监督器：${prev.name} 健康通过——拉起 ${spec.name}。` : `监督器：${prev.name} ${Math.round(healthWaitMs / 1000)}s 未健康——仍拉起 ${spec.name}（真话：前一面可能病着，它自己的重试与真话面接管）。`)
+      }
+      spawnChild(spec)
+    }
+  }
+
+  function stop() {
+    stopping = true
+    for (const t of monitors) clearTimeout(t)
+    monitors.clear()
+    for (const [name, r] of st) {
+      if (r.child) {
+        log(`监督器：停 ${name}（pid ${r.child.pid}）。`)
+        try { r.child.kill() } catch { /* 已死就算了 */ }
+      }
+    }
+  }
+
+  function status() {
+    const out = []
+    for (const [name, r] of st) {
+      out.push({ name, mode: r.mode, alive: Boolean(r.child && r.child.exitCode == null && r.child.killed !== true), pid: r.child?.pid ?? null, fastRestarts: r.fastRestarts ?? 0 })
+    }
+    return out
+  }
+
+  return { start, stop, status }
+}
+
+/** 直跑入口（node supervisor.mjs）：构建生产两 child（识海服务 + 壳含身体托管）并起监督。 */
+const argv1 = process.argv[1] ? import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()) && process.argv[1].toLowerCase().endsWith('supervisor.mjs') : false
+if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
+  const shellDir = join(here, '..', 'shell')
+  const bodyHome = join(dshHome, '.dsh-body')
+  const tokenFile = join(dshHome, '.dsh-remember', 'service-token.json')
+  const svcOut = openSync(join(here, 'service-stdout.log'), 'a')
+  const svcErr = openSync(join(here, 'service-stderr.log'), 'a')
+  const shellOut = openSync(join(shellDir, 'shell-out.log'), 'a')
+  const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`)
+  const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: '' } // 服务家目录恒回落 <home>\.dsh（run-service.cmd 原口径）
+  const shellEnv = { ...process.env, SHIHAI_BODY_HOME: bodyHome } // 壳 child 带 v2 身体托管点名（run-shell.cmd 原口径）
+  const children = [
+    {
+      name: '识海服务(12741)',
+      healthy: async () => {
+        try {
+          if (!existsSync(tokenFile)) return false
+          const token = JSON.parse(readFileSync(tokenFile, 'utf8')).token
+          const res = await fetch('http://127.0.0.1:12741/health', { headers: { 'X-Shihai-Token': token }, signal: AbortSignal.timeout(3000) })
+          return (await res.json()).ok === true
+        } catch { return false }
+      },
+      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: here, env: svcEnv, stdio: ['ignore', svcOut, svcErr] }),
+    },
+    {
+      name: '壳(12742+身体托管)',
+      healthy: async () => {
+        try {
+          const res = await fetch('http://127.0.0.1:12742/health', { signal: AbortSignal.timeout(3000) })
+          return (await res.json()).ok === true
+        } catch { return false }
+      },
+      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: shellDir, env: shellEnv, stdio: ['ignore', shellOut, shellOut] }),
+    },
+  ]
+  const sup = createSupervisor({ children, log })
+  process.on('SIGINT', () => { log('监督器：SIGINT——停全家。'); sup.stop(); setTimeout(() => process.exit(0), 800) })
+  process.on('SIGTERM', () => { log('监督器：SIGTERM——停全家。'); sup.stop(); setTimeout(() => process.exit(0), 800) })
+  log(`监督器起：识海服务(12741) + 壳(12742+身体托管) 两 child 在册，退出自动重启（快退退避）——账本永远只在 12741，壳零触碰（§0.4）。`)
+  sup.start()
+}
