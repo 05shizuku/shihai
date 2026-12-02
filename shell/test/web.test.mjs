@@ -480,16 +480,19 @@ test('热生效钉：页上改 key → 不重启壳，下一次模型调用即�
   }
 })
 
-/* ---------------- ⑩ 页面钉：模型密钥折叠面板（password 输入 + autocomplete=off + 不回显） ---------------- */
+/* ---------------- ⑩ 页面钉（R9 A线 M0-1 合一）：通道仪表盘唯一面板 + 卡片轮换折叠
+   （password 输入 + autocomplete=off + 不回显 + 保存打 POST /web/credentials） ---------------- */
 
-test('模型密钥区页面钉：折叠面板 + 每通道一行 + password 输入 + autocomplete=off + 保存打 POST /web/credentials', () => {
+test('M0-1 合一页面钉：#dash 唯一面板（#keys/#models 旧 details 已删）+ 卡片「轮换密钥」password 输入 + autocomplete=off + 保存打 POST /web/credentials', () => {
   const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
   const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.match(html, /<details id="keys">/, '折叠面板（details/summary，不占对话面）')
-  assert.match(html, /模型密钥/, '面板名 = 维护者点名的「配置 key 的地方」')
+  assert.match(html, /<details id="dash">/, '唯一配置面板 = 通道仪表盘（details/summary，不占对话面）')
+  assert.doesNotMatch(html, /<details id="keys">/, '旧「模型密钥」面板已删（M0-1 两页合一）')
+  assert.doesNotMatch(html, /<details id="models">/, '旧「模型管理」面板已删（M0-1 两页合一）')
+  assert.match(html, /通道仪表盘/, '唯一入口名 =「通道仪表盘」')
   assert.match(html, /credentials\.json/, '面板说明点了落点文件（写面不神秘）')
-  assert.match(html, /input\.type = 'password'/, '输入框 password 型（值不进明面）')
-  assert.match(html, /input\.setAttribute\('autocomplete', 'off'\)/, '密钥输入框 autocomplete=off')
+  assert.match(html, /rotIn\.type = 'password'/, '换 key 输入框 password 型（值不进明面——原 #keys 面板输入框已并入卡片轮换折叠）')
+  assert.match(html, /rotIn\.setAttribute\('autocomplete', 'off'\)/, '密钥输入框 autocomplete=off（浏览器不记忆、不自动填）')
   assert.match(html, /fetch\('\/web\/credentials'/, '保存走 POST /web/credentials')
   assert.match(html, /method: 'POST'/)
   assert.match(html, /已保存（热生效）/, '回执如实说热生效')
@@ -498,6 +501,60 @@ test('模型密钥区页面钉：折叠面板 + 每通道一行 + password 输�
   // 仍然零依赖（本增量不得引入外链/构建）
   assert.doesNotMatch(html, /<script\s+src=/i)
   assert.doesNotMatch(html, /<link\s/i)
+})
+
+/* ================= R9 A线 M0-1 合一钉（2026-12-02，docs/模型通道配置面-施工稿.md §0 M0-1） =================
+ * 两页合一：唯一入口 =「通道仪表盘」（⚙ 内 #dash）；#keys/#models 两旧 details 删除；
+ * 旧菜单项（m-keys/m-models）保留 30 天兼容——点击 = 跳转仪表盘并按旧语义展开
+ * （m-keys 额外展开链首本地卡「轮换密钥」折叠）；移除日期 2027-01-01 字面在位。
+ * 无功能丢失清单（全部在仪表盘可达）：alias 改 / 换 key / 测试 / 模型下拉 / 设主力 / 加通道。 */
+
+test('M0-1 唯一入口钉：⚙ 菜单一主入口（m-dash）+ #dash 唯一面板；#keys/#models 活引用零残留（容器/选择器/JS 全清）', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  assert.match(html, /id="m-dash"[^]*?>通道仪表盘</, '唯一主入口 = m-dash「通道仪表盘」')
+  assert.doesNotMatch(html, /id="keys"/, '旧 #keys 容器零残留')
+  assert.doesNotMatch(html, /id="models"/, '旧 #models 容器零残留')
+  assert.doesNotMatch(html, /#keys \{|#keys >|#keys \./, '旧 #keys 样式选择器零残留（注释里的历史提法不算活引用）')
+  assert.doesNotMatch(html, /#models \{|#models >|#models \./, '旧 #models 样式选择器零残留')
+  assert.doesNotMatch(html, /getElementById\('keys'\)/, '旧 #keys JS 引用零残留')
+  assert.doesNotMatch(html, /getElementById\('models'\)/, '旧 #models JS 引用零残留')
+  assert.match(html, /<details id="dash">[\s\S]*?id="chanrows"/, '#dash 面板装着通道卡区（chanrows 原位）')
+  assert.match(html, /<details id="dash">[\s\S]*?id="add-btn"/, '#dash 面板装着加通道表单（原位保留）')
+})
+
+test('M0-1 旧入口兼容跳转钉：m-keys/m-models 点击 = openDash 跳转（只开不关）；m-keys 额外展开「轮换密钥」折叠；移除日期 2027-01-01 字面在位', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  assert.match(html, /移除日期 2027-01-01/, '30 天移除日期字面在位（代码注释标注，届时连注释一并删）')
+  assert.match(html, /旧入口（30 天兼容，2027-01-01 移除）/, '两个旧菜单项 title 标注兼容窗口与移除日期')
+  assert.match(html, /function openDash\(toggle\)[\s\S]*?dashPanel\.open = next/, '跳转实现 = openDash（开唯一面板，⚙ 随即收起）')
+  assert.match(html, /const next = toggle \? !dashPanel\.open : true/, '主入口可开合；旧入口（toggle=false）只开不关——跳转语义')
+  assert.match(html, /getElementById\('m-keys'\)\.addEventListener\('click', async \(\) => \{[\s\S]*?openDash\(false\);[\s\S]*?await loadChannels\(\);[\s\S]*?expandKeyRotate\(\);/, 'm-keys 跳转 + 等卡片渲染 + 展开「轮换密钥」折叠（换 key 唯一入口在卡片内）')
+  assert.match(html, /getElementById\('m-models'\)\.addEventListener\('click', \(\) => \{ if \(openDash\(false\)\) loadChannels\(\); \}\)/, 'm-models 纯跳转（模型管理已整体并入仪表盘）')
+  assert.match(html, /function expandKeyRotate\(\)[\s\S]*?querySelector\('\.crow details\.rotate'\)/, '展开目标 = 链首本地卡的「轮换密钥」折叠（链序即卡序）')
+  assert.match(html, /getElementById\('m-dash'\)\.addEventListener\('click', \(\) => \{ if \(openDash\(true\)\) loadChannels\(\); \}\)/, '主入口 m-dash 可开合（点开拉通道）')
+})
+
+test('M0-1 无功能丢失清单钉：alias 改/换 key/测试/模型下拉/设主力/加通道——全部在仪表盘（#dash 卡片族）可达', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  const dashAt = html.indexOf('<details id="dash">')
+  const jsAt = html.indexOf('function chanRow(')
+  assert.ok(dashAt > 0 && jsAt > dashAt, '仪表盘面板与卡片渲染函数都在')
+  const card = html.slice(jsAt, html.indexOf('async function loadChannels(')) // chanRow 卡片族函数体
+  const pane = html.slice(dashAt, jsAt) // #dash 面板 HTML 区
+  assert.match(card, /aliasEditor\(ch, wrap\)/, '① alias 改——卡上 ✎ 行内编辑')
+  assert.match(card, /el\('details', 'rotate'\)/, '② 换 key——本地通道卡内「轮换密钥 ▸」折叠')
+  assert.match(card, /saveKey\(ch\.credential/, '② 换 key 保存走 saveKey 单实现（原 #keys 面板实现并入卡片）')
+  assert.match(card, /'测试'/, '③ 测试——卡片 [测试] 按钮（M0-3 最小请求）')
+  assert.match(card, /modelDropdown\(ch, wrap\)/, '④ 模型下拉——卡内「当前 model ▾」')
+  assert.match(card, /设为主力/, '⑤ 设主力——卡片按钮（链序属性）')
+  assert.match(pane, /id="add-btn"/, '⑥ 加通道——仪表盘面板底部表单（原位保留）')
+  assert.match(pane, /id="add-key" type="password"/, '加通道的本地 apiKey 输入也是 password 型（零值纪律照旧）')
+  assert.doesNotMatch(html, /id="keyrows"/, '旧 keyrows 容器零残留（行功能并入卡片）')
+  assert.match(card, /rotIn\.type = 'password'/, '轮换折叠输入框 password 型')
+  assert.match(card, /rotIn\.setAttribute\('autocomplete', 'off'\)/, '轮换折叠输入框 autocomplete=off')
 })
 
 /* ================= R9 壳批 D-1/D-2（docs/壳聊天页与配置面-施工稿.md §4 D-1+D-2 行） =================
@@ -736,9 +793,10 @@ test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星�
   // 顶栏重组（§2.1）：黄金位给状态/星图/新册，⚙ 收低频
   assert.match(html, /<details id="gear">/, '⚙ 设置入口（低频降位）')
   assert.match(html, /⚙/, '⚙ 字符在顶栏')
-  assert.match(html, /id="m-keys"[^]*?模型密钥/, '⚙ 菜单收纳模型密钥')
-  assert.match(html, /id="m-models"[^]*?模型管理/, '⚙ 菜单收纳模型管理')
-  assert.match(html, /#keys > summary, #models > summary \{ display:none; \}/, '两配置面板 summary 不再常驻顶栏')
+  assert.match(html, /id="m-dash"[^]*?通道仪表盘/, '⚙ 菜单唯一配置入口 = 通道仪表盘（R9 A线 M0-1）')
+  assert.match(html, /id="m-keys"[^]*?模型密钥/, '⚙ 菜单旧入口「模型密钥」保留（30 天兼容跳转，M0-1）')
+  assert.match(html, /id="m-models"[^]*?模型管理/, '⚙ 菜单旧入口「模型管理」保留（30 天兼容跳转，M0-1）')
+  assert.match(html, /#dash > summary \{ display:none; \}/, '唯一配置面板 summary 不再常驻顶栏')
   assert.match(html, /id="newbook"/, '+新册按钮（高频动作进黄金位）')
   assert.match(html, /\+新册/, '+新册文案在场')
   assert.match(html, /<details id="bodybox">/, '●状态 pill = 身体面板开关（§2.1：不再是纯指示灯）')

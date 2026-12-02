@@ -42,6 +42,14 @@
     {channel:{name, alias}}——空串即清）；「模型密钥」条目同样 alias 优先 + 同源徽章。
   · 零值纪律照旧：页面不回显任何 key；密钥输入框 password + autocomplete=off；同源通道的密钥
     指路 DSH 侧轮换（保存会被 409 拦——yaml 只读）。
+  R9 A线 M0-1 两页合一（2026-12-02 施工，docs/模型通道配置面-施工稿.md §0 M0-1——前实例漏做补完）：
+  · 「模型密钥」（#keys）「模型管理」（#models）两页废弃，唯一配置入口 =「通道仪表盘」页（⚙ 内，
+    #dash）；两旧 details 删除，功能逐项并入卡片（无功能丢失清单见面板区注释：alias 改/换 key/
+    测试/模型下拉/设主力/加通道——全部在仪表盘卡内可达）。
+  · 旧入口 30 天兼容跳转：⚙ 菜单保留「模型密钥 →仪表盘」「模型管理 →仪表盘」两项，点击 = 打开
+    仪表盘（m-keys 额外展开主力本地卡的「轮换密钥」折叠）；移除日期 2027-01-01（届时菜单两旧项、
+    openDash 跳转段与本注释一并删除）。
+  · 合一动作记 audit.jsonl 一行（M0-5 同款：action=m0-1.merge，记动作不记值）。
 -->
 <html lang="zh">
 <head>
@@ -71,28 +79,20 @@
     background:transparent; color:var(--ink); cursor:pointer; transition:all .15s;
     text-decoration:none; display:inline-flex; align-items:center; flex:none; }
   .btn:hover { background:rgba(108,92,231,.16); }
-  /* R8 壳批 D 延伸：模型密钥区（折叠面板；表单样式随本页 .btn / input 家族）
-     R9 壳批 D-1 顶栏重组：两面板的 summary 从常驻顶栏降进 ⚙ 菜单（display:none），
-     开合改由菜单项驱动（开一个关另一个）；面板本体位置不变（右上，z-25）。 */
-  #keys { position:fixed; top:58px; right:12px; z-index:25; }
-  #keys > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
-  #keys > summary::-webkit-details-marker { display:none; }
-  #keys[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
-  #keys .pane { margin-top:8px; width:min(92vw, 392px); max-height:min(62vh, 520px); overflow-y:auto;
+  /* R9 A线 M0-1 合一（2026-12-02 施工）：「模型密钥」「模型管理」两页废弃——唯一配置面板 =
+     「通道仪表盘」（⚙ 内，#dash）。两旧面板（#keys/#models）的 details 已删除，功能并入卡片
+     （轮换密钥折叠/alias 改/换 key/测试/模型下拉/设主力/加通道全在仪表盘卡内可达）；
+     旧菜单项（m-keys/m-models）保留 30 天兼容跳转，移除日期 2027-01-01。
+     表单样式随本页 .btn / input 家族不变（契约 docs/模型通道配置面-施工稿.md M0-1）。 */
+  #dash { position:fixed; top:58px; right:12px; z-index:25; }
+  #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
+  #dash > summary::-webkit-details-marker { display:none; }
+  #dash[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
+  #dash .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
     padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
     backdrop-filter:blur(8px); scrollbar-width:thin; }
-  #keys .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
-  #keys .hint code { font-size:10.5px; color:#9fb3ff; }
-  /* R8 壳模型管理：模型管理面板（details 折叠，照密钥面板家族；通道行 + 拉模型 + 加通道表单） */
-  #models { position:fixed; top:58px; right:12px; z-index:25; }
-  #models > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
-  #models > summary::-webkit-details-marker { display:none; }
-  #models[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
-  #models .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
-    padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
-    backdrop-filter:blur(8px); scrollbar-width:thin; }
-  #models .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
-  #models .hint code { font-size:10.5px; color:#9fb3ff; }
+  #dash .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
+  #dash .hint code { font-size:10.5px; color:#9fb3ff; }
   .crow { padding:10px; margin:8px 0; border:1px solid rgba(108,92,231,.28); border-radius:11px;
     background:rgba(255,255,255,.03); }
   .crow.primary { border-color:rgba(247,215,116,.4); }
@@ -157,19 +157,14 @@
   .cedit input:focus { border-color:rgba(108,92,231,.75); }
   .aliasbtn { font-size:10px; color:var(--dim); border:0; background:transparent; cursor:pointer; padding:0 2px; flex:none; }
   .aliasbtn:hover { color:#9fb3ff; }
-  .khead { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+  /* R9 A线 M0-1：.khead/.krow/.kname/.kstat 随 #keys 面板删除（keyRow 并入卡片）——
+     .ksub（加通道节标）/ .kin/.kfoot/.kmsg/.ksave（卡片轮换折叠 + 加通道表单共用）保留。 */
   .crow .sub.result { color:#9fb3ff; }
   .crow .sub.result.badmsg { color:var(--warn); }
   .kgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; margin-top:6px; }
   .kgrid .kin { grid-column:auto; }
   .kgrid .wide { grid-column:1 / -1; }
-  .krow { display:grid; grid-template-columns:1fr auto; gap:6px 8px; padding:9px 0;
-    border-top:1px solid rgba(108,92,231,.18); }
-  .krow:first-child { border-top:0; }
-  .kname { font-size:12.5px; color:var(--ink); word-break:break-all; line-height:1.4; }
   .ksub { font-size:10.5px; color:var(--dim); }
-  .kstat { font-size:11px; justify-self:end; align-self:center; white-space:nowrap; }
-  .kstat.ok { color:var(--ok); } .kstat.miss { color:var(--warn); }
   .kin { grid-column:1 / -1; width:100%; font-size:13px; padding:6px 9px; border-radius:8px;
     border:1px solid var(--line); background:rgba(255,255,255,.05); color:var(--ink);
     font-family:inherit; outline:none; }
@@ -187,7 +182,7 @@
   #bookbox > summary, #gear > summary, #bodybox > summary { list-style:none; cursor:pointer; }
   #bookbox > summary::-webkit-details-marker, #gear > summary::-webkit-details-marker,
   #bodybox > summary::-webkit-details-marker { display:none; }
-  #keys > summary, #models > summary { display:none; } /* R9 D-1：降进 ⚙ 菜单，不再常驻顶栏 */
+  #dash > summary { display:none; } /* R9 D-1 降进 ⚙ 菜单；R9 A线 M0-1 合一后唯一面板 = #dash */
   .menu { position:absolute; top:calc(100% + 8px); z-index:30; display:flex; flex-direction:column;
     gap:4px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
     backdrop-filter:blur(8px); min-width:138px; }
@@ -305,29 +300,30 @@
   <details id="gear">
     <summary class="btn" title="设置（低频入口）">⚙</summary>
     <div class="menu" id="gearmenu">
-      <button class="menuitem" id="m-keys" type="button">模型密钥</button>
-      <button class="menuitem" id="m-models" type="button" title="通道仪表盘（R9 A线）：每通道一卡——主力 / 延迟 / 今日消耗；deepseek 卡带余额">模型管理</button>
+      <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：唯一配置入口 =「通道仪表盘」；
+           旧入口「模型密钥/模型管理」保留 30 天兼容（点击 = 跳转仪表盘，m-keys 额外展开
+           主力本地卡的「轮换密钥」折叠）——移除日期 2027-01-01，届时连同本注释一并删除。 -->
+      <button class="menuitem" id="m-dash" type="button" title="唯一配置入口（M0-1 两页合一）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带余额。写 config.json，热生效不重启壳">通道仪表盘</button>
+      <button class="menuitem" id="m-keys" type="button" title="旧入口（30 天兼容，2027-01-01 移除）：跳转通道仪表盘并展开「轮换密钥」折叠——换 key 已并入卡片">模型密钥 →仪表盘</button>
+      <button class="menuitem" id="m-models" type="button" title="旧入口（30 天兼容，2027-01-01 移除）：跳转通道仪表盘——模型管理已并入卡片">模型管理 →仪表盘</button>
     </div>
   </details>
 </div>
 <div id="flow"></div>
-<!-- R8 壳批 D 延伸：模型密钥区（维护者点名的「配置 key 的地方」——页上填 key 保存，不用手改 credentials.json）。
-     纪律：只报 describe（配了/缺），**不回显任何已有值**；输入框 password 型 + autocomplete=off；
-     保存回执照服务端 hot/restartRequired 字段如实说「热生效」还是「重启壳生效」。 -->
-<details id="keys">
-  <summary class="btn" title="模型密钥：每通道一行，填 key 保存即写 credentials.json（页面不回显已有值——只报配没配）">模型密钥</summary>
-  <div class="pane">
-    <div class="hint">填 key → 保存 → 写 <code>credentials.json</code>（0600，日志零值）。页面只报「配了 / 缺」，不回显已有值；留空 = 不改。标 dsh-refs 的通道凭证走 DSH 同源（只读，换 key 在 DSH 侧轮换）。</div>
-    <div id="keyrows"><div class="hint">展开后读通道…</div></div>
-  </div>
-</details>
-<!-- R9 模型通道配置面（A线）：模型管理列表升级「通道仪表盘」（docs/模型通道配置面-施工稿.md §2.1——
-     每通道一卡回答三个问题：链里排第几（★主力/链序）· 现在活着吗（最后一次调用延迟）· 今天吃了
-     多少（deepseek 卡 M-6 余额 + 今日消耗）。纪律照密钥面板：零值（卡片只报 source/status/延迟/
-     令牌数，不回显任何 key）；写操作走 config.json 热生效（服务端 hot/restartRequired 字段如实说）；
-     模型下拉由壳代理该 API 的 /models（失败真话）；alias 是人话层（改即覆盖，引擎不读）。 -->
-<details id="models">
-  <summary class="btn" title="通道仪表盘（R9 A线）：每通道一卡——主力/延迟/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
+<!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：「模型密钥」（#keys，R8 批 D 建）与「模型管理」
+     （#models，R9 A线建）两页废弃，唯一配置面板 = 下面的「通道仪表盘」（#dash）。
+     两旧面板的功能已逐项并入卡片（无功能丢失清单，全部在仪表盘卡内可达）：
+     · alias 改 —— 卡片名旁 ✎ 行内编辑（原两页同名功能同源）；
+     · 换 key —— 本地通道卡内「轮换密钥 ▸」折叠（password + autocomplete=off + 不回显 + 留空不改，
+       保存走 POST /web/credentials——原 #keys 面板的 password 输入框进卡片折叠，saveKey 单实现共用）；
+     · 测试 —— 卡片 [测试]（M0-3 最小请求 + M0-7 四态徽章）；
+     · 模型下拉 —— 卡内「当前 model ▾」（§2.4，/models 壳代理 + 缓存 + 过滤）；
+     · 设为主力 —— 卡片按钮（链序属性，M0-3 测试先行）；
+     · 加通道 —— 仪表盘面板底部表单（原 #models 面板功能原位保留）；
+     · 同源（dsh-refs）通道无轮换入口 —— crefs 指路行 + 徽章 title 指向 DSH 侧轮换（原语义不变）。
+     旧入口兼容：⚙ 菜单的「模型密钥/模型管理」两项点击 = 跳转本面板（30 天，2027-01-01 移除）。 -->
+<details id="dash">
+  <summary class="btn" title="通道仪表盘（R9 A线 M0-1 唯一配置入口）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
   <div class="pane">
     <details class="helpbox">
       <summary>ⓘ 这张仪表盘怎么读（点开说明）</summary>
@@ -574,53 +570,11 @@ async function pollHealth() {
   }
 }
 
-/* ---------------- R8 壳批 D 延伸：模型密钥区（GET/POST /web/credentials，describe 语义零值） ----------------
-   页面纪律：不回显任何已有值（服务端只给「配了/缺」）；输入框 password 型 + autocomplete=off；
+/* ---------------- R9 A线 M0-1 合一（2026-12-02 施工）：换 key 保存单实现（GET/POST /web/credentials，describe 语义零值） ----------------
+   原「模型密钥」面板（#keys + keyRow + loadKeys）已删——换 key 唯一入口并入通道仪表盘卡片
+   「轮换密钥 ▸」折叠（本地通道）。这里只剩 saveKey：页面纪律照旧——不回显任何已有值
+   （服务端只给「配了/缺」）；输入框 password 型 + autocomplete=off（建框处设置）；
    保存成功即清空输入框（值不在 DOM 里多留一刻）；回执文案只照服务端 hot/restartRequired 说。 */
-const keysPanel = document.getElementById('keys');
-const keyRows = document.getElementById('keyrows');
-let keysLoading = false;
-
-function keyRow(row) {
-  const wrap = el('div', 'krow');
-  // R9 模型通道配置面（§2.3/§2.2）：alias 人话名优先于凭证键名（键名退居小字）；
-  // 同源通道挂「同源：.credentials.yaml」徽章——轮换指路 DSH 侧（保存会被 409 拦，真话）。
-  const head = el('div', 'khead');
-  const nameBox = el('div', 'kname', row.alias || row.credential);
-  if (row.alias) nameBox.title = `凭证键 ${row.credential} 的人话名（alias——改走通道仪表盘卡上的 ✎）`;
-  head.appendChild(nameBox);
-  if (row.credentialRef) {
-    const b = el('span', 'csrc', '同源：.credentials.yaml');
-    b.title = `credentialRef=${row.credentialRef}——key 住 DSH 侧 .credentials.yaml（只读）：轮换在 DSH 侧做，壳下一拍即用；这里保存会被 409 拦（真话）。`;
-    head.appendChild(b);
-  }
-  wrap.appendChild(head);
-  const sub = el('div', 'ksub', [row.alias ? row.credential : '', row.channel && row.channel !== row.credential ? row.channel : '', row.api, row.model].filter(Boolean).join(' · '));
-  wrap.appendChild(sub);
-  const st = el('span', 'kstat ' + (row.status === '配了' ? 'ok' : 'miss'), row.status === '配了' ? '配了' : '缺');
-  wrap.appendChild(st);
-
-  const input = document.createElement('input');
-  input.type = 'password';          // 值不进明面
-  input.className = 'kin';
-  input.autocomplete = 'off';       // 浏览器不记忆、不自动填
-  input.setAttribute('autocomplete', 'off');
-  input.spellcheck = false;
-  input.placeholder = row.status === '配了' ? '新 key（留空 = 不改）' : '填 key…';
-  wrap.appendChild(input);
-
-  const foot = el('div', 'kfoot');
-  const btn = el('button', 'ksave', '保存');
-  btn.type = 'button';
-  const msg = el('div', 'kmsg', '');
-  const fire = () => saveKey(row.credential, input, btn, st, msg);
-  btn.addEventListener('click', fire);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fire(); } });
-  foot.appendChild(msg);
-  foot.appendChild(btn);
-  wrap.appendChild(foot);
-  return wrap;
-}
 
 async function saveKey(channel, input, btn, st, msg) {
   const key = String(input.value || '').trim();
@@ -661,42 +615,14 @@ async function saveKey(channel, input, btn, st, msg) {
   }
 }
 
-async function loadKeys() {
-  if (keysLoading) return;
-  keysLoading = true;
-  try {
-    const res = await fetch('/web/credentials');
-    let data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-    keyRows.textContent = '';
-    if (res.status === 401) { keyRows.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
-    if (!data || data.ok !== true) {
-      keyRows.appendChild(el('div', 'hint', (data && (data.error || data.note)) || ('读不出通道（HTTP ' + res.status + '）')));
-      return;
-    }
-    const rows = data.channels || [];
-    if (!rows.length) { keyRows.appendChild(el('div', 'hint', 'config 里没有点名凭证的通道。')); return; }
-    for (const row of rows) keyRows.appendChild(keyRow(row));
-    if (data.hot !== true && data.restartRequired === true) {
-      keyRows.appendChild(el('div', 'hint', '（本壳：保存后需重启壳生效。）'));
-    }
-  } catch (e) {
-    keyRows.textContent = '';
-    keyRows.appendChild(el('div', 'hint', '壳连不上：' + (e && e.message ? e.message : e)));
-  } finally {
-    keysLoading = false;
-  }
-}
-
-keysPanel.addEventListener('toggle', () => { if (keysPanel.open) loadKeys(); });
-
-/* ---------------- R8 壳模型管理：模型管理面板（GET/POST /web/channels*，零值纪律照密钥区） ----------------
+/* ---------------- R8 壳模型管理 → R9 A线 M0-1 通道仪表盘唯一面板（GET/POST /web/channels*，零值纪律照旧） ----------------
+   原面板容器 #models 升格为 #dash（M0-1：唯一配置入口）；chanrows/加通道表单原位保留。
    页面纪律：不回显任何 key（服务端只给 source/status）；本地 key 输入框 password 型 + autocomplete=off；
    设主力/加通道/换 model 的回执只照服务端 hot/restartRequired 说（热生效或重启，不自己编）。 */
-const modelsPanel = document.getElementById('models');
+const dashPanel = document.getElementById('dash');
 const chanRows = document.getElementById('chanrows');
 const addMsg = document.getElementById('add-msg');
-let modelsLoading = false;
+let dashLoading = false;
 
 function expiredHint(node) {
   node.textContent = '';
@@ -734,10 +660,10 @@ function sourceBadge(ch) {
     b.title = `凭证来源：${ch.source}（DSH 侧 .credentials.yaml 只读同源）——轮换在 DSH 侧做，壳下一拍即用；本面板不写 yaml。`;
   } else if (ch.source === '本地') {
     b.textContent = '本地';
-    b.title = '凭证住本地 credentials.json（0600）——页上「模型密钥」可换。';
+    b.title = '凭证住本地 credentials.json（0600）——本卡「轮换密钥」折叠可换（M0-1 合一后唯一入口）。';
   } else {
     b.textContent = ch.source || '缺';
-    b.title = '凭证缺——先在「模型密钥」补 key（fail-closed，调用侧会真话报缺）。';
+    b.title = '凭证缺——本卡「轮换密钥」折叠补 key（fail-closed，调用侧会真话报缺）。';
   }
   return b;
 }
@@ -1111,8 +1037,8 @@ function chanRow(ch) {
 }
 
 async function loadChannels() {
-  if (modelsLoading) return;
-  modelsLoading = true;
+  if (dashLoading) return;
+  dashLoading = true;
   try {
     const res = await fetch('/web/channels');
     let data = null;
@@ -1133,7 +1059,7 @@ async function loadChannels() {
     chanRows.textContent = '';
     chanRows.appendChild(el('div', 'hint', '壳连不上：' + (e && e.message ? e.message : e)));
   } finally {
-    modelsLoading = false;
+    dashLoading = false;
   }
 }
 
@@ -1177,28 +1103,37 @@ async function addChannel() {
 }
 
 document.getElementById('add-btn').addEventListener('click', addChannel);
-modelsPanel.addEventListener('toggle', () => { if (modelsPanel.open) loadChannels(); });
+dashPanel.addEventListener('toggle', () => { if (dashPanel.open) loadChannels(); });
 
-/* ================= R9 壳批 D-1：⚙ 菜单（低频入口降位）+ +新册 + 册列表 ================= */
-
+/* ================= R9 A线 M0-1：⚙ 菜单 =「通道仪表盘」唯一入口 + 两旧入口 30 天兼容跳转 =================
+ * M0-1 合一（2026-12-02 施工）：⚙ 菜单唯一配置入口 = m-dash「通道仪表盘」；
+ * 旧入口 m-keys / m-models 保留 30 天兼容——点击 = 跳转（打开）唯一仪表盘，不再各自开面板：
+ *   · m-models → 纯跳转（模型管理功能已整体并入仪表盘卡片）；
+ *   · m-keys   → 跳转 + 展开链首本地卡的「轮换密钥」折叠（换 key 唯一入口在卡片内；
+ *                通道全是 dsh-refs 同源时无折叠可展——仪表盘 crefs 指路行照在，真话不装）。
+ * 移除日期 2027-01-01：届时 m-keys / m-models 两个菜单项（HTML）+ 两个旧入口 handler +
+ * expandKeyRotate 一并删除，⚙ 菜单只留 m-dash（契约：旧入口 30 天兼容跳转后移除）。 */
 const gear = document.getElementById('gear');
-const keysPanelEl = document.getElementById('keys');
-const modelsPanelEl = document.getElementById('models');
-// 菜单项开合：开一个关另一个（两面板同位叠放，同时开只会互相盖）；⚙ 自己随即收起
-document.getElementById('m-keys').addEventListener('click', () => {
-  const next = !keysPanelEl.open;
-  keysPanelEl.open = next;
-  modelsPanelEl.open = false;
-  gear.open = false;
-  if (next) loadKeys();
+function openDash(toggle) {
+  const next = toggle ? !dashPanel.open : true; // 主入口可开合；旧入口（toggle=false）只开不关——跳转语义
+  dashPanel.open = next;
+  gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
+  return next;
+}
+function expandKeyRotate() {
+  // 链序即卡序（★主力在链首）——第一个带「轮换密钥」折叠的卡 = 主力是本地时的主力卡，
+  // 否则 = 链上第一把本地 key 的卡；同源通道无此折叠（换 key 在 DSH 侧，卡片 crefs 行已指路）。
+  const rot = chanRows.querySelector('.crow details.rotate');
+  if (rot) rot.open = true;
+}
+document.getElementById('m-dash').addEventListener('click', () => { if (openDash(true)) loadChannels(); });
+// M0-1 旧入口兼容（30 天，2027-01-01 移除）：跳转 = 打开唯一面板 + 按旧语义展开对应功能
+document.getElementById('m-keys').addEventListener('click', async () => {
+  openDash(false);
+  await loadChannels(); // 面板刚开：等卡片渲染完再展开（否则折叠还没在 DOM 里）
+  expandKeyRotate();
 });
-document.getElementById('m-models').addEventListener('click', () => {
-  const next = !modelsPanelEl.open;
-  modelsPanelEl.open = next;
-  keysPanelEl.open = false;
-  gear.open = false;
-  if (next) loadChannels();
-});
+document.getElementById('m-models').addEventListener('click', () => { if (openDash(false)) loadChannels(); });
 
 /* +新册（§2.1 高频动作）：确认后换新 nonce（b<时间36进制>）→ localStorage → 重放（空册）。
  * 当前册仍在账上（册列表随时切回）；新册落第一行才在盘上立文件（sessions.open 首轮开册，无空册垃圾）。 */
