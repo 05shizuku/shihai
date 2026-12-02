@@ -1761,7 +1761,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const fresh = Date.now() - Number(mark.at ?? 0) < 120 * 1000
         const target = toGroup ? "group:" + groupId : "private:" + userId
         if (fresh && mark.target === target) {
-          log(`去重v4：同目标 120 秒内侧门已发（${String(mark.text ?? "").slice(0, 40)}…）→ ${dest}，本轮正文认领整轮跳过`)
+          // R10A-04（P2）留证：被吞轮补一行零正文账——「静默吞且零留证」收口（审计只有目标形状
+          // 与时间窗，不记内容，§0.6 家族）。账写不进不挡吞轮——日志已有一行真话。
+          try {
+            appendFileSync(join(homeDir, 'dedup-skipped.jsonl'), JSON.stringify({ at: new Date().toISOString(), target, windowMs: 120 * 1000, via: 'side-door-fresh' }) + '\n', 'utf8')
+          } catch { /* 留证账尽力而为 */ }
+          log(`去重v4：同目标 120 秒内侧门已发（${String(mark.text ?? "").slice(0, 40)}…）→ ${dest}，本轮正文认领整轮跳过（留证 dedup-skipped.jsonl）`)
           return
         }
       }

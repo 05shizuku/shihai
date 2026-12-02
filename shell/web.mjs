@@ -676,6 +676,13 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
         return true
       }
+      // R10A-03（P2，读写分治）：读面只开 web 家族——聊天页的册。QQ/其他通道的会话册不走面板
+      // 读面（回放/导出），与 /web/books「只列 web 家族」边界对齐；删除面仍按 D0-10 全家族开
+      // （挂起闸②的落点册是 qq 家族——闸要够得着它才有意义）。
+      if (!/^web-/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: '读面只开 web 家族（聊天页自己的册）——其他通道的册不走面板回放。' })
+        return true
+      }
       const tailRaw = Number(url.searchParams.get('tail') ?? DEFAULT_TAIL)
       const tail = Math.max(1, Math.min(MAX_TAIL, Number.isFinite(tailRaw) ? Math.floor(tailRaw) : DEFAULT_TAIL))
       const { rows, bad } = readBookFile(join(shellDir, 'sessions', `${sid}.jsonl`))
@@ -817,6 +824,17 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         return await osProxy(req, res, '/os/rules')
       }
       if (method === 'POST') {
+        // R10A-08（P3）：先过闸再读体——与 delete/mark/credentials「先 401 后读体」形状对齐，
+        // 无凭试探不把体读进内存，且留一行零值痕（不记请求体）。
+        if (!webToken) {
+          sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+          return true
+        }
+        if (!authed(req)) {
+          log('OS 规则写入：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+          sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+          return true
+        }
         // body 原样转交，壳侧零校验（schema 在服务侧）；超上限体被 readBody 掐成空体 → 服务 400 人话
         const raw = await readBody(req)
         return await osProxy(req, res, '/os/rules', { method: 'POST', body: raw })
@@ -843,6 +861,11 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       const expSid = String(url.searchParams.get('sid') ?? '').trim() || defaultSid()
       if (!/^[A-Za-z0-9._-]+$/.test(expSid)) {
         sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
+        return true
+      }
+      // R10A-03（P2，读写分治）：导出与回放同边界——只开 web 家族（见 /web/session 同款闸注）。
+      if (!/^web-/.test(expSid)) {
+        sendJson(res, 400, { ok: false, error: '导出只开 web 家族（聊天页自己的册）——其他通道的册不走面板导出。' })
         return true
       }
       const expFile = join(shellDir, 'sessions', `${expSid}.jsonl`)
@@ -910,9 +933,11 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 400, { ok: false, error: '这是当前活跃册（聊天页默认册）——不删。它正被聊天页用着；先在别的册说话，或另起一册。' })
         return true
       }
-      // 不可删②未消费挂起：灯亮且票未消费 → 该册的挂起还没落地，删了会丢话；无挂起面 → 跳过并记档
+      // 不可删②未消费挂起：灯亮且票未消费 → 该册的挂起还没落地，删了会丢话；无挂起面 → 跳过并记档。
+      // R10A-02（P2）：闸按册拦——挂起的落点册（guard.targetSid）才是保护对象；挂起在途但落点
+      // 不是这本 → 放行（审计行如实注明「落点非此册」），不再错杀无关册。
       const guard = pendingUrgeGuard({ shellDir, cfg, sid })
-      if (guard.pending) {
+      if (guard.pending && guard.targetSid === sid) {
         log(`册删除被拒（400）：${sid} 有未消费挂起——D0-10 闸②（${guard.why}）。`)
         sendJson(res, 400, { ok: false, error: `该册有未消费的挂起（${guard.why}）——先让它说完（票被消费）再删。` })
         return true
@@ -922,7 +947,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         to = softDeleteBook(shellDir, sid)
       } catch (err) {
         log(`册删除失败：${sid} 移动失败（${String(err?.message ?? err).slice(0, 120)}）——账没动。`)
-        sendJson(res, 500, { ok: false, error: `没删成（移入 .trash 失败）：${String(err?.message ?? err).slice(0, 200)}` })
+        // R10A-06（P3）：客户端回执只给 err.code + 人话——ENOENT 形的 message 会带全路径，内部路径形状不出闸
+        sendJson(res, 500, { ok: false, error: `没删成（移入 .trash 失败：${String(err?.code ?? '盘面错误')}）——账没动，详情在壳日志。` })
         return true
       }
       const trashName = basename(to)
@@ -933,10 +959,10 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         writeBooksMeta(shellDir, delMeta)
       }
       // 审计一行：记 sid+行数+去向，零内容（urgeCheck 记档：checked=查过且过 / skipped=无挂起面跳过）
-      if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: delRows.length, to: trashName, via: 'page', urgeCheck: guard.checked ? 'checked' : `skipped（${guard.why}）` })) {
+      if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: delRows.length, to: trashName, via: 'page', urgeCheck: !guard.checked ? `skipped（${guard.why}）` : guard.pending ? `落点非此册（${guard.why}）` : 'checked' })) {
         log('册删除：审计行写失败——删除已生效，痕迹补在日志。')
       }
-      log(`册删除（软删）：${sid}（${delRows.length} 行）→ sessions/.trash/${trashName}；挂起检查：${guard.checked ? '过' : `跳过（${guard.why}）`}。`)
+      log(`册删除（软删）：${sid}（${delRows.length} 行）→ sessions/.trash/${trashName}；挂起检查：${!guard.checked ? `跳过（${guard.why}）` : guard.pending ? '挂起在途但落点非此册' : '过'}。`)
       sendJson(res, 200, {
         v: 1,
         ok: true,
@@ -944,7 +970,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sid,
         lines: delRows.length,
         trash: trashName,
-        note: guard.checked ? '已移入 .trash（30 天后真删）；挂起检查：过（无未消费挂起）。' : `已移入 .trash（30 天后真删）；挂起检查：跳过——${guard.why}（记档）。`,
+        note: !guard.checked ? `已移入 .trash（30 天后真删）；挂起检查：跳过——${guard.why}（记档）。` : guard.pending ? `已移入 .trash（30 天后真删）；挂起检查：挂起在途但落点非此册（${guard.why}）。` : '已移入 .trash（30 天后真删）；挂起检查：过（无未消费挂起）。',
       })
       return true
     }
@@ -991,7 +1017,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       try {
         writeBooksMeta(shellDir, markMeta)
       } catch (err) {
-        sendJson(res, 500, { ok: false, error: `标记没写上：${String(err?.message ?? err).slice(0, 200)}` })
+        sendJson(res, 500, { ok: false, error: `标记没写上（${String(err?.code ?? '盘面错误')}）——详情在壳日志。` })
         return true
       }
       if (!appendAudit(shellDir, { action: 'book.mark', sid, test: markTest })) log('测试册标记：审计行写失败——标记已生效，痕迹补在日志。')
@@ -1037,7 +1063,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
           continue
         }
         const guard = pendingUrgeGuard({ shellDir, cfg, sid })
-        if (guard.pending) {
+        if (guard.pending && guard.targetSid === sid) {
+          // R10A-02：闸按册拦（与单册删除同口径）——落点非此册的挂起不拦批量清理。
           skipped.push({ sid, why: `有未消费挂起（安全闸②：${guard.why}）` })
           continue
         }
@@ -1066,7 +1093,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         delete meta[sid]
         metaDirty = true
         const trashName = basename(to)
-        if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: rows.length, to: trashName, via: 'purge-test', urgeCheck: guard.checked ? 'checked' : `skipped（${guard.why}）` })) {
+        if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: rows.length, to: trashName, via: 'purge-test', urgeCheck: !guard.checked ? `skipped（${guard.why}）` : guard.pending ? `落点非此册（${guard.why}）` : 'checked' })) {
           log('测试册一键清：审计行写失败——删除已生效，痕迹补在日志。')
         }
         purged.push({ sid, lines: rows.length, ...(exportName ? { export: exportName } : {}) })

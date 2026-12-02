@@ -46,9 +46,7 @@
   · 「模型密钥」（#keys）「模型管理」（#models）两页废弃，唯一配置入口 =「通道仪表盘」页（⚙ 内，
     #dash）；两旧 details 删除，功能逐项并入卡片（无功能丢失清单见面板区注释：alias 改/换 key/
     测试/模型下拉/设主力/加通道——全部在仪表盘卡内可达）。
-  · 旧入口 30 天兼容跳转：⚙ 菜单保留「模型密钥 →仪表盘」「模型管理 →仪表盘」两项，点击 = 打开
-    仪表盘（m-keys 额外展开主力本地卡的「轮换密钥」折叠）；移除日期 2027-01-01（届时菜单两旧项、
-    openDash 跳转段与本注释一并删除）。
+  · 旧入口（M0-1 初稿的 30 天兼容跳转）已按维护者裁决**即刻删除**（2026-12-02，6643969：菜单两旧项 + 两个旧 handler + expandKeyRotate 一次清掉，web.test「旧入口已移除」钉在案）——⚙ 菜单唯一配置入口 = 通道仪表盘（R10A-05：注释与死代码随本批复审清账）。
   · 合一动作记 audit.jsonl 一行（M0-5 同款：action=m0-1.merge，记动作不记值）。
   R9 D-3 第二步（2026-12-02，OS 规则编辑器页面 UI——写路由已在役 GET/POST /os/rules 于 12741）：
   · ⚙ 菜单新增「OS 规则」项（#m-osrules）→ #osrules 面板（#dash 面板家族形状：summary 藏菜单、
@@ -92,7 +90,7 @@
   /* R9 A线 M0-1 合一（2026-12-02 施工）：「模型密钥」「模型管理」两页废弃——唯一配置面板 =
      「通道仪表盘」（⚙ 内，#dash）。两旧面板（#keys/#models）的 details 已删除，功能并入卡片
      （轮换密钥折叠/alias 改/换 key/测试/模型下拉/设主力/加通道全在仪表盘卡内可达）；
-     旧菜单项（m-keys/m-models）保留 30 天兼容跳转，移除日期 2027-01-01。
+     旧菜单项（m-keys/m-models）已按维护者裁决即删（2026-12-02，30 天兼容窗作废）。
      表单样式随本页 .btn / input 家族不变（契约 docs/模型通道配置面-施工稿.md M0-1）。 */
   #dash { position:fixed; top:58px; right:12px; z-index:25; }
   #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
@@ -345,8 +343,7 @@
     <summary class="btn" title="设置（低频入口）">⚙</summary>
     <div class="menu" id="gearmenu">
       <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：唯一配置入口 =「通道仪表盘」；
-           旧入口「模型密钥/模型管理」保留 30 天兼容（点击 = 跳转仪表盘，m-keys 额外展开
-           主力本地卡的「轮换密钥」折叠）——移除日期 2027-01-01，届时连同本注释一并删除。 -->
+           旧入口「模型密钥/模型管理」已按维护者裁决即删（同日 6643969，30 天兼容窗作废）。 -->
       <button class="menuitem" id="m-dash" type="button" title="唯一配置入口（M0-1 两页合一）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带余额。写 config.json，热生效不重启壳">通道仪表盘</button>
       <!-- R9 D-3 第二步：OS 规则编辑器入口（规则是数据，编译器住服务侧——本页只追记与预览） -->
       <button class="menuitem" id="m-osrules" type="button" title="OS 规则编辑器（R9 D-3 第二步）：规则列表（append-only 全量回放）+ 新增追记（source 服务端写死 web-panel）+ 当前编译预览——schema 与编译都在服务侧（§4.2 接口唯一）">OS 规则</button>
@@ -365,7 +362,7 @@
      · 设为主力 —— 卡片按钮（链序属性，M0-3 测试先行）；
      · 加通道 —— 仪表盘面板底部表单（原 #models 面板功能原位保留）；
      · 同源（dsh-refs）通道无轮换入口 —— crefs 指路行 + 徽章 title 指向 DSH 侧轮换（原语义不变）。
-     旧入口兼容：⚙ 菜单的「模型密钥/模型管理」两项点击 = 跳转本面板（30 天，2027-01-01 移除）。 -->
+     旧入口已按维护者裁决即删（2026-12-02，6643969——30 天兼容窗作废，web.test「旧入口已移除」钉在案）。 -->
 <details id="dash">
   <summary class="btn" title="通道仪表盘（R9 A线 M0-1 唯一配置入口）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
   <div class="pane">
@@ -431,6 +428,7 @@
         <label><input type="checkbox" value="group:*"> group:*</label>
       </div>
       <textarea class="kin wide" id="os-rule" rows="3" maxlength="500" placeholder="rule 正文（≤500 字；提交后 append-only 落盘，不可删改）"></textarea>
+      <input class="kin wide" id="os-topic" placeholder="topic 词表（可选，逗号/顿号分隔——「话题路由」类规则的命中词；留空 = 恒选）">
       <div class="kfoot">
         <span class="kmsg" id="os-count">0 / 500 字</span>
         <button class="ksave" id="os-add" type="button">追记这条</button>
@@ -1196,30 +1194,19 @@ async function addChannel() {
 document.getElementById('add-btn').addEventListener('click', addChannel);
 dashPanel.addEventListener('toggle', () => { if (dashPanel.open) loadChannels(); });
 
-/* ================= R9 A线 M0-1：⚙ 菜单 =「通道仪表盘」唯一入口 + 两旧入口 30 天兼容跳转 =================
- * M0-1 合一（2026-12-02 施工）：⚙ 菜单唯一配置入口 = m-dash「通道仪表盘」；
- * 旧入口 m-keys / m-models 保留 30 天兼容——点击 = 跳转（打开）唯一仪表盘，不再各自开面板：
- *   · m-models → 纯跳转（模型管理功能已整体并入仪表盘卡片）；
- *   · m-keys   → 跳转 + 展开链首本地卡的「轮换密钥」折叠（换 key 唯一入口在卡片内；
- *                通道全是 dsh-refs 同源时无折叠可展——仪表盘 crefs 指路行照在，真话不装）。
- * 移除日期 2027-01-01：届时 m-keys / m-models 两个菜单项（HTML）+ 两个旧入口 handler +
- * expandKeyRotate 一并删除，⚙ 菜单只留 m-dash（契约：旧入口 30 天兼容跳转后移除）。 */
+/* ================= R9 A线 M0-1：⚙ 菜单 =「通道仪表盘」唯一入口（旧入口已按维护者裁决即删） =================
+ * M0-1 合一（2026-12-02 施工）：⚙ 菜单唯一配置入口 = m-dash「通道仪表盘」。
+ * 旧入口 m-keys / m-models、两个旧 handler 与 expandKeyRotate 已同日即删（6643969——30 天
+ * 兼容窗作废，web.test「旧入口已移除」钉在案）；R10A-05：残留注释与死代码一并清账。 */
 const gear = document.getElementById('gear');
-function openDash(toggle) {
-  const next = toggle === undefined ? !dashPanel.open : (toggle ? !dashPanel.open : true); // 主入口可开合；旧入口（toggle=false）只开不关——跳转语义
+function openDash() {
+  const next = !dashPanel.open; // 主入口可开合（R10A-05：toggle 形参分支零消费者，收敛为无参开合）
   dashPanel.open = next;
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
   return next;
 }
-function expandKeyRotate() {
-  // 链序即卡序（★主力在链首）——第一个带「轮换密钥」折叠的卡 = 主力是本地时的主力卡，
-  // 否则 = 链上第一把本地 key 的卡；同源通道无此折叠（换 key 在 DSH 侧，卡片 crefs 行已指路）。
-  const rot = chanRows.querySelector('.crow details.rotate');
-  if (rot) rot.open = true;
-}
 document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { osPanel.open = false; loadChannels(); } }); // R9 D-3 第二步：两面板同位互斥——开仪表盘时收 OS 规则面板
 document.getElementById('dashclose').addEventListener('click', () => { dashPanel.open = false; });
-// M0-1 旧入口兼容（30 天，2027-01-01 移除）：跳转 = 打开唯一面板 + 按旧语义展开对应功能
 
 /* ================= R9 D-3 第二步：OS 规则编辑器（⚙ 菜单 → #osrules 面板，2026-12-02） =================
  * 数据面三条全走壳代理（页面零密钥——token 服务端注入，本页无任何 token 拼接）：
@@ -1234,6 +1221,7 @@ const osPreviewBox = document.getElementById('os-preview-box');
 const osPreview = document.getElementById('os-preview');
 const osKind = document.getElementById('os-kind');
 const osRuleIn = document.getElementById('os-rule');
+const osTopicIn = document.getElementById('os-topic'); // R10E-06：topic 词表输入（「话题路由」kind 从此经面板可达）
 const osCount = document.getElementById('os-count');
 const osAddBtn = document.getElementById('os-add');
 const osMsg = document.getElementById('os-msg');
@@ -1243,7 +1231,7 @@ function osSuperseded(rules, i) {
   }
   return false;
 }
-function osRow(r, dead) {
+function osRow(r, dead, onToggle) {
   const row = el('div', 'osrow' + (dead || r.enabled === false ? ' dead' : ''));
   const top = el('div', 'top');
   top.appendChild(el('span', 'oskind', String(r.kind ?? '?')));
@@ -1251,11 +1239,39 @@ function osRow(r, dead) {
   top.appendChild(el('span', 'cstat ' + (r.enabled === false || dead ? 'miss' : 'ok'), r.enabled === false ? '停用' : dead ? '（已停用）' : '在役'));
   top.appendChild(el('span', 'csrc', String(r.source) === 'web-panel' ? '面板追记' : '种子'));
   top.appendChild(el('span', 'clag', fmtWhen(r.at)));
+  if (onToggle) {
+    // R10A-12/C-05：每条现行规则的停用/启用开关（append-only 顶行通道——POST {id, enabled}）；
+    // 只有同 id 最后一行有开关（给被顶替的旧行挂开关没有意义）。
+    const btn = el('button', 'cbtn ghost', r.enabled === false ? '启用' : '停用');
+    btn.type = 'button';
+    btn.addEventListener('click', onToggle);
+    top.appendChild(btn);
+  }
   row.appendChild(top);
   const txt = String(r.rule ?? '');
   row.appendChild(el('div', 'ostext', txt.length > 80 ? txt.slice(0, 80) + '…' : txt));
   row.appendChild(el('div', 'osmeta', String(r.id ?? '') + (Array.isArray(r.topic) && r.topic.length ? ` · topic: ${r.topic.join(',')}` : '') + (r.source && String(r.source) !== 'web-panel' ? ` · ${r.source}` : '')));
   return row;
+}
+async function osToggle(r) {
+  // R10A-12/C-05：停用/启用 = 对同 id 追记一条 enabled 翻转的顶行（append-only，旧行原样在账）。
+  const enable = r.enabled === false; // 现行停用 → 启用；现行在役 → 停用
+  osMsg.className = 'kmsg';
+  osMsg.textContent = '';
+  try {
+    const res = await fetch('/web/os/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.id, enabled: enable }) });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.status === 401) { osMsg.textContent = '会话过期：带 ?token= 重开本页。'; osMsg.classList.add('bad'); return; }
+    if (!data || data.ok !== true) { osMsg.textContent = (data && data.error) || `没切换成（HTTP ${res.status}）。`; osMsg.classList.add('bad'); return; }
+    osMsg.textContent = `${enable ? '已启用' : '已停用'}：${r.id}（append-only 顶行，旧行原样在账）——列表与编译预览已刷新。`;
+    osPreview._stale = true;
+    loadOsRules();
+    loadOsPreview(true);
+  } catch (e) {
+    osMsg.textContent = `壳连不上：${e && e.message ? e.message : e}`;
+    osMsg.classList.add('bad');
+  }
 }
 async function loadOsRules() {
   osList.textContent = '';
@@ -1273,7 +1289,9 @@ async function loadOsRules() {
     const rules = Array.isArray(data.rules) ? data.rules : [];
     const bad = Array.isArray(data.bad) ? data.bad : [];
     osList.appendChild(el('div', 'hint', `共 ${rules.length} 行（append-only 全量回放，含被顶替旧行）${bad.length ? ` · 坏行 ${bad.length}（真话：原样保留，不假装没看见）` : ''}`));
-    rules.forEach((r, i) => osList.appendChild(osRow(r, osSuperseded(rules, i))));
+    const latestIdx = new Map(); // 同 id 最后一行（后行顶前行）——只有它带停用/启用开关（R10A-12）
+    rules.forEach((r, i) => latestIdx.set(String(r.id ?? ''), i));
+    rules.forEach((r, i) => osList.appendChild(osRow(r, osSuperseded(rules, i), latestIdx.get(String(r.id ?? '')) === i ? () => osToggle(r) : null)));
   } catch (e) {
     osList.textContent = '';
     osList.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
@@ -1322,6 +1340,7 @@ osAddBtn.addEventListener('click', async () => {
   const kind = osKind.value;
   const scene = Array.from(document.querySelectorAll('#os-scenes input:checked')).map((c) => c.value);
   const rule = osRuleIn.value.trim();
+  const topic = osTopicIn.value.split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean); // R10E-06：逗号/顿号/空白分隔成数组
   osMsg.className = 'kmsg';
   osMsg.textContent = '';
   if (!scene.length) { osMsg.textContent = 'scene 至少勾一个（* / solo / private / group:*——提交时组数组）。'; osMsg.classList.add('bad'); return; }
@@ -1331,7 +1350,7 @@ osAddBtn.addEventListener('click', async () => {
     const res = await fetch('/web/os/rules', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, scene, rule }),
+      body: JSON.stringify({ kind, scene, rule, ...(topic.length ? { topic } : {}) }),
     });
     let data = null;
     try { data = await res.json(); } catch { data = null; }
@@ -1418,9 +1437,10 @@ async function purgeTestBooks(testBooks) {
   const line1 = `将删除 ${testBooks.length} 册共 ${n} 行对话历史（${range}）`;
   const line2 = '账本不受影响（工具后果都在账本层）';
   if (!line1 || !line2) return; // 双声明构建闸（同 deleteBook）
-  if (!confirm(`${line1}\n${line2}\n确定清理？删除是软删（.trash 躺 30 天后真删）。`)) return;
+  const doExport = document.getElementById('pexport')?.checked === true; // R10A-07/C-08：勾选 = 清理前逐册导出 TXT 落 .trash/export/（导不出的册不删）
+  if (!confirm(`${line1}\n${line2}\n确定清理？删除是软删（.trash 躺 30 天后真删）。${doExport ? '\n已勾选「顺手导出 TXT 留底」——每册清理前先导出 TXT（导不出的册跳过不删）。' : ''}`)) return;
   try {
-    const res = await fetch('/web/books/purge-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ export: false }) });
+    const res = await fetch('/web/books/purge-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ export: doExport }) });
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (res.ok && data && data.ok) {
@@ -1463,6 +1483,16 @@ async function loadBooks() {
     purgeBtn.title = '批量软删所有标了测试的册（.trash 躺 30 天后真删）';
     purgeBtn.addEventListener('click', () => purgeTestBooks(testBooks));
     bar.appendChild(purgeBtn);
+    // R10A-07/C-08：顺手导出 TXT 留底勾选（服务端 export:true 能力在役——导不出的册不删，保护在先）
+    const pexport = el('input', 'pexport');
+    pexport.type = 'checkbox';
+    pexport.id = 'pexport';
+    const pexportLabel = document.createElement('label');
+    pexportLabel.setAttribute('for', 'pexport');
+    pexportLabel.style.cssText = 'font-size:11.5px;color:var(--dim);display:inline-flex;align-items:center;gap:4px;cursor:pointer;';
+    pexportLabel.appendChild(pexport);
+    pexportLabel.appendChild(document.createTextNode('顺手导出 TXT 留底'));
+    bar.appendChild(pexportLabel);
     bookmenu.appendChild(bar);
     if (bookOpMsg) { bookmenu.appendChild(el('div', 'hint', bookOpMsg)); bookOpMsg = ''; }
     if (res.status === 401) { bookmenu.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }

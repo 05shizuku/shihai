@@ -681,6 +681,48 @@ export async function startServer(opts = {}) {
             send(res, 400, { ok: false, error: "source 不收——出处服务端写死 'web-panel'，这个字段别带。" })
             return
           }
+          // R10A-12/C-05（面板能力缺口）：带 id = 同 id 顶行（append-only 的停用/启用通道）——
+          // 只收 {id, enabled}，其余字段从现行行照抄（后行顶前行，现行行是唯一真值）；改内容 =
+          // 停用旧条后另记新条。不带 id = 新增（原有形状，id 自动顺延）——两种形态不混，混了 400。
+          if (body.id !== undefined) {
+            const ruleId = typeof body.id === 'string' ? body.id.trim() : ''
+            if (!/^os_\d{4}$/.test(ruleId)) {
+              send(res, 400, { ok: false, error: `id 形状只认 os_NNNN（收到：${JSON.stringify(body.id ?? null).slice(0, 60)}）` })
+              return
+            }
+            if (body.kind !== undefined || body.scene !== undefined || body.topic !== undefined || body.rule !== undefined) {
+              send(res, 400, { ok: false, error: '带 id 的顶行只收 {id, enabled}——改内容请停用旧条后另记新条（append-only 不改写）。' })
+              return
+            }
+            if (typeof body.enabled !== 'boolean') {
+              send(res, 400, { ok: false, error: '顶行的 enabled 必填（布尔）——停用/启用要说清楚。' })
+              return
+            }
+            const present = osCompiler.readRules()
+            if (present.error) {
+              send(res, 500, { ok: false, error: `规则文件读不出，拒写（不带病追加）：${present.error}` })
+              return
+            }
+            let latest = null
+            for (const r of present.rules) {
+              if (String(r?.id ?? '') === ruleId) latest = r // 后行顶前行：取最后一行
+            }
+            if (!latest) {
+              send(res, 400, { ok: false, error: `没有这条 id（现行规则里没有 ${ruleId}）——顶行只对在账的规则。` })
+              return
+            }
+            const row = { id: ruleId, at: Date.now(), source: 'web-panel', kind: latest.kind, scene: latest.scene, topic: latest.topic, rule: latest.rule, enabled: body.enabled }
+            try {
+              appendJsonLineFsync(osCompiler.rulesPath, row)
+            } catch (err) {
+              log(`OS 规则顶行失败 ${ruleId}：${String(err?.stack ?? err?.message ?? err).slice(0, 300)}`)
+              send(res, 500, { ok: false, error: `OS 规则顶行失败（${String(err?.code ?? '盘面错误')}）——详情在服务日志。` })
+              return
+            }
+            log(`OS 规则顶行：${ruleId} → enabled=${body.enabled}（append-only 同 id 顶行，内容照抄现行行）`)
+            send(res, 200, { v: 1, ok: true, id: ruleId, superseded: true })
+            return
+          }
           const kind = typeof body.kind === 'string' ? body.kind.trim() : ''
           if (!OS_KINDS.includes(kind)) {
             send(res, 400, {
@@ -755,7 +797,8 @@ export async function startServer(opts = {}) {
             appendJsonLineFsync(osCompiler.rulesPath, row)
           } catch (err) {
             log(`OS 规则追记失败 ${id}：${String(err?.stack ?? err?.message ?? err).slice(0, 300)}`)
-            send(res, 500, { ok: false, error: `OS 规则追记失败：${String(err?.message ?? err).slice(0, 200)}` })
+            // R10A-06（P3）：客户端回执只给 err.code + 人话（err.message 带 ENOENT 全路径形状），全量在上行日志
+            send(res, 500, { ok: false, error: `OS 规则追记失败（${String(err?.code ?? '盘面错误')}）——详情在服务日志。` })
             return
           }
           log(`OS 规则追记：${id}（kind=${kind}，scene=${scene.join('|')}，source=web-panel）`)

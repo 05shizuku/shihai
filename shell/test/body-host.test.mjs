@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import { tickOnce, startBodyHost, normalizeMoodEvent, BODY_TICK_MS } from '../body-host.mjs'
 import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs, defaultStateV2 } from '../../dsh-body/lib/body-v2.mjs'
 import { readMoodEvents } from '../../dsh-body/lib/store.js'
+import { sproutRowToEvent } from '../../dsh-body/lib/v2-events.mjs'
 import { atomicWriteJson } from '../../dsh-remember/lib/store.js'
 import { tempHome, cleanup } from './helpers.mjs'
 
@@ -450,5 +451,29 @@ test('R9 开关与只认涨：cfg.topUpEnabled=false → 余额涨也不喂（�
     assert.equal(r3.state.lastSeenBalance, 10, '降了也是真话，如实落账')
   } finally {
     cleanup(fx.home)
+  }
+})
+
+test('R10B-03 Q7 双闸等价：壳侧 normalizeMoodEvent 与 DSH 侧 sproutRowToEvent 对同一组行同判（归一委托单实现后的行为钉）', () => {
+  const rows = [
+    { kind: 'sprout', detail: { dominant: 'tense', level: 0.3 } }, // Q7 闸：anger 轴低强度 → 两侧都拒（修复前壳路会照折 mood −1.2）
+    { kind: 'sprout', detail: { dominant: 'tense', level: 0.75 } }, // 过闸 → 两侧都收
+    { kind: 'sprout', detail: { dominant: 'restless', level: 0.59 } }, // 闸内 → 拒
+    { kind: 'sprout', detail: { dominant: 'restless', level: 0.6 } }, // 闸边界（<0.6 才滤）→ 收
+    { kind: 'sprout', detail: { dominant: 'warm', level: 0.4 } }, // 非 anger 轴 → 收
+    { kind: 'sprout', detail: { dominant: '莫须有', level: 0.9 } }, // 未知 dominant（白名单外）→ 两侧都拒
+    { kind: 'sprout', detail: { dominant: 'warm', level: 0 } }, // level 0 幻影（R1C-17 同族）→ 拒
+    { kind: 'sprout', detail: {} }, // 缺 level → 拒
+    { kind: 'praise' }, { kind: 'insult' }, { kind: 'sad' }, // v1 直通三件 → 两侧都收
+    { kind: 'comment', text: 'x' }, // 未知 kind → 拒
+  ]
+  for (const row of rows) {
+    const shellEv = normalizeMoodEvent(row)
+    const dshEv = sproutRowToEvent(row)
+    assert.equal(!!shellEv, !!dshEv, `同判：${JSON.stringify(row)} → 壳=${!!shellEv} DSH=${!!dshEv}`)
+    if (shellEv && row.kind === 'sprout') {
+      assert.equal(shellEv.dominant, dshEv.dominant, '归一字段同源')
+      assert.equal(shellEv.level, dshEv.level, 'level 同源（clamp 同一把尺）')
+    }
   }
 })

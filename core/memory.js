@@ -166,7 +166,8 @@ export function decayFactor(weight, lastAt, now, kind = '') {
  *  分数就回来 —— 账本本身不动，同一天重放永远同一个结果。 */
 export function score(node, now) {
   if (!node || isSealed(node, now)) return -1
-  const decay = decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
+  // R10B-02（P0-4）：挂锚不衰减（与 selfWeight / activation.weightAxis 同一口径）——锚替身份说话，不随日子淡出。
+  const decay = node.anchor ? 1 : decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
   const touches = Array.isArray(node.touches) ? node.touches.length : 0
   const touch = Math.min(1, touches / 4)
   const base = clampWeight(node.weight) * (0.55 + 0.45 * decay)
@@ -482,7 +483,9 @@ export function renderLine(node, now, { byId } = {}) {
           ? `好奇${node.context ? `·${node.context}` : ''}`
           : kind === 'skill'
             ? `会了${node.context ? `·${node.context}` : ''}`
-            : (KIND_LABEL[kind] ?? '事实')
+            : kind === 'person'
+              ? `人物${node.context ? `·${node.context}` : ''}`
+              : (KIND_LABEL[kind] ?? '事实')
   const when = relTime(node.lastAt ?? node.at, now)
   const bits = [`【${label}】`, node.text]
   const extra = []
@@ -494,8 +497,8 @@ export function renderLine(node, now, { byId } = {}) {
   }
   if (node.private) extra.push('深观')
   if (node.superseded) extra.push('已退下')
-  if (kind === 'self') {
-    if (node.anchor) extra.push('锚')
+  if (kind === 'self' || kind === 'person') {
+    if (node.anchor) extra.push('锚') // R10B-02：person 行也亮锚标记（此前只挂 self，recall 行尾看不见画像锚）
     if (node.restoredAt) extra.push(`捡回来·${relTime(node.restoredAt, now)}`)
   }
   if (kind === 'habit') {
@@ -1631,7 +1634,7 @@ export function pickResurrect(nodes, echoAt, now, opts = {}) {
   let best = null
   for (const n of list) {
     if (!n || !n.id) continue
-    if (!['fact', 'decision', 'lesson', 'open'].includes(normKind(n.kind))) continue
+    if (!['fact', 'decision', 'lesson', 'open', 'person'].includes(normKind(n.kind))) continue // R10B-09：人物画像也可翻身（「想起这个人」）
     if (isSealed(n, t, byId)) continue
     if (n.superseded) continue
     if (n.transformed) continue

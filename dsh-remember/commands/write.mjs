@@ -243,8 +243,8 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
     const seed = findNode(seedId)
     if (!seed) return { ok: false, id: seedId, note: `没有这条种子：${seedId || '（空）'}` }
     const kind = normKind(seed.kind)
-    if (['self', 'habit', 'curiosity', 'skill'].includes(kind)) {
-      const why = { self: 'self 的演化走 supersedeSelf 和锚门', habit: '习惯靠同情境再发生', curiosity: '好奇靠解答（answered）', skill: '技能靠两处情境' }
+    if (['self', 'habit', 'curiosity', 'skill', 'person'].includes(kind)) {
+      const why = { self: 'self 的演化走 supersedeSelf 和锚门', habit: '习惯靠同情境再发生', curiosity: '好奇靠解答（answered）', skill: '技能靠两处情境', person: '人物画像的演化走 supersedePerson（同 context 再记顶位）' }
       return { ok: false, id: seedId, note: `「${kind}」不走转化 —— ${why[kind]}。` }
     }
     if (seed.transformed) {

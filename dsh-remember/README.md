@@ -444,7 +444,7 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 
 | 工具 | 干什么 |
 | --- | --- |
-| `remember` | 记一条：`text` 必填，`kind`（fact/decision/lesson/skill/open/self/habit/curiosity）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了 |
+| `remember` | 记一条：`text` 必填，`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问） |
 | `recall` | 翻账本：`query`（几个词）、`limit`（默认 5，**每一路的上限**，不指定 `kind` 时账本/快层/意图层各翻这么多，最多 3 倍）、`kind`、`include_sealed`、`group`（只翻意图层里某个场：群号，或 `'private'` 只翻私聊）、`full`（要原文全文，默认每条截到 `recallItemMax` 字） |
 | `forget` | `fade` 分量减半 / `seal` 按住（`until` 到点自松／`cond` 等一条翻篇自松／都不给 = 手动按住）/ `restore` 松开（三种按法一把全清） |
 | `memory_list` | 账本现在什么样：几条、最重的是哪些、现在好奇的是哪些、哪些习惯上了快通路、最近写了什么 |

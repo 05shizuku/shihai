@@ -205,3 +205,32 @@ test('⑤ 档位映射（纯函数）：同名键直用 / 无 tiers 时按 fill 
   assert.equal(fromV2.length, 3, 'config 缺 meals 时退回 v2 meals 对象')
   assert.equal(fromV2[0].label, '早饭', '退回路的默认中文名（v1 DEFAULTS 同源）')
 })
+
+test('⑥ R10B-01 余额恰为 0 =「没吃上」：到点不喂 meal（不出「吃过X」假词汇、不记吃饭账），改喂 missed；三拍不重喂不双记', async () => {
+  const fx = bodyHomeFixture({ atMs: T_MEAL - 60_000, mealsToday: [`${DAY}:breakfast`] })
+  try {
+    writeUsageFile(fx.home, 0) // 余额恰为 0 → v1 tierOf 落 none 档（fill 0 / mood −12）——修复前会被最近邻喂成 snack(5)
+    const logs = []
+    const r1 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T_MEAL, log: (m) => logs.push(m) })
+    assert.equal(r1.events.filter((e) => e.t === 'meal').length, 0, 'none 档不喂 meal（修掉「没钱被记成吃上了」的假话）')
+    const missed = r1.events.find((e) => e.t === 'missed')
+    assert.ok(missed, '改喂 missed（真话：没吃上就是没吃上）')
+    assert.deepEqual(missed.labels, ['中饭'], '漏的是窗口内的中饭槽')
+    assert.ok(!r1.state.mealsEaten.includes(`${DAY}:lunch`), 'mealsEaten 不记这顿（没吃就是没吃，漏餐判定不被假账关掉）')
+    assert.ok(!r1.utterances.some((u) => u.kind === 'meal'), '核不出 meal 词汇')
+    assert.ok(r1.state.missedCountToday >= 1, '核的漏餐账 +1')
+    assert.ok(!vocabKinds(fx.eventsFile).some((l) => l.kind === 'meal'), '词汇行零 meal（body-events 落盘面同样真话）')
+    assert.ok(logs.some((m) => m.includes('余额为 0')), '真话面：none 档检测日志在场')
+    const side = JSON.parse(readFileSync(join(fx.bodyHome, 'shell-host.json'), 'utf8'))
+    assert.ok(side.missedFedKeys.includes(`${DAY}:lunch`), '侧账记中饭槽键（与 missedEntries 同键格式，防双记的前提）')
+    // 第二拍（仍在窗口内）：meal 不重喂、missed 同键已喂 → 零事件
+    const r2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T_MEAL_NEXT, log: () => {} })
+    assert.equal(r2.events.length, 0, '第二拍零事件（none 槽已入防重账）')
+    // 第三拍（窗口关后）：missedEntries 扫出同键 → fedSet 去重，不双记冲击
+    const r3 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T_MISS, log: () => {} })
+    assert.equal(r3.events.filter((e) => e.t === 'missed').length, 0, '窗口关后同槽不双记（missedEntries 同键被 fedSet 挡住）')
+    assert.equal(r3.state.missedCountToday, r1.state.missedCountToday, '漏餐账不再加')
+  } finally {
+    cleanup(fx.home)
+  }
+})

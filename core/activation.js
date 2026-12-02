@@ -82,7 +82,10 @@ export function recencyAxis(node, now) {
 /** 分量淡：我写下的分量，按天淡（淡到一半还剩六成那一层在这里）。 */
 export function weightAxis(node, now) {
   if (!node) return 0
-  const decay = decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
+  // R10B-02（P0-4「挂锚不被顶、不衰减」）：挂锚的条不随日子淡出——decay 取 1（self 的同款豁免
+  // 早已住 selfWeight：memory.js `if (node.anchor)`）。锚替身份/画像说话，锚在位，淡出止步；
+  // 锚退下（replace_anchor）自然回到通用 τ。锚只有 self/person 两处可挂（写入闸管住）。
+  const decay = node.anchor ? 1 : decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
   const base = clampWeight(node.weight) * (0.55 + 0.45 * decay)
   return Math.max(0, Math.min(1, base))
 }

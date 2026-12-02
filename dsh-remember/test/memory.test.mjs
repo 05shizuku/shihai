@@ -1177,7 +1177,7 @@ test('pickResurrect：48h 边界——写下没过 48 小时的不叫压在底�
   assert.equal(pickResurrect([resurrectNode('r_new', '刚写下的', 'fact', 0.9, NOW - DAY)], new Map(), NOW), null, '24h 的新账不进池')
 })
 
-test('pickResurrect：kind 过滤——只有 fact/decision/lesson/open 占翻身位（批 B1）', () => {
+test('pickResurrect：kind 过滤——fact/decision/lesson/open/person 占翻身位，通道类出局（批 B1 + R10B-09）', () => {
   const pool = [
     resurrectNode('r_h', '习惯', 'habit', 0.99, NOW - 3 * DAY),
     resurrectNode('r_c', '好奇', 'curiosity', 0.99, NOW - 3 * DAY),
@@ -1188,6 +1188,9 @@ test('pickResurrect：kind 过滤——只有 fact/decision/lesson/open 占翻�
     resurrectNode('r_d', '该翻身的决定', 'decision', 0.4, NOW - 3 * DAY),
   ]
   assert.equal(pickResurrect(pool, new Map(), NOW)?.id, 'r_d', '各通道的 kind 全部出局，decision 胜出')
+  // R10B-09：person 入白名单——尘封画像可作翻身位候选（「想起这个人」）
+  const withPerson = [...pool, resurrectNode('r_p', '很久前的画像', 'person', 0.5, NOW - 3 * DAY)]
+  assert.equal(pickResurrect(withPerson, new Map(), NOW)?.id, 'r_p', 'person 进池且能胜出（白名单扩展）')
 })
 
 test('pickResurrect：封存/顶下/已转化的都不回流（批 B1）', () => {

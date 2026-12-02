@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { makeSeenFile } from '../index.js'
 import {
   PendingReplies,
@@ -854,4 +855,15 @@ test('R1 钉（R1B-04）：双实例窗口 pending 读-并-写 —— 别人新 
   assert.deepEqual(first.map((x) => x.key), ['q-1000-1'], '首拍盘上有的全保留')
   // 空入参不炸
   assert.deepEqual(foreignPendingItems(null, null, null), [], '空入参 = 空挑选')
+})
+
+test('去重护栏 v4 留证钉（R10A-04）：deliver 吞轮补零正文账 dedup-skipped.jsonl（at/target/windowMs/via，无正文字段）+ README 记账在场', () => {
+  const here = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const src = readFileSync(join(here, 'index.js'), 'utf8')
+  assert.ok(src.includes('dedup-skipped.jsonl'), '留证账文件名在场（deliver 吞轮路径）')
+  const m = src.match(/appendFileSync\(join\(homeDir, 'dedup-skipped\.jsonl'\), JSON\.stringify\(\{[^}]*\}\)/)
+  assert.ok(m, '留证行形状（appendFileSync + 定形字段）')
+  assert.ok(m[0].includes("via: 'side-door-fresh'"), '留证行带 via')
+  assert.ok(!m[0].includes('mark.text'), '留证行零正文（不记侧门原文——§0.6 家族）')
+  assert.ok(/同目标 \*\*120 秒\*\*内侧门已发/.test(readFileSync(join(here, 'README.md'), 'utf8')), 'README 记账在场（v3→v4 + 留证说明）')
 })

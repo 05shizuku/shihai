@@ -1108,6 +1108,17 @@ test('OS 规则人话钉（R9 D-3 第二步）：服务不在 → /web/os/rules�
   }
 })
 
+test('R10A-05 注释清账 + OS 面板新增面（R10A-12/C-05/C-06/R10A-07）：「30 天兼容/2027-01-01」残留归零、expandKeyRotate 函数已删；topic 输入/行内开关/导出留底勾选在场', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  assert.ok(!html.includes('2027-01-01'), '移除日期残留归零（维护者裁决即删，注释跟账）')
+  assert.ok(!html.includes('保留 30 天'), '「保留 30 天」措辞残留归零')
+  assert.ok(!/function expandKeyRotate\b/.test(html), '死函数 expandKeyRotate 已删（openDash 收敛为无参开合）')
+  assert.ok(html.includes('id="os-topic"'), 'topic 词表输入在场（话题路由 kind 经面板可达——R10E-06）')
+  assert.ok(html.includes('osToggle'), '行内停用/启用开关逻辑在场（POST {id, enabled} 顶行——R10A-12/C-05）')
+  assert.ok(html.includes("pexport.id = 'pexport'"), '清理测试册「顺手导出 TXT 留底」勾选在场（R10A-07/C-08；动态建节点，锚 JS 字面量）')
+})
+
 test('OS 规则页面钉（R9 D-3 第二步）：⚙ 菜单「OS 规则」项 + #osrules 面板（查看当前编译/规则列表徽章族/新增表单六枚举/scene 多选/500 字计数）+ 零密钥零依赖不变', () => {
   const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
   const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
@@ -1145,7 +1156,7 @@ test('OS 规则页面钉（R9 D-3 第二步）：⚙ 菜单「OS 规则」项 + 
   assert.match(html, /\/ 500 字/, '字数计数显示')
   assert.match(html, /id="os-add"/, '提交钮')
   assert.match(html, /fetch\('\/web\/os\/rules', \{\s*method: 'POST'/, '提交打 POST /web/os/rules')
-  assert.match(html, /JSON\.stringify\(\{ kind, scene, rule \}\)/, 'scene 勾选组数组提交')
+  assert.match(html, /JSON\.stringify\(\{ kind, scene, rule, \.\.\.\(topic\.length \? \{ topic \} : \{\}\) \}\)/, 'scene 勾选组数组提交 + topic 词表（R10E-06）')
   // 家族钉：零密钥 + 零依赖不变（本增量不得引入外链/构建/硬编码 URL/令牌头）
   assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头（密钥全在服务端注入）')
   assert.doesNotMatch(html, /<script\s+src=/i)

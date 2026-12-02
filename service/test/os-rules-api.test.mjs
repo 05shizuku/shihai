@@ -61,6 +61,34 @@ async function call(svc, path, { method = 'GET', body } = {}) {
 
 const rulesFileOf = (home) => join(home, '.dsh-remember', 'os-rules.jsonl')
 
+test('/os/rules POST 顶行（R10A-12/C-05）：{id, enabled} 同 id 顶行——append-only 加一行不改旧行、内容照抄现行行、编译面停用生效；坏形状 400 三连', async (t) => {
+  const home = tmpHome(t)
+  const svc = await boot(t, home)
+  const g = await call(svc, '/os/rules')
+  assert.equal(g.code, 200)
+  const seedCount = g.body.rules.length
+  const target = g.body.rules[seedCount - 1] // 种子最后一行（os_0020）
+  const bad1 = await call(svc, '/os/rules', { method: 'POST', body: { id: 'os_9999', enabled: false } })
+  assert.equal(bad1.code, 400, 'id 不认识 → 400（顶行只对在账的规则）')
+  const bad2 = await call(svc, '/os/rules', { method: 'POST', body: { id: target.id, enabled: false, rule: '改内容' } })
+  assert.equal(bad2.code, 400, '带 id + 其他字段 → 400（两种形态不混）')
+  const bad3 = await call(svc, '/os/rules', { method: 'POST', body: { id: target.id } })
+  assert.equal(bad3.code, 400, '缺 enabled → 400（停用/启用要说清楚）')
+  const p = await call(svc, '/os/rules', { method: 'POST', body: { id: target.id, enabled: false } })
+  assert.equal(p.code, 200, '顶行成功')
+  assert.equal(p.body.superseded, true, '回执标 superseded')
+  const g2 = await call(svc, '/os/rules')
+  assert.equal(g2.body.rules.length, seedCount + 1, 'append-only：只加一行不改旧行')
+  const last = g2.body.rules[g2.body.rules.length - 1]
+  assert.equal(last.id, target.id, '同 id 顶行在尾')
+  assert.equal(last.enabled, false, 'enabled=false 落盘')
+  assert.equal(last.source, 'web-panel', 'source 仍服务端写死')
+  assert.equal(last.rule, target.rule, '内容照抄现行行（现行行是唯一真值）')
+  const sec = await call(svc, '/sections?audience=private&os=1')
+  assert.equal(sec.code, 200)
+  assert.ok(!sec.body.os.used.includes(target.id), '停用后编译 used 不含该 id（面板停用真的生效）')
+})
+
 test('/os/rules GET：种子落户 20 条全量行 + 行形状齐 + 休眠行原样在场 + bad 真话键', async (t) => {
   const home = tmpHome(t)
   const svc = await boot(t, home)

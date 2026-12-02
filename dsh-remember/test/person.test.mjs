@@ -29,13 +29,17 @@ import {
   decayFactor,
   makeNode,
   normKind,
+  pickResurrect,
+  renderLine,
   score,
   supersedePerson,
   tauDays,
 } from '../../core/memory.js'
+import { weightAxis } from '../../core/activation.js'
 import { createEmotionCommands } from '../commands/emotion.mjs'
 import { createLedgerCommands } from '../commands/ledger.mjs'
 import { createRememberCommands } from '../commands/remember.mjs'
+import { createWriteCommands } from '../commands/write.mjs'
 
 const T0 = Date.parse('2026-12-01T02:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -91,8 +95,9 @@ function rig() {
   loadEmotionIndex(book)
   const emo = createEmotionCommands({ book, log: () => {}, cfg: CFG(), now: () => T0, resolveDshHome: () => dir })
   const ledger = createLedgerCommands({ book, log: () => {}, cfg: CFG(), now: () => T0, pulls: emo })
+  const write = createWriteCommands({ book, log: () => {}, cfg: CFG(), now: () => T0, ledger })
   const cmds = createRememberCommands({ book, log: () => {}, cfg: CFG(), now: () => T0, ledger, emo })
-  return { dir, book, remember: cmds.remember }
+  return { dir, book, remember: cmds.remember, transform: write.transform }
 }
 
 function lineRows(dir) {
@@ -273,4 +278,48 @@ test('星图色板：person 色 #00cec9 与标签「人物」在 ui.html（kindc
   assert.ok(html.includes("person:'#00cec9'"), 'KIND_COLOR.person = #00cec9（星图新色，青绿）')
   assert.ok(html.includes("person:'人物'"), 'KIND_LABEL.person = 人物')
   assert.ok(html.includes('KIND_COLOR = { fact:'), '色板行本体在（映射追加不破坏既有色）')
+})
+
+// ------------------------------------------------- 8. 锚不衰减（P0-4 后半，R10B-02）
+
+test('P0-4 后半（R10B-02）：挂锚 person 不衰减——score/weightAxis 随天数恒定；不挂锚的同参画像照常淡（P0-3 不破）', () => {
+  const at = Date.parse('2026-06-01T02:00:00.000Z')
+  const anchored = makeNode({ kind: 'person', context: NAME, text: `${NAME}：要一直记得的人`, weight: 0.8, anchor: true, anchorWhy: '三年后我还认' }, at)
+  assert.equal(anchored.anchor, true, '锚挂上（三年问已答）')
+  const plain = makeNode({ kind: 'person', context: NAME, text: `${NAME}：普通画像`, weight: 0.8 }, at)
+  const early = at + DAY
+  const late = at + 183 * DAY // 半年后——通用 τ（2+28×0.8≈24.4 天）下普通画像该淡掉一大截
+  assert.equal(score(anchored, early), score(anchored, late), '挂锚：排名分随天数恒定（decay=1）')
+  assert.equal(weightAxis(anchored, early), weightAxis(anchored, late), '挂锚：分量淡轴不淡（生产激活度同口径）')
+  assert.ok(weightAxis(plain, late) < weightAxis(plain, early), '不挂锚：同参画像照常淡（通用衰减曲线不破）')
+  assert.ok(score(plain, late) < score(plain, early), '不挂锚：排名分照常淡')
+})
+
+test('P0-4/P0-7（R10B-02/09）：renderLine 人物行带人名、行尾亮锚标记（此前标签与锚都只认 self 面）', () => {
+  const anchored = makeNode({ kind: 'person', context: NAME, text: `${NAME}：要一直记得的人`, anchor: true, anchorWhy: '三年后我还认' }, T0)
+  const line = renderLine(anchored, T0)
+  assert.ok(line.includes(`人物·${NAME}`), `人物行带人名标签（得到：${line.slice(0, 24)}…）`)
+  assert.ok(line.includes('锚'), '行尾亮锚标记')
+  const plain = makeNode({ kind: 'person', context: NAME, text: `${NAME}：普通画像` }, T0)
+  const plainLine = renderLine(plain, T0)
+  assert.ok(plainLine.includes(`人物·${NAME}`), '普通画像行也带人名')
+  assert.ok(!plainLine.includes('锚'), '不挂锚不亮锚标')
+})
+
+// ------------------------------------------------- 9. 读取面三小件（R10B-09）
+
+test('R10B-09：transform 拒 person 种子——画像的演化走 supersedePerson（同 context 再记顶位）', () => {
+  const { book, remember, transform } = rig()
+  const first = remember({ kind: 'person', context: NAME, text: `${NAME}：初见画像`, known: '知道了' })
+  assert.equal(first.ok, true)
+  const out = transform({ seedId: first.id, insight: '从中明白：人会变，认识要更新' })
+  assert.equal(out.ok, false, 'person 种子不收转化')
+  assert.ok(out.note.includes('supersedePerson'), `回执指路 supersedePerson（得到：${out.note}）`)
+  assert.equal(book.nodes.some((n) => n.kind === 'wisdom'), false, '账上没有智节点产生')
+})
+
+test('R10B-09：pickResurrect 白名单收 person——尘封画像可作翻身位候选（「想起这个人」）', () => {
+  const old = makeNode({ kind: 'person', context: NAME, text: `${NAME}：很久之前的画像`, weight: 0.7, at: NOW - 3 * DAY }, NOW - 3 * DAY)
+  const got = pickResurrect([old], new Map(), NOW)
+  assert.ok(got && got.id === old.id, 'person 入翻身位候选（此前四类白名单把它挡在外面）')
 })

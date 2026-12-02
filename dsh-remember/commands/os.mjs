@@ -80,7 +80,10 @@ export function createOsCompiler({ rulesPath, seedPath, log = () => {}, now = ()
     }
     if (!st) return { rules: [], bad: [], error: null, mtimeMs: null }
     const mtimeMs = Math.round(st.mtimeMs)
-    if (cache && cache.mtimeMs === mtimeMs) return cache
+    const sizeBytes = Number(st.size) || 0
+    // R10A-09（P3）：缓存键补 size——同毫秒刻度连写两行（mtime 舍入后同值）不再漏读，
+    // POST 双拍重号 id 的窗口钉死（Node v26 亚毫秒 mtime 下窗口≈0，此为加固非救火）。
+    if (cache && cache.mtimeMs === mtimeMs && cache.sizeBytes === sizeBytes) return cache
     let raw
     try {
       raw = readFileSync(rulesPath, 'utf8')
@@ -112,7 +115,7 @@ export function createOsCompiler({ rulesPath, seedPath, log = () => {}, now = ()
       }
       rules.push(obj)
     }
-    cache = { mtimeMs, rules, bad, error: null }
+    cache = { mtimeMs, sizeBytes, rules, bad, error: null }
     return cache
   }
 

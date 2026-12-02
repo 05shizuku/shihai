@@ -546,7 +546,7 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         writeConfig(configPath, diskRows) // 盘上成功才动内存（credentials.set() 先例）
       } catch (err) {
         log(`模型管理：主力写回失败（${String(err?.message ?? err).slice(0, 120)}）——内存未动（不撒谎的热生效）。`)
-        sendJson(res, 500, { ok: false, error: `config 写回失败，主力未切：${String(err?.message ?? err).slice(0, 200)}` })
+        sendJson(res, 500, { ok: false, error: `config 写回失败（${String(err?.code ?? '盘面错误')}），主力未切——详情在壳日志。` })
         return true
       }
       syncAliasFromDiskRows(diskRows) // R9：map 对齐到盘（重排后显示层集合不变——恒等校验由测试钉）
@@ -679,7 +679,7 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         try {
           credentials.set(ch.credential, apiKey)
         } catch (err) {
-          sendJson(res, 500, { ok: false, error: `凭证写入失败（credentials.json 未动 config）：${String(err?.message ?? err).slice(0, 200)}` })
+          sendJson(res, 500, { ok: false, error: `凭证写入失败（${String(err?.code ?? '盘面错误')}；credentials.json 未动 config）——详情在壳日志。` })
           return true
         }
       }
@@ -692,7 +692,7 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         writeConfig(configPath, diskRows)
       } catch (err) {
         log(`模型管理：通道 ${ch.name} config 写回失败（${String(err?.message ?? err).slice(0, 120)}）——${apiKey ? '凭证已存（闲置键无害），' : ''}内存未动。`)
-        sendJson(res, 500, { ok: false, error: `config 写回失败，通道未生效：${String(err?.message ?? err).slice(0, 200)}` })
+        sendJson(res, 500, { ok: false, error: `config 写回失败（${String(err?.code ?? '盘面错误')}），通道未生效——详情在壳日志。` })
         return true
       }
       syncAliasFromDiskRows(diskRows) // R9：map 对齐到盘（显式空串=清空，在这里除名；覆盖在这里落定）

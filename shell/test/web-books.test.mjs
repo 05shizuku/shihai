@@ -432,9 +432,66 @@ test('页面钉（R9 D-4）：搜索框（输入即过滤）+ 导出 a 链 + 删
   assert.match(html, /标测试/, '标记小钮')
   assert.match(html, /'\/web\/books\/purge-test'/, '清理测试册 POST')
   assert.match(html, /清理测试册/, '批量钮')
+  assert.match(html, /pexport/, '顺手导出 TXT 留底勾选（R10A-07）')
+  assert.match(html, /export: doExport/, 'purge-test body 按勾选位（写死 export:false 已清）')
   assert.match(html, /将删除 \$\{testBooks\.length\} 册共 \$\{n\} 行对话历史/, '批量双声明同款（N 册共 N 行）')
   // 家族钉：零外链 / 零硬编码 URL / 零令牌头（本增量不加新依赖）
   assert.doesNotMatch(html, /<script\s+src=/i)
   assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL')
   assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头')
+})
+
+/* ---------------- ⑦ R10 修复钉（读面家族闸 R10A-03 + 挂起闸按册拦 R10A-02） ---------------- */
+
+test('读面家族闸（R10A-03）：/web/session 与 /web/export 对非 web 家族 sid 400 人话（读写分治——删除面仍按 D0-10 全家族开）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = await login(stack.shell.port, token)
+    seedBook(stack.shellDir, 'qq-private-10001', [rowUser])
+    const s1 = await request(stack.shell.port, 'GET', '/web/session?sid=qq-private-10001', { headers: { cookie } })
+    assert.equal(s1.status, 400, '回放面拒非 web 家族册（修复前 200 带正文）')
+    assert.match(s1.json.error, /web 家族/, '400 人话点名边界')
+    const e1 = await request(stack.shell.port, 'GET', '/web/export?sid=qq-private-10001', { headers: { cookie } })
+    assert.equal(e1.status, 400, '导出面拒非 web 家族册（修复前可导全文）')
+    const w1 = await request(stack.shell.port, 'GET', '/web/session?sid=web-private-companion', { headers: { cookie } })
+    assert.equal(w1.status, 200, 'web 家族册照常回放（缺省册形状零变化）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('挂起闸按册拦（R10A-02）：灯亮+票未消费期间，落点册 400 不变；无关 web 册放行且审计 urgeCheck 注明「落点非此册」', async () => {
+  const home = tempHome().home
+  const lampPath = join(home, 'state', 'urge.json')
+  mkdirSync(dirname(lampPath), { recursive: true })
+  const stack = await startShellOnly({ urgeStatePath: lampPath })
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const cookie = await login(stack.shell.port, token)
+    writeFileSync(lampPath, JSON.stringify({ active: true, at: Date.now(), token: 'TEST_URGE_TOKEN_R10', impulse: 3, threshold: 2, hint: 'x', reasons: [] }), 'utf8')
+    const qqSid = 'qq-private-10001'
+    seedBook(stack.shellDir, qqSid, [{ at: Date.now(), kind: 'user', text: '挂起落点册', event: { id: 'q9', channel: 'qq', scene: 'private:10001', from: 'u', origin: '' } }])
+    const webSid = 'web-d4r02-private-companion'
+    seedBook(stack.shellDir, webSid, [rowUser])
+    const d = new Date()
+    const minuteOfDay = d.getHours() * 60 + d.getMinutes()
+    const inWindow = minuteOfDay >= 7.5 * 60 && minuteOfDay < 23.5 * 60 // parseUrge 灯窗缺省 07:30–23:30（与既有双不可删钉同款）
+    const res = await request(stack.shell.port, 'POST', '/web/books/delete', { headers: { cookie }, body: { sid: webSid } })
+    if (inWindow) {
+      assert.equal(res.status, 200, '挂起在途但落点非此册 → 放行（修复前任何册都被 400）')
+      assert.ok(!existsSync(join(stack.shellDir, 'sessions', `${webSid}.jsonl`)), '无关册真的走了')
+      assert.ok(existsSync(join(stack.shellDir, 'sessions', `${qqSid}.jsonl`)), '落点册没动（闸保护对象不变）')
+      const audit = readAudit(stack.shellDir).filter((a) => a.action === 'book.delete' && a.sid === webSid)
+      assert.equal(audit.length, 1, '删除审计一行')
+      assert.match(String(audit[0].urgeCheck), /落点非此册/, 'urgeCheck 如实注明落点非此册')
+      const res2 = await request(stack.shell.port, 'POST', '/web/books/delete', { headers: { cookie }, body: { sid: qqSid } })
+      assert.equal(res2.status, 400, '落点册照旧 400（闸②保护面零变化）')
+    } else {
+      assert.equal(res.status, 200, '夜里灯窗不接 = 无未消费挂起 → 放行（与既有双不可删钉同口径）')
+    }
+  } finally {
+    await stopStack(stack)
+    cleanup(home)
+  }
 })

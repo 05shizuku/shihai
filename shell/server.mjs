@@ -384,7 +384,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     } catch (err) {
       log(`请求处理异常 ${method} ${path}：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
       try {
-        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+        // R10A-06（P3）：兜底 500 只给 err.code + 人话——err.message 会带 ENOENT 全路径等内部形状，
+        // 不出闸；全量堆栈已在相邻 log 行进日志。
+        send(res, 500, { ok: false, error: `壳内部错误（${String(err?.code ?? '异常')}）——详情在壳日志。` })
       } catch { /* 连接已断 */ }
     }
   }
@@ -395,7 +397,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     handle(req, res).catch((err) => {
       log(`请求分发异常：${String(err?.stack ?? err?.message ?? err).slice(0, 400)}`)
       try {
-        send(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+        // R10A-06（P3）：兜底 500 只给 err.code + 人话——err.message 会带 ENOENT 全路径等内部形状，
+        // 不出闸；全量堆栈已在相邻 log 行进日志。
+        send(res, 500, { ok: false, error: `壳内部错误（${String(err?.code ?? '异常')}）——详情在壳日志。` })
       } catch { /* 连接已断 */ }
     })
   })
