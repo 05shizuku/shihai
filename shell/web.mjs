@@ -155,6 +155,8 @@
  *   POST /web/books/mark    测试册标记（判官件④）：{sid, test:true|false} → 元数据落
  *                    sessions/books-meta.json（{<sid>:{test:true,markedAt}}；false = 摘标记
  *                    ——删键）。标 true 要求那册在盘上（404 人话）；摘标记永远允许（顺手清残）。
+ *                    meta 读写与导出 TXT 落盘都经 lib/bookshelf.mjs（D-4 新写面独立成件——
+ *                    web.mjs「无裸文件写 + 唯一 atomicWriteJson 调用 = web-token」照旧成立）。
  *   POST /web/books/purge-test  测试册一键清：{export:bool} → 批量软删所有 test 标记且在盘上
  *                    的册（export=true 时先逐册走导出逻辑把 TXT 落 sessions/.trash/export/，
  *                    回执只带文件名与行数——**正文不进回执不进日志**）；两个不可删闸在这里
@@ -166,7 +168,7 @@
  *                    文件名、动作，零正文零回执（§0.6 家族）。
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -175,6 +177,7 @@ import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
+import { readBooksMeta, writeBooksMeta, writeExportTxt } from './lib/bookshelf.mjs' // R9 D-4：册架件（测试册元数据 + 导出 TXT 落盘——web.mjs 零写调用形状照旧，见该件头注）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -188,6 +191,8 @@ const TITLE_MAX = 24
 const CRED_KEY_MAX = 512
 /** 凭证写面的请求体上限（两个短字段；超出即拒，不读进内存里泡着）。 */
 const CRED_BODY_MAX = 4096
+/** R9 D-4：trash 保鲜期（30 天自动真删的阈值——软删除不是终点，也不是转眼就没）。 */
+const TRASH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 function sendJson(res, code, obj) {
   try {
@@ -347,6 +352,157 @@ function garbledCountOf(projectedRows) {
     }
   }
   return n
+}
+
+/* ---------------- R9 D-4：导出 TXT / 册搜索 / 册删除安全族 / 测试册一键清 ----------------
+ * 纯函数族（格式化/文件名/守卫判定都在这里，HTTP 面只做闸与编排）。隐私钉：本区产出的
+ * 正文只进 HTTP 响应体与 sessions/.trash/（运行时数据，不进仓）；日志与审计只有 sid、
+ * 行数、文件名、动作——零正文零回执（§0.6 家族）。 */
+
+/** 本地时 HH:MM（导出行的时间头；at 读不出的行如实打 --:--——不编时刻）。 */
+function hhmmOf(ms) {
+  const d = new Date(Number(ms))
+  if (!Number.isFinite(d.getTime())) return '--:--'
+  const p = (x) => String(x).padStart(2, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** 多行文本压一行：换行可见化成「 ⏎ 」——一行账行 = 一行 TXT（行数对的对账口径）。 */
+function oneLine(s) {
+  return String(s ?? '').replace(/\r?\n/g, ' ⏎ ')
+}
+
+/** 行的文本面（user/assistant 的 text；system 缺 text 用 summary；tool 无 text——搜索与导出同源）。 */
+function rowTextOf(r) {
+  if (r.kind === 'user' || r.kind === 'assistant') return String(r.text ?? '')
+  if (r.kind === 'system') return String(r.text ?? '') || String(r.summary ?? '')
+  return ''
+}
+
+/**
+ * 导出正文（判官件①格式）：一行账行 = 一行 TXT `[HH:MM] 谁：内容`。
+ *   user 行「谁」= event.from（谁说的话如实带名），缺省 user；assistant=assistant；
+ *   tool 行只 name+ok（`tool <name>：ok|fail`——回执/args 永不进导出面，显示面纪律同族）；
+ *   system 行=system：text||summary。未知 kind 不猜（跳过——账里没有的形状不进导出面）。
+ * 正文无标题行：册名在文件名里，行数严格等于账行数（判官「行数对」的对账口径）。
+ */
+function formatBookTxt(rows) {
+  const out = []
+  for (const r of rows) {
+    const t = hhmmOf(r?.at)
+    if (r?.kind === 'user') out.push(`[${t}] ${String(r?.event?.from ?? '').trim() || 'user'}：${oneLine(r?.text)}`)
+    else if (r?.kind === 'assistant') out.push(`[${t}] assistant：${oneLine(r?.text)}`)
+    else if (r?.kind === 'tool') out.push(`[${t}] tool ${String(r?.name ?? '')}：${r?.receipt?.ok === true ? 'ok' : 'fail'}`)
+    else if (r?.kind === 'system') out.push(`[${t}] system：${oneLine(rowTextOf(r))}`)
+  }
+  return out.length ? `${out.join('\n')}\n` : ''
+}
+
+/** 导出文件名：册名（首句截断）或 sid 兜底 + -YYYYMMDD.txt；Windows 非法字符清洗 + 限长 60。 */
+function exportFilename(title, sid, now = new Date()) {
+  const p = (x) => String(x).padStart(2, '0')
+  const ymd = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}`
+  const base = String(title ?? '').trim() || String(sid ?? '').trim() || 'book'
+  const safe = base.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 60).trim() || 'book'
+  return `${safe}-${ymd}.txt`
+}
+
+/** RFC 5987 content-disposition：ASCII 兜底 filename + filename*=UTF-8'' 百分号编码。 */
+function contentDispositionOf(name) {
+  const ascii = String(name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  const encoded = encodeURIComponent(String(name)).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`
+}
+
+/** 测试册标记与导出 TXT 落盘（readBooksMeta/writeBooksMeta/writeExportTxt）住 lib/bookshelf.mjs
+ *  ——D-4 的两个新写面独立成件（web.mjs「无裸文件写 + 唯一 atomicWriteJson 调用 = web-token」
+ *  的源码钉照旧成立，记因见该件头注）。 */
+
+/**
+ * 挂起闸（D0-10 ②，简化口径）：无挂起面（urgeStatePath 未配置 / 灯文件不在）→ 跳过并记档
+ * （返回 checked:false，调用方把 why 写进审计 urgeCheck 与日志——「记档」的落点）；灯在 →
+ * parseUrge（urge-hook.tick 同款参数：urgeFreshMs=URGE_FRESH_MS）→ 亮且票不在
+ * urge-consumed.json = 未消费挂起在——落点册按 urge-hook.resolveScene 同款顺序解析
+ * （最新 qq-private-* 册 → 兜底 private:companion），channel='qq'（proactive.mjs 合成事件的
+ * 通道——挂起最终落哪册由 sidFor({channel:'qq',scene}) 裁定）。
+ */
+function pendingUrgeGuard({ shellDir, cfg, sid, nowMs = Date.now() }) {
+  const lampPath = String(cfg?.urgeStatePath ?? '').trim()
+  if (!lampPath) return { checked: false, pending: false, why: '无挂起面（urgeStatePath 未配置）' }
+  if (!existsSync(lampPath)) return { checked: false, pending: false, why: '无挂起面（灯文件不在）' }
+  const sig = parseUrge(readJsonSafe(lampPath, null), nowMs, { urgeFreshMs: URGE_FRESH_MS })
+  if (!sig.ok) return { checked: true, pending: false, why: `灯不接（${sig.why}）` }
+  const consumed = readJsonSafe(join(shellDir, 'urge-consumed.json'), null)?.tokens ?? {}
+  if (consumed[sig.urge.token]) return { checked: true, pending: false, why: '灯票已消费' }
+  // 落点册解析（urge-hook.resolveScene 同款顺序；读不出的账走兜底场——真话在 why 里随行）
+  let scene = 'private:companion'
+  try {
+    const dir = join(shellDir, 'sessions')
+    const cands = []
+    for (const name of readdirSync(dir)) {
+      if (!name.startsWith('qq-private-') || !name.endsWith('.jsonl')) continue
+      const { rows } = readBookFile(join(dir, name))
+      const lastAt = rows.length ? Number(rows[rows.length - 1].at) || 0 : 0
+      cands.push({ sid: name.slice(0, -'.jsonl'.length), lastAt })
+    }
+    cands.sort((a, b) => b.lastAt - a.lastAt)
+    if (cands.length && cands[0].lastAt > 0) scene = `private:${cands[0].sid.slice('qq-private-'.length)}`
+  } catch { /* 兜底场照用（记因：挂起落点的解析失败不该炸删除闸的形状） */ }
+  let targetSid = ''
+  try {
+    targetSid = sidFor({ channel: 'qq', scene })
+  } catch { targetSid = '' }
+  return { checked: true, pending: true, why: `灯亮且票未消费（落点册 ${targetSid || scene}）`, targetSid }
+}
+
+/** 30 天自动真删（判官件③顺手件）：扫 .trash（含 export/ 子目录），mtime 超 TTL 的删掉，
+ *  每件记审计行 {action:'book.trash.purge', file, ttlDays}（记文件名不记内容）。返回删了几件。 */
+function sweepTrash(shellDir, log) {
+  const dir = join(shellDir, 'sessions', '.trash')
+  if (!existsSync(dir)) return 0
+  const cutoff = Date.now() - TRASH_TTL_MS
+  let n = 0
+  const walk = (d) => {
+    let entries = []
+    try {
+      entries = readdirSync(d, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      const p = join(d, e.name)
+      if (e.isDirectory()) {
+        walk(p)
+        continue
+      }
+      try {
+        if (statSync(p).mtimeMs < cutoff) {
+          rmSync(p, { force: true })
+          n += 1
+          if (!appendAudit(shellDir, { action: 'book.trash.purge', file: e.name, ttlDays: 30 })) {
+            log(`trash 清扫：${e.name} 已真删，但审计行写失败（痕迹补在日志）。`)
+          }
+        }
+      } catch (err) {
+        log(`trash 清扫跳过 ${e.name}：${String(err?.message ?? err).slice(0, 120)}`)
+      }
+    }
+  }
+  walk(dir)
+  return n
+}
+
+/** 软删除的移动步：sessions/<sid>.jsonl → sessions/.trash/<sid>.jsonl（.trash 不存在则建；
+ *  撞名加 .1/.2 序号——绝不覆盖已躺 trash 的历史）。返回绝对路径。 */
+function softDeleteBook(shellDir, sid) {
+  const sessionsDir = join(shellDir, 'sessions')
+  const trashDir = join(sessionsDir, '.trash')
+  if (!existsSync(trashDir)) mkdirSync(trashDir, { recursive: true })
+  const src = join(sessionsDir, `${sid}.jsonl`)
+  let dest = join(trashDir, `${sid}.jsonl`)
+  for (let i = 1; existsSync(dest); i++) dest = join(trashDir, `${sid}.${i}.jsonl`)
+  renameSync(src, dest)
+  return dest
 }
 
 const NOTOKEN_PAGE =
@@ -547,6 +703,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     }
 
     // ---- R9 壳批 D-1：册列表（顶栏「册名点击展开册列表」最小版；新册切走的册从这里切回） ----
+    // R9 D-4 增量：进列表前 30 天顺手扫 trash（超期件真删并各记审计行）；q= 册搜索（hits）；
+    // 行追加 firstAt / test（books-meta.json 现读）——三件都是纯增量，旧消费者零感知。
     if (method === 'GET' && path === '/web/books') {
       if (!webToken) {
         sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
@@ -556,6 +714,12 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
         return true
       }
+      // R9 D-4 顺手件：30 天自动真删（审计在 sweepTrash 里逐件记；这里只补一行日志）
+      const swept = sweepTrash(shellDir, log)
+      if (swept > 0) log(`trash 30 天清扫：真删 ${swept} 件（每件审计一行）。`)
+      const q = String(url.searchParams.get('q') ?? '').trim()
+      const qlc = q.toLowerCase()
+      const meta = readBooksMeta(shellDir)
       let names = []
       try {
         names = readdirSync(join(shellDir, 'sessions'))
@@ -568,13 +732,20 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         const sid = name.slice(0, -'.jsonl'.length)
         if (!/^[A-Za-z0-9._-]+$/.test(sid)) continue
         const { rows, bad } = readBookFile(join(shellDir, 'sessions', name))
+        // R9 D-4 册搜索：q 非空 → 逐行扫 text（user/assistant 的 text、system 的 text||summary；
+        // tool 无 text 不扫）的 includes，大小写不敏感 → hits = 命中行数
+        let hits = 0
+        if (qlc) for (const r of rows) if (rowTextOf(r).toLowerCase().includes(qlc)) hits += 1
         books.push({
           sid,
           title: bookTitle(rows),
           total: rows.length,
           bad,
           garbled: garbledCountOf(rows.map(projectRow).filter(Boolean)),
+          firstAt: rows.length ? rows[0].at : null, // R9 D-4：删除确认「时间范围」的起点
           lastAt: rows.length ? rows[rows.length - 1].at : null,
+          hits, // R9 D-4：命中行数（无 q = 0，形状稳定——页面据此过滤显示）
+          test: meta[sid]?.test === true, // R9 D-4：测试标记（「标记为测试 / 清理测试册」的数据源）
         })
       }
       // 默认册置顶，其余按最后活跃新→旧；上限 50（聊天页的列表够用，全量导出是 D-4 的事）
@@ -657,6 +828,265 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       // 编译预览：服务 GET /sections?audience=private&os=1（§4.2 接口唯一——编译器住服务侧，
       // 壳内零编译逻辑；audience=private = 聊天页同伴白名单场的受众档，页面只渲染 os.text/used/dropped）
       return await osProxy(req, res, '/sections?audience=private&os=1')
+    }
+
+    // ---- R9 D-4 ①：导出 TXT（GET /web/export?sid=）——判官件，格式与隐私钉见头注 D-4 块 ----
+    if (method === 'GET' && path === '/web/export') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const expSid = String(url.searchParams.get('sid') ?? '').trim() || defaultSid()
+      if (!/^[A-Za-z0-9._-]+$/.test(expSid)) {
+        sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
+        return true
+      }
+      const expFile = join(shellDir, 'sessions', `${expSid}.jsonl`)
+      if (!existsSync(expFile)) {
+        sendJson(res, 404, { ok: false, error: '那册不在盘上（sessions/ 里没有它的账）——没得导。' })
+        return true
+      }
+      const { rows: expRows } = readBookFile(expFile)
+      const expBody = formatBookTxt(expRows)
+      try {
+        res.statusCode = 200
+        res.setHeader('content-type', 'text/plain; charset=utf-8')
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('content-disposition', contentDispositionOf(exportFilename(bookTitle(expRows), expSid)))
+        res.setHeader('x-book-lines', String(expRows.length)) // 行数对账口径（判官「行数对」随手可核）
+        res.end(expBody)
+      } catch {
+        /* 连接断了就算了 */
+      }
+      return true
+    }
+
+    // ---- R9 D-4 ③：册删除安全族（POST /web/books/delete {sid}）——软删除 + 两个不可删（D0-10 全条） ----
+    if (method === 'POST' && path === '/web/books/delete') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        // 写面被无凭试探也要留痕（零值：只记被拒，不记来的什么）
+        log('册删除：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try {
+        body = raw ? JSON.parse(raw) : null
+      } catch {
+        body = null
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendJson(res, 400, { ok: false, error: '要 JSON 对象：{sid}' })
+        return true
+      }
+      const sid = typeof body.sid === 'string' ? body.sid.trim() : ''
+      if (!sid) {
+        sendJson(res, 400, { ok: false, error: 'sid 缺——要删哪册。' })
+        return true
+      }
+      if (!/^[A-Za-z0-9._-]+$/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
+        return true
+      }
+      const delFile = join(shellDir, 'sessions', `${sid}.jsonl`)
+      if (!existsSync(delFile)) {
+        sendJson(res, 404, { ok: false, error: '那册不在盘上（sessions/ 里没有它的账）——没得删。' })
+        return true
+      }
+      const { rows: delRows } = readBookFile(delFile)
+      // 不可删①当前活跃册：server.mjs 没有 currentSid 概念（核对结论见头注 D-4 块①）——壳侧
+      // 唯一可判的「活跃」= 聊天页默认册 defaultSid()。它正被聊天页用着，删了当场断线，闸死。
+      if (sid === defaultSid()) {
+        log(`册删除被拒（400）：${sid} 是当前活跃册（聊天页默认册）——D0-10 闸①。`)
+        sendJson(res, 400, { ok: false, error: '这是当前活跃册（聊天页默认册）——不删。它正被聊天页用着；先在别的册说话，或另起一册。' })
+        return true
+      }
+      // 不可删②未消费挂起：灯亮且票未消费 → 该册的挂起还没落地，删了会丢话；无挂起面 → 跳过并记档
+      const guard = pendingUrgeGuard({ shellDir, cfg, sid })
+      if (guard.pending) {
+        log(`册删除被拒（400）：${sid} 有未消费挂起——D0-10 闸②（${guard.why}）。`)
+        sendJson(res, 400, { ok: false, error: `该册有未消费的挂起（${guard.why}）——先让它说完（票被消费）再删。` })
+        return true
+      }
+      let to = ''
+      try {
+        to = softDeleteBook(shellDir, sid)
+      } catch (err) {
+        log(`册删除失败：${sid} 移动失败（${String(err?.message ?? err).slice(0, 120)}）——账没动。`)
+        sendJson(res, 500, { ok: false, error: `没删成（移入 .trash 失败）：${String(err?.message ?? err).slice(0, 200)}` })
+        return true
+      }
+      const trashName = basename(to)
+      // 测试标记随册走（册已不在盘上——残标记顺手清）
+      const delMeta = readBooksMeta(shellDir)
+      if (delMeta[sid]) {
+        delete delMeta[sid]
+        writeBooksMeta(shellDir, delMeta)
+      }
+      // 审计一行：记 sid+行数+去向，零内容（urgeCheck 记档：checked=查过且过 / skipped=无挂起面跳过）
+      if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: delRows.length, to: trashName, via: 'page', urgeCheck: guard.checked ? 'checked' : `skipped（${guard.why}）` })) {
+        log('册删除：审计行写失败——删除已生效，痕迹补在日志。')
+      }
+      log(`册删除（软删）：${sid}（${delRows.length} 行）→ sessions/.trash/${trashName}；挂起检查：${guard.checked ? '过' : `跳过（${guard.why}）`}。`)
+      sendJson(res, 200, {
+        v: 1,
+        ok: true,
+        at: new Date().toISOString(),
+        sid,
+        lines: delRows.length,
+        trash: trashName,
+        note: guard.checked ? '已移入 .trash（30 天后真删）；挂起检查：过（无未消费挂起）。' : `已移入 .trash（30 天后真删）；挂起检查：跳过——${guard.why}（记档）。`,
+      })
+      return true
+    }
+
+    // ---- R9 D-4 ④：测试册标记（POST /web/books/mark {sid, test}）→ sessions/books-meta.json ----
+    if (method === 'POST' && path === '/web/books/mark') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('测试册标记：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try {
+        body = raw ? JSON.parse(raw) : null
+      } catch {
+        body = null
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendJson(res, 400, { ok: false, error: '要 JSON 对象：{sid, test}' })
+        return true
+      }
+      const sid = typeof body.sid === 'string' ? body.sid.trim() : ''
+      if (!sid) {
+        sendJson(res, 400, { ok: false, error: 'sid 缺——要标哪册。' })
+        return true
+      }
+      if (!/^[A-Za-z0-9._-]+$/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: 'sid 不合法（只认 [A-Za-z0-9._-]）' })
+        return true
+      }
+      const markTest = body.test === true
+      if (markTest && !existsSync(join(shellDir, 'sessions', `${sid}.jsonl`))) {
+        sendJson(res, 404, { ok: false, error: '那册不在盘上——标不了（先说一句话让它落账，或核对 sid）。' })
+        return true
+      }
+      const markMeta = readBooksMeta(shellDir)
+      if (markTest) markMeta[sid] = { test: true, markedAt: new Date().toISOString() }
+      else delete markMeta[sid]
+      try {
+        writeBooksMeta(shellDir, markMeta)
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `标记没写上：${String(err?.message ?? err).slice(0, 200)}` })
+        return true
+      }
+      if (!appendAudit(shellDir, { action: 'book.mark', sid, test: markTest })) log('测试册标记：审计行写失败——标记已生效，痕迹补在日志。')
+      log(`测试册标记：${sid} → ${markTest ? 'test=true' : '已摘标'}。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), sid, test: markTest })
+      return true
+    }
+
+    // ---- R9 D-4 ④：测试册一键清（POST /web/books/purge-test {export}）——批量软删 test 标记册 ----
+    // 批量面上两个不可删闸不 400：跳过进 skipped（整批不因一册炸）；export=true 时导不出的也不删。
+    if (method === 'POST' && path === '/web/books/purge-test') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('测试册一键清：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try {
+        body = raw ? JSON.parse(raw) : null
+      } catch {
+        body = null
+      }
+      const doExport = body?.export === true
+      const meta = readBooksMeta(shellDir)
+      const sids = Object.keys(meta).filter((s) => meta[s]?.test === true && /^[A-Za-z0-9._-]+$/.test(s))
+      const purged = []
+      const skipped = []
+      let metaDirty = false
+      for (const sid of sids) {
+        const file = join(shellDir, 'sessions', `${sid}.jsonl`)
+        if (!existsSync(file)) {
+          delete meta[sid] // 残标记（册已不在盘上）顺手清
+          metaDirty = true
+          continue
+        }
+        if (sid === defaultSid()) {
+          skipped.push({ sid, why: '当前活跃册不删（安全闸①）' })
+          continue
+        }
+        const guard = pendingUrgeGuard({ shellDir, cfg, sid })
+        if (guard.pending) {
+          skipped.push({ sid, why: `有未消费挂起（安全闸②：${guard.why}）` })
+          continue
+        }
+        const { rows } = readBookFile(file)
+        // export=true：先逐册走导出逻辑把 TXT 落 .trash/export/（正文只进盘上 trash 目录——不进回执不进日志；
+        // 落盘经 lib/bookshelf.writeExportTxt——web.mjs 零写调用形状照旧）
+        let exportName = ''
+        if (doExport) {
+          try {
+            const dest = writeExportTxt({ shellDir, content: formatBookTxt(rows), baseName: exportFilename(bookTitle(rows), sid) })
+            exportName = basename(dest)
+          } catch (err) {
+            log(`测试册一键清：${sid} 导出失败（${String(err?.message ?? err).slice(0, 120)}）——本册跳过（真话：没删，先保账）。`)
+            skipped.push({ sid, why: '导出失败（export=true 时导不出的不删）' })
+            continue
+          }
+        }
+        let to = ''
+        try {
+          to = softDeleteBook(shellDir, sid)
+        } catch (err) {
+          log(`测试册一键清：${sid} 移动失败（${String(err?.message ?? err).slice(0, 120)}）——本册跳过。`)
+          skipped.push({ sid, why: '移入 .trash 失败' })
+          continue
+        }
+        delete meta[sid]
+        metaDirty = true
+        const trashName = basename(to)
+        if (!appendAudit(shellDir, { action: 'book.delete', sid, lines: rows.length, to: trashName, via: 'purge-test', urgeCheck: guard.checked ? 'checked' : `skipped（${guard.why}）` })) {
+          log('测试册一键清：审计行写失败——删除已生效，痕迹补在日志。')
+        }
+        purged.push({ sid, lines: rows.length, ...(exportName ? { export: exportName } : {}) })
+      }
+      if (metaDirty) writeBooksMeta(shellDir, meta)
+      if (purged.length > 0) {
+        if (!appendAudit(shellDir, { action: 'book.purge-test', count: purged.length, exported: purged.filter((p) => p.export).length })) {
+          log('测试册一键清：汇总审计行写失败——痕迹补在日志。')
+        }
+      }
+      log(`测试册一键清：清了 ${purged.length} 册${doExport ? `（导出 ${purged.filter((p) => p.export).length} 份）` : ''}${skipped.length ? `，跳过 ${skipped.length}` : ''}。`)
+      sendJson(res, 200, {
+        v: 1,
+        ok: true,
+        at: new Date().toISOString(),
+        purged,
+        skipped,
+        note: purged.length ? `清了 ${purged.length} 册（软删，30 天后真删）。` : '没有标了测试的册在盘上——无事可做。',
+      })
+      return true
     }
 
     // ---- 模型密钥状态（R8 壳批 D 延伸：describe 语义、零值——响应里没有 key 字段）----

@@ -14,7 +14,7 @@
   R9 壳批 D-1（打磨，施工稿 §2.1/§4 D-1 行）：
   · 顶栏重组（§2.1 黄金位取舍）：[识海Chat] [册名·行数 ▾] | [●状态] [星图] [+新册] [⚙]——
     ⚙ 收低频入口（模型密钥/模型管理从常驻降进菜单）；●状态点开身体面板（D-2）；+新册 新起一册；
-    册名点击展开册列表（/web/books 最小版——切走的册随时切回，不 stranded；搜索/导出在 D-4）。
+    册名点击展开册列表（切走的册随时切回，不 stranded；R9 D-4：搜索 + 每册导出/删除/标测试 + 清理测试册）。
   · 新册调用面：POST /chat 带 book 字段（server.mjs 追加段：channel=`web-<book>` → sessions.mjs
     sidFor 派生 `web-<book>-private-companion`）——页面 sidOf() 只是该拼法的显示侧镜像，
     唯一事实源在 sessions.mjs。当前册 nonce 存 localStorage（刷新不失册）。
@@ -232,6 +232,15 @@
   .brow.cur { border-color:rgba(46,204,113,.5); }
   .brow .bname { font-size:12.5px; font-weight:600; color:var(--ink); word-break:break-all; flex:1; min-width:0; }
   .brow .bsub { font-size:10.5px; color:var(--dim); white-space:nowrap; flex:none; }
+  /* R9 D-4：册列表工具条与行内小钮（搜索框 / 导出 / 删除 / 标测试 / 清理测试册 / 测试徽章） */
+  .bbar { display:flex; gap:6px; align-items:center; padding:0 2px 6px; }
+  .bsearch { flex:1; min-width:0; font-size:12px; padding:5px 8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--ink); outline:none; }
+  .bsearch:focus { border-color:rgba(108,92,231,.6); }
+  .bacts { display:flex; gap:4px; flex:none; }
+  .bmini { font-size:11px; padding:2px 7px; border-radius:7px; border:1px solid var(--line); background:transparent; color:var(--dim); cursor:pointer; text-decoration:none; }
+  .bmini:hover { background:rgba(108,92,231,.16); color:var(--ink); }
+  .bmini.bwarn:hover { background:rgba(231,76,60,.18); color:#ffb3a7; border-color:rgba(231,76,60,.5); }
+  .btag { font-size:10px; padding:0 5px; margin-left:6px; border-radius:6px; background:rgba(241,196,15,.18); color:#ffe08a; }
   #newbook .min { display:none; }
   #thinking { position:fixed; left:0; right:0; bottom:66px; text-align:center; font-size:11.5px;
     color:var(--dim); z-index:19; display:none; pointer-events:none; }
@@ -1355,15 +1364,107 @@ document.getElementById('newbook').addEventListener('click', () => {
   loadSession(true);
 });
 
-/* 册列表（册名点击展开；/web/books 最小版——切换用，搜索/导出在 D-4） */
+/* 册列表（册名点击展开；R9 D-4：搜索框（输入即过滤+命中数）+ 每册 导出/删除/标测试 + 清理测试册批量钮） */
 const bookbox = document.getElementById('bookbox');
 const bookmenu = document.getElementById('bookmenu');
+let bookQuery = '';
+let bookSearchTimer = null;
+let bookOpMsg = '';
+
+/* 删除单册（R9 D-4，双声明确认——缺一不发）：①将删除对话历史 N 行（时间范围）②账本不受影响。
+ * 两句都由这里的字面量拼出（不依赖服务端字段是否齐——firstAt/lastAt 缺时如实说空册）；删完刷新，
+ * 删的是当前册则切回默认册。删除被拒（400 活跃册/挂起）时原样把服务端人话亮出来。 */
+async function deleteBook(b, label) {
+  const hasRange = b.firstAt || b.lastAt;
+  const range = hasRange ? `${fmtWhen(b.firstAt)} ~ ${fmtWhen(b.lastAt)}` : '空册';
+  const line1 = `将删除对话历史 ${b.total} 行（${range}）`;
+  const line2 = '账本不受影响（工具后果都在账本层）';
+  if (!line1 || !line2) return; // 双声明构建闸（字面量恒在——这行是护栏，缺一不发）
+  if (!confirm(`${line1}\n${line2}\n确定删除「${label}」？删除是软删（.trash 躺 30 天后真删）。`)) return;
+  try {
+    const res = await fetch('/web/books/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid: b.sid }) });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.ok && data && data.ok) {
+      bookOpMsg = `已删除「${label}」（${data.lines} 行 → .trash/${data.trash}）。`;
+      if (b.sid === sidOf(bookNonce())) { setBookNonce(''); lastTotal = -1; loadSession(true); }
+    } else {
+      bookOpMsg = `删除被拒：${(data && data.error) || `HTTP ${res.status}`}`;
+    }
+  } catch (e) {
+    bookOpMsg = `壳连不上：${e && e.message ? e.message : e}`;
+  }
+  loadBooks();
+}
+
+/* 清理测试册（R9 D-4 批量钮，双声明同款）：先清点标了测试的册（N 册共 N 行 + 时间范围），
+ * 两句都在才 POST /web/books/purge-test。跳过清单（活跃册/挂起闸）原样亮出。 */
+async function purgeTestBooks(testBooks) {
+  if (!testBooks.length) {
+    bookOpMsg = '没有标了测试的册——先在某册上点「标测试」。';
+    loadBooks();
+    return;
+  }
+  let n = 0;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const b of testBooks) {
+    n += b.total || 0;
+    if (b.firstAt) lo = Math.min(lo, b.firstAt);
+    if (b.lastAt) hi = Math.max(hi, b.lastAt);
+  }
+  const hasRange = lo !== Infinity || hi !== -Infinity;
+  const range = hasRange ? `${fmtWhen(lo === Infinity ? null : lo)} ~ ${fmtWhen(hi === -Infinity ? null : hi)}` : '空册';
+  const line1 = `将删除 ${testBooks.length} 册共 ${n} 行对话历史（${range}）`;
+  const line2 = '账本不受影响（工具后果都在账本层）';
+  if (!line1 || !line2) return; // 双声明构建闸（同 deleteBook）
+  if (!confirm(`${line1}\n${line2}\n确定清理？删除是软删（.trash 躺 30 天后真删）。`)) return;
+  try {
+    const res = await fetch('/web/books/purge-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ export: false }) });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.ok && data && data.ok) {
+      const sk = (data.skipped || []).length;
+      bookOpMsg = `清理完成：${(data.purged || []).length} 册${sk ? `，跳过 ${sk}（${(data.skipped || []).map((s) => s.why).join('；')}）` : ''}。`;
+      if (testBooks.some((b) => b.sid === sidOf(bookNonce()))) { setBookNonce(''); lastTotal = -1; loadSession(true); }
+    } else {
+      bookOpMsg = `清理没成：${(data && data.error) || `HTTP ${res.status}`}`;
+    }
+  } catch (e) {
+    bookOpMsg = `壳连不上：${e && e.message ? e.message : e}`;
+  }
+  loadBooks();
+}
+
 async function loadBooks() {
   try {
-    const res = await fetch('/web/books');
+    // 搜索（R9 D-4）：q 非空带 ?q=（服务端扫账算 hits）；无 q 走原字面（基线钉 fetch('/web/books') 字面量照旧成立）
+    let res = null;
+    if (bookQuery) res = await fetch(`/web/books?q=${encodeURIComponent(bookQuery)}`);
+    else res = await fetch('/web/books');
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     bookmenu.textContent = '';
+    // 工具条（R9 D-4）：搜索框（输入即过滤，防抖 250ms）+ 清理测试册批量钮
+    const bar = el('div', 'bbar');
+    const search = el('input', 'bsearch');
+    search.type = 'search';
+    search.placeholder = '搜所有册的正文…';
+    search.value = bookQuery;
+    search.addEventListener('input', () => {
+      bookQuery = search.value.trim();
+      clearTimeout(bookSearchTimer);
+      bookSearchTimer = setTimeout(loadBooks, 250);
+    });
+    bar.appendChild(search);
+    const testBooks = ((data && data.books) || []).filter((b) => b.test);
+    const purgeBtn = el('button', 'bmini bwarn', '清理测试册');
+    purgeBtn.type = 'button';
+    purgeBtn.title = '批量软删所有标了测试的册（.trash 躺 30 天后真删）';
+    purgeBtn.addEventListener('click', () => purgeTestBooks(testBooks));
+    bar.appendChild(purgeBtn);
+    bookmenu.appendChild(bar);
+    if (bookOpMsg) { bookmenu.appendChild(el('div', 'hint', bookOpMsg)); bookOpMsg = ''; }
     if (res.status === 401) { bookmenu.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
     if (!data || data.ok !== true) {
       bookmenu.appendChild(el('div', 'hint', (data && data.error) || `读不出册列表（HTTP ${res.status}）。`));
@@ -1371,7 +1472,8 @@ async function loadBooks() {
     }
     const cur = sidOf(bookNonce());
     const books = data.books || [];
-    if (!books.some((b) => b.sid === cur)) {
+    const shown = bookQuery ? books.filter((b) => b.hits > 0) : books; // 搜索时只显命中的册（命中数在 bsub）
+    if (!shown.some((b) => b.sid === cur) && !bookQuery) {
       // 当前册还没落第一行（新册未开口）——如实占位，不假装它在列表里
       const ghost = el('div', 'brow cur');
       ghost.appendChild(el('div', 'bname', '当前册（还没落第一行——说一句就落账）'));
@@ -1381,15 +1483,44 @@ async function loadBooks() {
     if (!books.length && bookmenu.children.length === 0) {
       bookmenu.appendChild(el('div', 'hint', '还没有册——说第一句吧。'));
     }
-    for (const b of books) {
+    for (const b of shown) {
       const row = el('div', 'brow' + (b.sid === cur ? ' cur' : ''));
       const label = b.sid === data.default
         ? `默认册${b.title ? `：${b.title}` : ''}`
         : (b.title || nonceOfSid(b.sid) || b.sid);
       const nameBox = el('div', 'bname', label);
+      if (b.test) nameBox.appendChild(el('span', 'btag', '测试'));
       row.appendChild(nameBox);
-      const marks = [`${b.total} 行`, b.bad > 0 ? `${b.bad} 坏行` : '', b.garbled > 0 ? `${b.garbled} 乱码` : '', fmtWhen(b.lastAt)];
+      const marks = [`${b.total} 行`, b.bad > 0 ? `${b.bad} 坏行` : '', b.garbled > 0 ? `${b.garbled} 乱码` : '', bookQuery ? `${b.hits} 命中` : '', fmtWhen(b.lastAt)];
       row.appendChild(el('div', 'bsub', marks.filter(Boolean).join(' · ')));
+      // R9 D-4 行内小钮：导出（a 直链）/ 标测试↔摘标 / 删除（当前册不显——活跃册服务端也闸死）
+      const acts = el('div', 'bacts');
+      const exp = el('a', 'bmini', '导出');
+      exp.href = '/web/export?sid=' + encodeURIComponent(b.sid);
+      exp.title = '导出本册为 TXT（[时:分] 谁：内容；工具行只记动作）';
+      acts.appendChild(exp);
+      const mark = el('button', 'bmini', b.test ? '摘标' : '标测试');
+      mark.type = 'button';
+      mark.title = b.test ? '取消测试标记' : '标记为测试册（之后可一键清）';
+      mark.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        try {
+          const r = await fetch('/web/books/mark', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid: b.sid, test: !b.test }) });
+          bookOpMsg = r.ok ? (b.test ? `已摘标：${label}` : `已标为测试册：${label}`) : `标记没成（HTTP ${r.status}）。`;
+        } catch (e) {
+          bookOpMsg = `壳连不上：${e && e.message ? e.message : e}`;
+        }
+        loadBooks();
+      });
+      acts.appendChild(mark);
+      if (b.sid !== cur) {
+        const del = el('button', 'bmini bwarn', '删除');
+        del.type = 'button';
+        del.title = '软删除本册（双声明确认后入 .trash，30 天后真删）';
+        del.addEventListener('click', (ev) => { ev.stopPropagation(); deleteBook(b, label); });
+        acts.appendChild(del);
+      }
+      row.appendChild(acts);
       if (b.sid !== cur) {
         row.addEventListener('click', () => {
           setBookNonce(nonceOfSid(b.sid));
@@ -1398,7 +1529,7 @@ async function loadBooks() {
           loadSession(true);
         });
       } else {
-        row.title = '当前册';
+        row.title = '当前册（活跃册不可删——服务端闸①）';
       }
       bookmenu.appendChild(row);
     }
