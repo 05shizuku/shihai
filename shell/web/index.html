@@ -512,6 +512,17 @@ function nonceOfSid(sid) { // 'web-<nonce>-private-companion' → '<nonce>'；�
     ? sid.slice('web-'.length, sid.length - '-private-companion'.length)
     : sid;
 }
+// R11 换轴追记：当前**查看**的册（可看任意家族）与**可聊**册（bookNonce，仅 web 家族）分离——
+// QQ 对话册经 /hook/qq 住在壳里，面板点开可看（回放/导出），但网页输入不往里说（由 QQ 消息落账）。
+let curSid = sidOf(bookNonce());
+function syncComposer() {
+  const web = curSid.startsWith('web-');
+  input.disabled = !web;
+  input.placeholder = web
+    ? '说点什么…（Enter 发送，Shift+Enter 换行）'
+    : 'QQ 册只读（由 QQ 消息落账）——点别的册切回可聊';
+}
+syncComposer(); // 初态对齐（localStorage 里的册一定是 web 家族——QQ 册不进 localStorage）
 
 function el(tag, cls, text) {
   const n = document[tag === 'text' ? 'createTextNode' : 'createElement'](tag === 'text' ? 'span' : tag);
@@ -546,7 +557,7 @@ function renderFlow(rows, meta) {
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `${meta.companionName || r.from || '同伴'} · ${fmtAt(r.at)}`));
       wrap.appendChild(el('div', 'bubble', r.text));
-      if (r.id && i === lastUserIdx) {
+      if (r.id && i === lastUserIdx && curSid.startsWith('web-')) { // 撤回只挂可聊册（QQ 册由 QQ 消息落账，网页不撤）
         // R11 §2.6④：撤回自己刚发的一条（原行在账 append-only，显示面隐藏 + 系统真话行在册）
         const wd = el('button', 'btn', '撤回');
         wd.type = 'button';
@@ -606,7 +617,7 @@ async function loadSession(force) {
   let res;
   try {
     // R9 壳批 D-1：显式带当前册（+新册/切册后 localStorage 的 nonce → sid；'' = 默认册）
-    res = await fetch(`/web/session?sid=${encodeURIComponent(sidOf(bookNonce()))}`);
+    res = await fetch(`/web/session?sid=${encodeURIComponent(curSid)}`);
   } catch (e) {
     document.getElementById('htext').textContent = '壳连不上';
     return;
@@ -661,6 +672,12 @@ function thinkingStop() {
 async function sendFlow() {
   const text = input.value.trim();
   if (!text || sending) return;
+  if (!curSid.startsWith('web-')) {
+    // R11 换轴追记：QQ 册只读——网页输入不往里说（该册由 QQ 消息落账；真话挡下，不假装发了）
+    flow.appendChild(el('div', 'sys', '这本册由 QQ 消息落账——网页上不能往里说话。想聊就点别的册，或者直接在 QQ 上说。'));
+    toBottom(true);
+    return;
+  }
   sending = true;
   sendBtn.disabled = true;
   input.value = '';
@@ -1603,7 +1620,10 @@ osAddBtn.addEventListener('click', async () => {
  * 当前册仍在账上（册列表随时切回）；新册落第一行才在盘上立文件（sessions.open 首轮开册，无空册垃圾）。 */
 document.getElementById('newbook').addEventListener('click', () => {
   if (!confirm('新起一册？当前册仍在账上（点册名可切回）。')) return;
-  setBookNonce('b' + Date.now().toString(36));
+  const nn = 'b' + Date.now().toString(36);
+  setBookNonce(nn);
+  curSid = sidOf(nn);
+  syncComposer();
   lastTotal = -1;
   loadSession(true);
 });
@@ -1631,7 +1651,7 @@ async function deleteBook(b, label) {
     try { data = await res.json(); } catch { data = null; }
     if (res.ok && data && data.ok) {
       bookOpMsg = `已删除「${label}」（${data.lines} 行 → .trash/${data.trash}）。`;
-      if (b.sid === sidOf(bookNonce())) { setBookNonce(''); lastTotal = -1; loadSession(true); }
+      if (b.sid === curSid) { setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
     } else {
       bookOpMsg = `删除被拒：${(data && data.error) || `HTTP ${res.status}`}`;
     }
@@ -1671,7 +1691,7 @@ async function purgeTestBooks(testBooks) {
     if (res.ok && data && data.ok) {
       const sk = (data.skipped || []).length;
       bookOpMsg = `清理完成：${(data.purged || []).length} 册${sk ? `，跳过 ${sk}（${(data.skipped || []).map((s) => s.why).join('；')}）` : ''}。`;
-      if (testBooks.some((b) => b.sid === sidOf(bookNonce()))) { setBookNonce(''); lastTotal = -1; loadSession(true); }
+      if (testBooks.some((b) => b.sid === curSid)) { setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
     } else {
       bookOpMsg = `清理没成：${(data && data.error) || `HTTP ${res.status}`}`;
     }
@@ -1725,7 +1745,7 @@ async function loadBooks() {
       bookmenu.appendChild(el('div', 'hint', (data && data.error) || `读不出册列表（HTTP ${res.status}）。`));
       return;
     }
-    const cur = sidOf(bookNonce());
+    const cur = curSid;
     const books = data.books || [];
     const shown = bookQuery ? books.filter((b) => b.hits > 0) : books; // 搜索时只显命中的册（命中数在 bsub）
     if (!shown.some((b) => b.sid === cur) && !bookQuery) {
@@ -1806,7 +1826,9 @@ async function loadBooks() {
       row.appendChild(acts);
       if (b.sid !== cur) {
         row.addEventListener('click', () => {
-          setBookNonce(nonceOfSid(b.sid));
+          curSid = b.sid; // R11 换轴追记：可看任意家族（qq 册只读可看不可聊——syncComposer 真话挡输入）
+          if (b.sid.startsWith('web-')) setBookNonce(nonceOfSid(b.sid));
+          syncComposer();
           lastTotal = -1;
           bookbox.open = false;
           loadSession(true);
