@@ -4,7 +4,7 @@
  *
  * 钉位（任务验收钉 + 设计稿 §8.4 附加钉）：
  *   R-1 同四元组两次跑 30 天逐位相同（C0-1）
- *   R-2 换日种子饿峰过 70 时刻跨 ≥3 小时档 + 两天曲线存在非零差段（C0-2，不是定时器）
+ *   R-2 换日种子饿峰过线时刻跨 ≥3 小时档（R11 量纲随动：判据线 70→52）+ 两天曲线存在非零差段（C0-2，不是定时器）
  *   R-3 连打 30 天五驱力不越界（C0-3；含动量/记忆库钳位）
  *   R-4 import 面零 DSH 依赖、核内随机源/时钟禁用（C0-8）
  *   R-5 正事件半存期 ≥4h、负 2-3h（Q3 拍板的不对称韧性）
@@ -105,7 +105,7 @@ function crossingHours(frames, stepMin = 1) {
   const hours = new Set()
   let prev = null
   frames.forEach((f, i) => {
-    if (prev != null && prev < 70 && f[0] >= 70) hours.add(Math.floor(((i + 1) * stepMin) / 60))
+    if (prev != null && prev < 52 && f[0] >= 52) hours.add(Math.floor(((i + 1) * stepMin) / 60)) // R11 量纲随动：基线峰值 62/56/60→38/40/44，过线判据 70→52（单漏晚 58/双漏爬坡 54→72 都能过线，档位跨 {12,13,17,18,19}）
     prev = f[0]
   })
   return hours
@@ -122,12 +122,12 @@ test('R-1 同四元组两次跑 30 天逐位相同（C0-1）', () => {
   assert.deepEqual(a.shocks, b.shocks, '每一次冲击逐位相同')
 })
 
-test('R-2 换日种子饿峰过 70 时刻跨 ≥3 小时档 + 两天曲线存在非零差段（C0-2）', () => {
+test('R-2 换日种子饿峰过线（R11 量纲随动 70→52）时刻跨 ≥3 小时档 + 两天曲线存在非零差段（C0-2）', () => {
   const seeds = [101, 202, 303, 404, 505, 606, 707]
   const allHours = new Set()
   const runs = seeds.map((sd) => runQuad(7, { seed: sd }))
   for (const r of runs) for (const h of crossingHours(r.frames)) allHours.add(h)
-  assert.ok(allHours.size >= 3, `饿峰过 70 的小时档要跨 ≥3 个，实测 ${allHours.size}（${[...allHours].sort((a, b) => a - b).join(',')}）`)
+  assert.ok(allHours.size >= 3, `饿峰过 52 的小时档要跨 ≥3 个，实测 ${allHours.size}（${[...allHours].sort((a, b) => a - b).join(',')}）`)
   // 任意两天 hunger 曲线逐分钟差值存在非零段（防退化成固定斜率锯齿）
   const f1 = runs[0].frames
   const f2 = runs[1].frames
@@ -644,8 +644,8 @@ test('30 天合成观测报告再生成（test/v2-observation.md；判官钉同�
       per[k].sum += v
       per[k].n++
     }
-    if (prevHunger < 70 && st.hunger >= 70) hourHist.set(hod, (hourHist.get(hod) || 0) + 1)
-    if (peakArmed[day] !== false && prevHunger < 70 && st.hunger >= 70) {
+    if (prevHunger < 52 && st.hunger >= 52) hourHist.set(hod, (hourHist.get(hod) || 0) + 1)
+    if (peakArmed[day] !== false && prevHunger < 52 && st.hunger >= 52) {
       da.peakHour = hod
       peakArmed[day] = false
     }
@@ -701,7 +701,7 @@ test('30 天合成观测报告再生成（test/v2-observation.md；判官钉同�
   const mainDays = dayAgg.slice(0, 30) // 末拍边界日（仅 1 拍）不进逐日表
   for (const da of mainDays) assert.ok(da.stateCapped <= 6, `状态句日帽 6（计入帽的桶实测 ${da.stateCapped}）`)
   for (const t of utterTexts) assert.ok(!/[0-9０-９]/.test(t), `零数字：${t}`)
-  assert.ok(hourHist.size >= 3, `饿峰过 70 跨小时档 ≥3（实测 ${hourHist.size}）`)
+  assert.ok(hourHist.size >= 3, `饿峰过 52 跨小时档 ≥3（实测 ${hourHist.size}）`)
   const ampDays = dayAgg.filter((da) => da.moodMax - da.moodMin > 45).length
   const meanMono = monoLens.reduce((a, b) => a + b, 0) / monoLens.length
   const avg = (x) => (x.sum / x.n).toFixed(2)
@@ -762,7 +762,7 @@ test('30 天合成观测报告再生成（test/v2-observation.md；判官钉同�
 
 ## 3. 关键阈值穿越（C0-2 不是定时器）
 
-- hunger 上穿 70（发慌线）：共 ${[...hourHist.values()].reduce((a, b) => a + b, 0)} 次，小时档分布：${dist}——跨 **${hourHist.size}** 档（钉 ≥3 ✓）
+- hunger 上穿 52（发慌线·量纲随动）：共 ${[...hourHist.values()].reduce((a, b) => a + b, 0)} 次，小时档分布：${dist}——跨 **${hourHist.size}** 档（钉 ≥3 ✓）
 - 逐日饿峰与时刻（饿峰=当日 hunger 最大值，峰时=该最大值出现的小时；上穿 70 的小时档分布见上）：
 
 | 日 | 饿峰 | 时刻 | | 日 | 饿峰 | 时刻 |
@@ -891,4 +891,23 @@ test('R10B-07（R11-G2，P3 量力件）：advance 静态基线走模块单例�
   assert.match(src, /const Bs = SADNESS_BASELINE\(nowMin\)/, 'sadness 深夜倾斜基线走单例')
   // R11R-07：删原「同参两次比对」段——同参同值对纯函数恒真，作 singleton 钉是同义反复；
   // 上方 makePeriodicBaseline 构造面计数（5 处 = 定义 + 三单例 + hunger 出口）才是结构性 singleton 钉。
+})
+
+test('R11 量纲对齐钉：饱餐日谷→峰段实现斜率 ≤7/h（餐间斜率 13/h 是 v1 两倍——基线峰值 62/56/60 → 38/40/44 回 v1 量纲，维护者拍板）', () => {
+  // σ=0（量基线形状，噪声不算斜率）；runQuad(2) 两天全饱餐（d=0,1 无漏餐——buildScenario 的
+  // missAll 在 d%9===5、missDinner 在 d%4===3）；量早饭谷（9:15）→ 午餐峰前（10:45）最陡段。
+  const r = runQuad(2, { seed: 101, cfg: { hunger: { sigma: 0 } } })
+  const fs = r.frames
+  let worst = 0
+  for (const d of [0, 1]) {
+    const base = d * 1440
+    const seg = fs.slice(base + 555, base + 646).map((f) => f[0]) // 9:15..10:45
+    const amp = Math.max(...seg) - Math.min(...seg)
+    const slope = amp / 1.5
+    if (slope > worst) worst = slope
+  }
+  assert.ok(worst <= 7 + 1e-9, `饱餐日谷→峰段实现斜率 ${worst.toFixed(2)}/h 应 ≤7（量纲回 v1——旧峰 62/56/60 同口径 13+/h）`)
+  // 饱餐日峰值也钉住：峰应在 38~48 带（44 锚 + OU 惯性），不再摸 60+（旧量纲）
+  const dayPeak = Math.max(...fs.slice(0, 1440).map((f) => f[0]))
+  assert.ok(dayPeak <= 48 + 1e-9, `饱餐日 hunger 峰 ${dayPeak.toFixed(1)} 应 ≤48（旧量纲 60+）`)
 })

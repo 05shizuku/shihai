@@ -126,7 +126,7 @@ test('K-1 现役 v1 config 不改一字 → v2 形状逐项消化 + 纯函数（
   assert.equal(out.tiers.meal.three.fill, 15)
   assert.equal(out.tiers.meal.sip.fill, 5)
   assert.equal(out.tiers.meal.sip.mood, 0)
-  assert.equal(out.tiers.meal.feast.fill, 40) // v2 默认档未被破坏（数据键共存）
+  assert.equal(out.tiers.meal.feast.fill, 14) // v2 默认档未被破坏（数据键共存）——R11 量纲随动后 feast 默认 14（旧 40）
   assert.deepEqual(out.tiers.topup, mergeV2Cfg(null).tiers.topup) // topup 档默认原样
   // sleep 同形状透传；maxCatchUpHours(12h) → maxTickMinutes(720min)
   assert.deepEqual(out.sleep, { start: '00:00', end: '08:00' })
@@ -197,8 +197,10 @@ test('K-3 行为·饭钱档位：v1 tierKey 直查消化表（fill/mood 照抄�
   const sip = run1('sip').state
   assert.ok(sip.hunger > 43 && sip.hunger < 46, `sip fill=5（实测 ${sip.hunger.toFixed(2)}）`)
   assert.equal(sip.echoPos, 0, 'sip（只喝到点水）mood=0，承 v1')
-  const feast = run1('feast').state // v1 config 无 feast 键 → fallback cfg.tiers.meal.full = v1 的 40
-  assert.ok(feast.hunger > 7.5 && feast.hunger < 12, `feast fallback 落 v1 full=40（实测 ${feast.hunger.toFixed(2)}；若错落 v2 默认 30 会停在 ~20）`)
+  const feast = run1('feast').state // feast 是 v2 原生键（数据键共存）→ 直查落 v2 默认档 14（R11 量纲随动；旧 40）
+  assert.ok(feast.hunger > 33 && feast.hunger < 39, `feast 落 v2 默认档 14（实测 ${feast.hunger.toFixed(2)}；50−14±回归）`)
+  const unknown = run1('banquet').state // 完全无名的键 → fallback cfg.tiers.meal.full = v1 的 40
+  assert.ok(unknown.hunger > 7.5 && unknown.hunger < 12, `无名键 fallback 落 v1 full=40（实测 ${unknown.hunger.toFixed(2)}）`)
 })
 
 test('K-4 行为·睡眠窗透传：v1 sleep 23:00–08:00 → 窗内回血，00:00 窗对照在 23:30 照掉', () => {
@@ -289,7 +291,7 @@ test('K-7 坏配置不炸：非对象/cfg.v2 坏形/坏槽坏档/坏数字 → �
   assert.equal(badSlots.meals.windowMinutes, 60, '窗默认（本组无有效槽可取最大）')
   assert.equal(mergeV2Cfg({ meals: [{ id: 'lunch', at: '25:00' }] }).meals.lunch, '11:30', '全槽无效 → 该槽落默认')
   assert.equal(badSlots.tiers.meal.seven.fill, 30, '有效档照收')
-  assert.equal(badSlots.tiers.meal.full.fill, 30, 'fill 无效的档整条跳过 → full 落 v2 默认 30（v1 的 40 只经有效档覆盖，见 K-1）')
+  assert.equal(badSlots.tiers.meal.full.fill, 10, 'fill 无效的档整条跳过 → full 落 v2 默认 10（R11 量纲随动，旧 30；v1 的 40 只经有效档覆盖，见 K-1）')
   assert.equal(badSlots.sleep.start, '00:00', 'sleep 非法字段跳过走默认')
   assert.equal(badSlots.sleep.end, '8:00', '8:00（分钟一位）合法收下且原样透传（宽松 parseHHMM 口径承 v1；消化层不重写用户字符串）')
   // 已知边界（记因，非病）：cfg.v2 面是 v2 形状专用，v1 数组形状塞进 cfg.v2 会按 deepInto 整替换——

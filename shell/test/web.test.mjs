@@ -1259,7 +1259,12 @@ test('R11 urge 只读页钉（§2.5）：GET /web/urge → 未配置=人话空�
   mkdirSync(dirname(lampPath), { recursive: true })
   writeServiceToken(home)
   const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
-  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}), urgeStatePath: lampPath }, 0o600)
+  // R11 拆弹（第三颗，时间敏感）：灯窗动态钉在「当前时刻 ±1h」——parseUrge 的时段双保险
+  // 默认 07:30–23:30，夜里（23:30 后）跑本钉时灯被「不在灯时段里」拒掉（00:14 实爆）。
+  const wStart = new Date(Date.now() - 60 * 60 * 1000)
+  const wEnd = new Date(Date.now() + 60 * 60 * 1000)
+  const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}), urgeStatePath: lampPath, lampWindowStart: hhmm(wStart), lampWindowEnd: hhmm(wEnd) }, 0o600)
   atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
   const shell = await startShell({ home, port: 0, echo: false })
   try {

@@ -361,22 +361,25 @@ export const DEFAULTS_V2 = {
     praise: { mood: 12, anger: -8, sadness: -5 }, // §5.2（承 v1 方向）
     insult: { mood: -10, anger: 18 },
     sadEvent: { mood: -14, sadness: 15 },
-    meal: { energy: 6, calmAnger: -5, calmSadness: -3, calmFillAtLeast: 30 }, // §6 行八（fill≥30 才解）
+    meal: { energy: 6, calmAnger: -5, calmSadness: -3, calmFillAtLeast: 10 }, // §6 行八（fill≥10 才解——R11 量纲随动：餐 fill 40/30/15→14/10/5，阈值随动 30→10）
     topup: { energy: 4, calmAnger: -3 }, // §6 行九（sadness −档位半）
   },
   tiers: {
     meal: {
-      feast: { fill: 40, mood: 6 },
-      full: { fill: 30, mood: 4 },
-      light: { fill: 15, mood: 2 },
-      snack: { fill: 5, mood: 0 }, // 身体 v2 V2-1 仲裁补（R1）：承 v1「只喝到点水」mood=0（§5.2 +2~6 按档）
+      // R11 量纲随动：餐 fill 40/30/15/5 → 14/10/5/2（旧值是 v1 量纲遗产——在峰 38~44 的新量纲里
+      // 一口吃穿全量程，餐后 OU 回弹爬升 18/h 成了餐间斜率大头；fill 落到谷附近，回弹归位）
+      feast: { fill: 14, mood: 6 },
+      full: { fill: 10, mood: 4 },
+      light: { fill: 5, mood: 2 },
+      snack: { fill: 2, mood: 0 }, // 身体 v2 V2-1 仲裁补（R1）：承 v1「只喝到点水」mood=0（§5.2 +2~6 按档）
     },
-    // v1 TOPUP_TIERS 原样收编（body.js L297–302）
+    // v1 TOPUP_TIERS 收编（body.js L297–302）——R11 量纲随动：fill 45/30/18/8 → 14/10/6/3、
+    // min 10/3/0.5 → 8/2.4/0.4（同因子；「一大勺/一勺/半勺/一点」的档名与阶梯语义不变）
     topup: [
-      { min: 10, fill: 45, mood: 12, label: '一大勺' },
-      { min: 3, fill: 30, mood: 8, label: '一勺' },
-      { min: 0.5, fill: 18, mood: 5, label: '半勺' },
-      { min: 0.01, fill: 8, mood: 3, label: '一点' },
+      { min: 8, fill: 14, mood: 12, label: '一大勺' },
+      { min: 2.4, fill: 10, mood: 8, label: '一勺' },
+      { min: 0.4, fill: 6, mood: 5, label: '半勺' },
+      { min: 0.01, fill: 3, mood: 3, label: '一点' },
     ],
   },
 }
@@ -555,13 +558,16 @@ function hungerBaseline(cfgM, appetite, eatenSet, dayKeyStr, nowMin) {
   const win = Number(cfgM.windowMinutes) > 0 ? Number(cfgM.windowMinutes) : 60
   const grace = Number(cfgM.graceMinutes) >= 0 ? Number(cfgM.graceMinutes) : 5
   const slots = [
-    { id: 'breakfast', min: parseHHMM(cfgM.breakfast), peak: 62, trough: 22 },
-    { id: 'lunch', min: parseHHMM(cfgM.lunch), peak: 56, trough: 26 },
-    { id: 'dinner', min: parseHHMM(cfgM.dinner), peak: 60, trough: 28 },
+    // R11 量纲对齐（维护者拍板）：餐前峰 62/56/60 → 38/40/44——v2 的餐间斜率 13/h 是 v1 两倍，
+    // 基线整体降档回 v1 量纲（辅助锚随动：03:00 50→30、06:30 58→36、15:00 42→34、23:00 40→32）。
+    // 发慌线（核 70）不动：吃饱日峰 38~44 不再日日过线，漏餐手术（+14 逐级抬升）仍是越线的物理来源。
+    { id: 'breakfast', min: parseHHMM(cfgM.breakfast), peak: 38, trough: 30 },
+    { id: 'lunch', min: parseHHMM(cfgM.lunch), peak: 40, trough: 32 },
+    { id: 'dinner', min: parseHHMM(cfgM.dinner), peak: 44, trough: 34 },
   ]
   const pts = [
-    [180, 50 * a], // 03:00（夜爬中段）
-    [390, 58 * a], // 06:30（晨峰前）
+    [180, 30 * a], // 03:00（夜爬中段）
+    [390, 36 * a], // 06:30（晨峰前）
   ]
   let lift = 0
   for (const s of slots) {
@@ -576,9 +582,9 @@ function hungerBaseline(cfgM, appetite, eatenSet, dayKeyStr, nowMin) {
       pts.push([s.min + 45, Math.min(90, s.peak * a + lift + 14)])
       lift += 14
     }
-    if (s.id === 'lunch' && eaten) pts.push([900, 42 * a + lift * 0.5]) // 15:00 下午茶小平台
+    if (s.id === 'lunch' && eaten) pts.push([900, 34 * a + lift * 0.5]) // 15:00 下午茶小平台
   }
-  pts.push([1380, 40 * a + lift]) // 当日 23:00（带全天漏餐抬升；与下方环绕锚共用，零重复 x）
+  pts.push([1380, 32 * a + lift]) // 当日 23:00（带全天漏餐抬升；与下方环绕锚共用，零重复 x）
   return makePeriodicBaseline(pts)
 }
 

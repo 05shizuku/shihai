@@ -787,8 +787,19 @@ export function apply(ctx, baseConfig = {}) {
       },
       heartbeat: {
         tickMs,
-        lastAt: lastTickAt ? new Date(lastTickAt).toISOString() : null,
-        ageMs: lastTickAt ? now - lastTickAt : null,
+        // R11 判据同步（维护者「lastTick 语义 bug」）：v2 记时 = state.atMs（dayKey 辅）——
+        // tick 在壳侧托管拓扑下跑时，本宿主的内存 lastTickAt 是死的，面板曾据此误报「没在跳」。
+        // lastAt/ageMs 改读**共享 state 的 atMs**（谁 tick 谁写，唯一事实源）；宿主自己的 tick
+        // 遥测挪到 hostTickAt（陈旧不算病，只是「本宿主没在 tick」的如实记）。
+        lastAt: (() => {
+          const at = Number(st?.atMs) || Date.parse(st?.lastTick ?? '') || 0
+          return at ? new Date(at).toISOString() : null
+        })(),
+        ageMs: (() => {
+          const at = Number(st?.atMs) || Date.parse(st?.lastTick ?? '') || 0
+          return at ? now - at : null
+        })(),
+        hostTickAt: lastTickAt ? new Date(lastTickAt).toISOString() : null,
         nextAt: nextTickAt ? new Date(nextTickAt).toISOString() : null,
         lastError: lastTickError || null,
       },

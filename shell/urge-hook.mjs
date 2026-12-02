@@ -99,7 +99,12 @@ export function createUrgeHook({ cfg = {}, bus, sessions = null, proactive = nul
       return { fired: false, why: '壳锁已不在手——灯钩子自停（不留悬空拍）。' }
     }
     const lamp = readJsonSafe(lampPath, null)
-    const sig = parseUrge(lamp, now(), { urgeFreshMs: freshMs })
+    // R11：灯窗透传（与 /web/urge 同款——parseUrge 的时段双保险跟随壳配置的 lampWindow*，未配置回退档）
+    const sig = parseUrge(lamp, now(), {
+      urgeFreshMs: freshMs,
+      ...(cfg && cfg.lampWindowStart !== undefined ? { lampWindowStart: cfg.lampWindowStart } : {}),
+      ...(cfg && cfg.lampWindowEnd !== undefined ? { lampWindowEnd: cfg.lampWindowEnd } : {}),
+    })
     if (!sig.ok) return { fired: false, why: `灯不接：${sig.why}` }
     const token = sig.urge.token
     if (readConsumed(shellDir)[token]) return { fired: false, why: '同票已消费（不二叫，reach lastUrgeToken 同款）。' }

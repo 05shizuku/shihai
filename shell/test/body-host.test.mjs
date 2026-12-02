@@ -404,14 +404,14 @@ test('R9 加饭检测：余额涨 → topup 事件喂核 → topUpCount+1 + mood
     writeUsageFile(fx.home, 12.5)
     const r1 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} }) // 基准落盘拍（第一次看到不触发）
     assert.equal(r1.state.topUpCount, 18)
-    // 涨 3 元（TEST_ 夹具值）→ 下一拍认出加饭（v1 applyTopUp 语义由核走：min:3 档 → fill 30 / mood 8 / 一勺）
+    // 涨 3 元（TEST_ 夹具值）→ 下一拍认出加饭（v1 applyTopUp 语义由核走：min:2.4 档 → fill 10 / mood 8 / 一勺——R11 量纲随动）
     writeUsageFile(fx.home, 15.5)
     const r2 = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
     assert.ok(r2.events.some((e) => e.t === 'topup' && e.amount === 3), 'topup 事件已喂核（amount=涨额）')
     assert.equal(r2.state.topUpCount, 19, 'topUpCount +1')
     assert.equal(r2.state.lastTopUp.amount, 3, 'lastTopUp.amount=涨额')
     assert.equal(r2.state.lastTopUp.tierLabel, '一勺', '档位标签（v1 TOPUP_TIERS 收编进核）')
-    assert.equal(r2.state.lastTopUp.fill, 30, '档位 fill（min:3 档 → 30）')
+    assert.equal(r2.state.lastTopUp.fill, 10, '档位 fill（min:2.4 档 → 10——R11 量纲随动，旧 30）')
     assert.ok(r2.state.echoPos > 0, 'mood 正冲进 echo 库（Q3 机制载体）')
     assert.ok(r2.state.mood > r1.state.mood + 5, '显示读数 mood 正冲可见（tier.mood=8 − 弹簧小动）')
     assert.equal(r2.state.lastMeal.tier, 'topup', '加饭也记 lastMeal（核内口径）')

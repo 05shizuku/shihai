@@ -974,7 +974,14 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       if (lampPath) {
         const raw = readJsonSafe(lampPath, null)
         lamp.exists = raw != null
-        const sig = parseUrge(raw, Date.now(), { urgeFreshMs: URGE_FRESH_MS })
+        // R11 修（第三颗定时炸弹）：灯窗透传——parseUrge 的时段双保险此前恒用回退档（07:30–23:30），
+        // 夜里跑面板/测试时灯被「不在灯时段里」拒掉（lit:false）。壳配置的 lampWindow* 现在透传进
+        // 裁决器（配置驱动，与 urge-hook 的口径对齐由配置说了算）；未配置照旧回退档。
+        const sig = parseUrge(raw, Date.now(), {
+          urgeFreshMs: URGE_FRESH_MS,
+          ...(cfg && cfg.lampWindowStart !== undefined ? { lampWindowStart: cfg.lampWindowStart } : {}),
+          ...(cfg && cfg.lampWindowEnd !== undefined ? { lampWindowEnd: cfg.lampWindowEnd } : {}),
+        })
         lamp.lit = sig.ok === true
         lamp.why = String(sig.why ?? '')
         if (raw && typeof raw === 'object') {

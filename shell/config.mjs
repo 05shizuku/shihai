@@ -89,7 +89,7 @@ function defaultChannels() {
 export function sanitizeConfig(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const notes = []
-  const known = ['v', 'port', 'transport', 'urgeStatePath', 'channels', 'compaction', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches']
+  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches']
   const ignored = Object.keys(src).filter((k) => !known.includes(k))
   if (ignored.length) notes.push(`config 未认得的键（忽略）：${ignored.join('、')}`)
   const comp = src.compaction && typeof src.compaction === 'object' ? src.compaction : {}
@@ -132,6 +132,10 @@ export function sanitizeConfig(raw) {
     port: Math.max(0, Math.min(65535, num(src.port, SHELL_DEFAULT_PORT))),
     transport: String(src.transport ?? 'dsh').trim() || 'dsh', // 批 C 消费（桥 transport 指向），本批只存
     urgeStatePath: String(src.urgeStatePath ?? '').trim(), // 批 C 消费（urge 灯钩子），本批只存
+    // R11：灯窗透传（parseUrge 时段双保险的配置口——web /web/urge 与 urge-hook 消费；垃圾值由
+    // reach.js lampWindowMinutes 回退安全默认，这里原样透传不做时刻校验）
+    lampWindowStart: String(src.lampWindowStart ?? '').trim(),
+    lampWindowEnd: String(src.lampWindowEnd ?? '').trim(),
     channels,
     compaction: {
       thresholdRatio: Math.min(0.99, Math.max(0.1, num(comp.thresholdRatio, COMPACTION_DEFAULTS.thresholdRatio))),
