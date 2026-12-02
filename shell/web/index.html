@@ -323,6 +323,7 @@
 <details id="dash">
   <summary class="btn" title="通道仪表盘（R9 A线 M0-1 唯一配置入口）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
   <div class="pane">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="cbtn ghost" id="dashclose" type="button" title="收起面板">✕ 收起</button></div>
     <details class="helpbox">
       <summary>ⓘ 这张仪表盘怎么读（点开说明）</summary>
       <div class="hint">★主力 = 失败转移链的链首（链序即备份序）。「设为主力 / 换模型 / 加通道 / 换 key」<b>先发一个最小请求验证再落盘</b>（M0-3 切换即测试——败则不保存，原值未动），通过即写 <code>config.json</code> <b>热生效</b>（不重启壳）。模型下拉由壳代理该 API 的 <code>/models</code>（缓存 10 分钟，可在下拉里刷新）。<b>健康徽章四态</b>：●通（附延迟）/ ◐冷却中 / ✗不可用（人话原因）/ ○未测——「配了」只是静态事实，健康只认测试结果（10 分钟缓存，徽章可点「测试」随时重测）。延迟 = 该通道最后一次调用的实测耗时（账上真话）。deepseek 卡的余额走官方 <code>/user/balance</code>（M-6）；其它通道没有余额端点，显「—」。凭证标「同源」的通道 key 住 DSH 侧 <code>.credentials.yaml</code>（只读）——轮换在 DSH 侧做，壳下一拍即用；本地通道的卡片内有「轮换密钥」折叠。每次换 key / 换模型 / 设主力都在 <code>audit.jsonl</code> 记一行（时间·通道·动作·from→to，记动作不记值）。</div>
@@ -1113,7 +1114,7 @@ dashPanel.addEventListener('toggle', () => { if (dashPanel.open) loadChannels();
  * expandKeyRotate 一并删除，⚙ 菜单只留 m-dash（契约：旧入口 30 天兼容跳转后移除）。 */
 const gear = document.getElementById('gear');
 function openDash(toggle) {
-  const next = toggle ? !dashPanel.open : true; // 主入口可开合；旧入口（toggle=false）只开不关——跳转语义
+  const next = toggle === undefined ? !dashPanel.open : (toggle ? !dashPanel.open : true); // 主入口可开合；旧入口（toggle=false）只开不关——跳转语义
   dashPanel.open = next;
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
   return next;
@@ -1124,7 +1125,8 @@ function expandKeyRotate() {
   const rot = chanRows.querySelector('.crow details.rotate');
   if (rot) rot.open = true;
 }
-document.getElementById('m-dash').addEventListener('click', () => { if (openDash(true)) loadChannels(); });
+document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) loadChannels(); });
+document.getElementById('dashclose').addEventListener('click', () => { dashPanel.open = false; });
 // M0-1 旧入口兼容（30 天，2027-01-01 移除）：跳转 = 打开唯一面板 + 按旧语义展开对应功能
 
 /* +新册（§2.1 高频动作）：确认后换新 nonce（b<时间36进制>）→ localStorage → 重放（空册）。
