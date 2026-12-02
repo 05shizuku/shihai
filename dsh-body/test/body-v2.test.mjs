@@ -880,3 +880,15 @@ test('R9 观察环 ⑤：观察如实——missed 冲击当拍 histA/histS 记�
   assert.equal(state.histS[state.histS.length - 1].v, state.sadness)
   assert.equal(state.histM[state.histM.length - 1].v, state.mood)
 })
+
+test('R10B-07（R11-G2，P3 量力件）：advance 静态基线走模块单例（每拍重建收口）——源码断言 tick 内不再重建 PCHIP；hunger 漏餐手术基线维持每拍（记因见核头注）', () => {
+  const src = readFileSync(fileURLToPath(new URL('../lib/body-v2.mjs', import.meta.url)), 'utf8')
+  const hits = src.match(/makePeriodicBaseline\(/g) ?? []
+  assert.equal(hits.length, 5, `PCHIP 构造面只剩 5 处：定义本身 + 三个模块单例 + hungerBaseline 出口（实得 ${hits.length}）`)
+  assert.equal(src.match(/function makePeriodicBaseline\(points\)/g)?.length, 1, '定义唯一')
+  assert.match(src, /const Be = asleep \? cfg\.energy\.baselineInSleep : ENERGY_BASELINE\(nowMin\)/, 'energy 醒段走单例（同锚点表同纯函数，逐位零语义）')
+  assert.match(src, /const Ba = ANGER_BASELINE\(nowMin\)/, 'anger 贴地基线走单例')
+  assert.match(src, /const Bs = SADNESS_BASELINE\(nowMin\)/, 'sadness 深夜倾斜基线走单例')
+  // R11R-07：删原「同参两次比对」段——同参同值对纯函数恒真，作 singleton 钉是同义反复；
+  // 上方 makePeriodicBaseline 构造面计数（5 处 = 定义 + 三单例 + hunger 出口）才是结构性 singleton 钉。
+})

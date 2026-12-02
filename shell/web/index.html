@@ -123,6 +123,16 @@
     font-size:12px; color:var(--ink); }
   #osrules .ossences label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
   #osrules .ossences input { accent-color:var(--acc); }
+  /* R11 §2.5：Urge 灯 / 桥状态只读面板（照 #osrules 面板家族形状） */
+  #urge, #bridge { position:fixed; top:58px; right:12px; z-index:25; }
+  #urge > summary, #bridge > summary { display:none; }
+  #urge .pane, #bridge .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
+    background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  #urge .hint, #bridge .hint { font-size:11px; color:var(--dim); line-height:1.55; margin-bottom:6px; }
+  #bar #photo { flex:none; font-size:15px; padding:5px 10px; }
+  /* R11 M-1：同源池行头（折叠开合；成员卡 .crow 照旧） */
+  .poolhead { cursor:pointer; }
+  .poolhead .poolname { font-size:12.5px; color:#9fb3ff; font-weight:600; }
   #osrules .ostext-pre { white-space:pre-wrap; font-size:11.5px; line-height:1.6; color:#dfe6ff;
     word-break:break-word; border:1px solid var(--line); border-radius:9px; padding:8px;
     background:rgba(255,255,255,.03); max-height:220px; overflow-y:auto; scrollbar-width:thin; }
@@ -347,6 +357,9 @@
       <button class="menuitem" id="m-dash" type="button" title="唯一配置入口（M0-1 两页合一）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带余额。写 config.json，热生效不重启壳">通道仪表盘</button>
       <!-- R9 D-3 第二步：OS 规则编辑器入口（规则是数据，编译器住服务侧——本页只追记与预览） -->
       <button class="menuitem" id="m-osrules" type="button" title="OS 规则编辑器（R9 D-3 第二步）：规则列表（append-only 全量回放）+ 新增追记（source 服务端写死 web-panel）+ 当前编译预览——schema 与编译都在服务侧（§4.2 接口唯一）">OS 规则</button>
+      <!-- R11 §2.5：urge 灯 / 桥状态只读页入口（v1 只读，D0-4 家族——改配置去 DSH/amikar 侧） -->
+      <button class="menuitem" id="m-urge" type="button" title="Urge 灯只读页（R11 §2.5，v1 只读）：灯态/最近点亮/今日消费——改 urge 配置去 DSH/amikar 侧（D0-4）">Urge 灯</button>
+      <button class="menuitem" id="m-bridge" type="button" title="桥状态只读页（R11 §2.5，v1 只读）：代理识海服务 /dsh-qq-bridge/status——过渡期如实显示 DSH 侧真话，换跑道后自动活">桥状态</button>
     </div>
   </details>
 </div>
@@ -437,7 +450,26 @@
     <div class="kmsg" id="os-msg"></div>
   </div>
 </details>
+<!-- R11 §2.5（2026-12-02）：Urge 灯 / 桥状态只读面板（#dash 面板家族形状；v1 只读，D0-4 家族） -->
+<details id="urge">
+  <summary class="btn">Urge 灯</summary>
+  <div class="pane">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="cbtn ghost" id="urgeclose" type="button" title="收起面板">✕ 收起</button></div>
+    <div id="urgebody"><div class="hint">展开后读灯态…</div></div>
+    <div class="kmsg" id="urge-msg"></div>
+  </div>
+</details>
+<details id="bridge">
+  <summary class="btn">桥状态</summary>
+  <div class="pane">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="cbtn ghost" id="bridgeclose" type="button" title="收起面板">✕ 收起</button></div>
+    <div id="bridgebody"><div class="hint">展开后读桥状态…</div></div>
+    <div class="kmsg" id="bridge-msg"></div>
+  </div>
+</details>
 <div id="bar">
+  <button id="photo" type="button" title="发图（R11 D-5：图落壳自己家，对话里只带 [图:路径] 占位——图片本体零字节进模型载荷）">📷</button>
+  <input id="photofile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none">
   <textarea id="in" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
   <button id="send">送出</button>
 </div>
@@ -454,6 +486,7 @@ const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').match
 if (coarse) input.placeholder = '说点什么…（按「送出」发送）';
 let sending = false;
 let lastTotal = -1;
+let sendAbort = null; // R11 §2.6②：当前在途 /chat 的 AbortController（停止生成 v1——只断前端等待）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -503,12 +536,35 @@ function renderFlow(rows, meta) {
   // 乱码行本身照常在上面的流里原样回放（不删不遮，账不撒谎）。判定口径在服务端（U+FFFD / 连续 ?）。
   if (Number(meta.garbled) > 0) flow.appendChild(el('div', 'banner', `册尾有 ${meta.garbled} 行乱码（判定：含 U+FFFD 或连续 ?——原样在账上，不删不遮，账不撒谎）。`));
   if (!rows.length) flow.appendChild(el('div', 'sys', '（还没有对话——说第一句吧。）'));
-  for (const r of rows) {
+  let lastUserIdx = -1; // R11 §2.6④：撤回按钮只挂自己刚发的一条（最后一条 user 行）
+  rows.forEach((r, idx) => { if (r.kind === 'user') lastUserIdx = idx; });
+  for (const [i, r] of rows.entries()) {
     if (r.kind === 'user') {
       const row = el('div', 'row me');
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `${meta.companionName || r.from || '同伴'} · ${fmtAt(r.at)}`));
       wrap.appendChild(el('div', 'bubble', r.text));
+      if (r.id && i === lastUserIdx) {
+        // R11 §2.6④：撤回自己刚发的一条（原行在账 append-only，显示面隐藏 + 系统真话行在册）
+        const wd = el('button', 'btn', '撤回');
+        wd.type = 'button';
+        wd.title = '撤回这条（只许撤自己刚发的——原行在账不删，显示面隐藏；账本不受影响）';
+        wd.addEventListener('click', async () => {
+          if (!confirm('撤回你刚发的这条？\n原行在账不删（append-only），显示面隐藏；账本不受影响。')) return;
+          try {
+            const res = await fetch('/web/session/withdraw', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: r.id, ...(bookNonce() ? { book: bookNonce() } : {}) }) });
+            let data = null;
+            try { data = await res.json(); } catch { data = null; }
+            if (res.status === 401) { flow.appendChild(el('div', 'sys', '会话过期：带 ?token= 重开本页。')); toBottom(true); return; }
+            if (!data || data.ok !== true) { flow.appendChild(el('div', 'sys', (data && data.error) || `没撤成（HTTP ${res.status}）。`)); toBottom(true); return; }
+          } catch (e) {
+            flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
+            toBottom(true);
+          }
+          await loadSession(true);
+        });
+        wrap.appendChild(wd);
+      }
       row.appendChild(wrap);
       flow.appendChild(row);
     } else if (r.kind === 'assistant') {
@@ -571,12 +627,22 @@ async function loadSession(force) {
   renderFlow(data.rows || [], data);
 }
 
-/* R9 壳批 D-1 生成中指示（§2.6①）：请求未回 = 生成中——「正在想… Ns」如实走表，回话即收。 */
+/* R9 壳批 D-1 生成中指示（§2.6①）：请求未回 = 生成中——「正在想… Ns」如实走表，回话即收。
+ * R11 §2.6② 停止生成 v1：生成中给一颗「停止等待」——abort 前端 fetch（停止等待 ≠ 杀死她：
+ * 服务端在途轮照常落账，册里刷新可见；壳侧真正中止模型调用是 v1.5）。 */
 let thinkingTimer = null;
 function thinkingStart() {
   const t0 = Date.now();
   const box = document.getElementById('thinking');
-  const tick = () => { box.textContent = `正在想… ${Math.round((Date.now() - t0) / 1000)}s`; };
+  const txt = el('span', '', '');
+  const stop = el('button', 'btn', '停止等待');
+  stop.type = 'button';
+  stop.title = '停止等待（v1 口径：只断前端的等待——这轮答完仍会落账，册里可见）';
+  stop.addEventListener('click', () => { if (sendAbort) { try { sendAbort.abort(); } catch { /* 已断就算了 */ } } });
+  const tick = () => { txt.textContent = `正在想… ${Math.round((Date.now() - t0) / 1000)}s`; };
+  box.textContent = '';
+  box.appendChild(txt);
+  box.appendChild(stop);
   box.style.display = 'block';
   tick();
   clearInterval(thinkingTimer);
@@ -599,6 +665,7 @@ async function sendFlow() {
   input.style.height = 'auto';
   try { sessionStorage.setItem(DRAFT_LS, ''); } catch { /* 同上 */ }
   thinkingStart();
+  sendAbort = new AbortController(); // R11 §2.6②：停止生成 v1——前端 abort 断等待（服务端在途轮照常落账）
   // 乐观上屏：自己的话先进流；权威回放随后覆盖（盘上是唯一事实）
   const row = el('div', 'row me');
   const wrap = el('div', 'wrap');
@@ -613,6 +680,7 @@ async function sendFlow() {
       headers: { 'content-type': 'application/json' },
       // R9 壳批 D-1：book = 当前册 nonce（'' = 默认册，不带字段）——server.mjs 追加段拼 channel
       body: JSON.stringify({ text, scene: SCENE, ...(bookNonce() ? { book: bookNonce() } : {}) }),
+      signal: sendAbort.signal,
     });
     const json = await res.json();
     if (!json || json.ok !== true) {
@@ -627,15 +695,61 @@ async function sendFlow() {
       toBottom(true);
     }
   } catch (e) {
-    flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
-    toBottom(true);
+    if (e && e.name === 'AbortError') {
+      // R11 §2.6②：停止等待的真话——她没被打断，这轮答完仍落账（回放见）
+      flow.appendChild(el('div', 'sys', '已停止等待——这轮答完仍会落账，册里刷新可见（服务端在途轮不中断，v1 口径）。'));
+      toBottom(true);
+    } else {
+      flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
+      toBottom(true);
+    }
   }
+  sendAbort = null;
   thinkingStop();
   sending = false;
   sendBtn.disabled = false;
   input.focus();
   await loadSession(true); // 回话落账后以盘上账为准整册重放（工具行/系统行一并回真话）
 }
+
+/* R11 D-5 ③：发图——选择图片 → POST /web/photo 落壳自己家（photos/）→ [图:路径] 占位进输入框
+ * （随下一条消息发出；图片本体零字节进模型载荷——D-5 图片纪律）。 */
+const photoBtn = document.getElementById('photo');
+const photoFile = document.getElementById('photofile');
+photoBtn.addEventListener('click', () => photoFile.click());
+async function uploadPhoto(f) {
+  if (!f) return;
+  photoBtn.disabled = true;
+  try {
+    const res = await fetch('/web/photo', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (res.status === 401) { flow.appendChild(el('div', 'sys', '会话过期：带 ?token= 重开本页。')); toBottom(true); return; }
+    if (!data || data.ok !== true) { flow.appendChild(el('div', 'sys', (data && data.error) || `图没存上（HTTP ${res.status}）。`)); toBottom(true); return; }
+    input.value = (input.value ? input.value + ' ' : '') + data.placeholder;
+    input.focus();
+  } catch (e) {
+    flow.appendChild(el('div', 'sys', `壳连不上：${e && e.message ? e.message : e}`));
+    toBottom(true);
+  } finally { photoBtn.disabled = false; }
+}
+photoFile.addEventListener('change', async () => {
+  const f = photoFile.files && photoFile.files[0];
+  photoFile.value = '';
+  await uploadPhoto(f);
+});
+/* R11R-08（§2.6③「粘贴/选择」的粘贴半边）：贴图直接走同一条落盘通道。 */
+input.addEventListener('paste', (ev) => {
+  const items = (ev.clipboardData && ev.clipboardData.items) || [];
+  for (const it of items) {
+    if (it.type && it.type.indexOf('image/') === 0) {
+      ev.preventDefault();
+      const f = it.getAsFile();
+      if (f) uploadPhoto(f);
+      break;
+    }
+  }
+});
 
 async function pollHealth() {
   try {
@@ -1125,6 +1239,20 @@ function chanRow(ch) {
   return wrap;
 }
 
+/* R11 M-1：同源池行头（点开/收起成员卡——成员卡由 loadChannels 挂 data-pool + 默认 display:none）。 */
+function poolHead(ref, count) {
+  const head = el('div', 'crow poolhead');
+  head.appendChild(el('span', 'oskind', '池'));
+  head.appendChild(el('span', 'poolname', `${ref} 池×${count}（轮换）`));
+  head.appendChild(el('span', 'hint', '同源 key 池（.credentials.yaml 只读，轮换在 DSH 侧）——点行头开/收成员卡'));
+  let open = false;
+  head.addEventListener('click', () => {
+    open = !open;
+    for (const card of poolCards.get(ref) || []) card.style.display = open ? '' : 'none';
+  });
+  return head;
+}
+
 async function loadChannels() {
   if (dashLoading) return;
   dashLoading = true;
@@ -1140,7 +1268,39 @@ async function loadChannels() {
     }
     const rows = data.channels || [];
     if (!rows.length) { chanRows.appendChild(el('div', 'hint', 'config 里还没有通道。')); return; }
-    for (const row of rows) chanRows.appendChild(chanRow(row));
+    // R11 M-1 轮换折叠（缺口 #10）：同源池归组——credentialRef 相同且 ≥2 条折成一池
+    // （「<ref> 池×N（轮换）」行头，点开/收起成员卡）；本地通道与单条同源照旧平铺。
+    // 纯显示层归组：数据面零变化，池内保持原相对顺序（数组序即 failover 链序，归组不打乱链序）。
+    const pools = new Map(); // ref -> [row,...]（同源 ≥2 才成池）
+    for (const row of rows) {
+      const ref = String(row.credentialRef ?? '').trim();
+      if (ref) {
+        if (!pools.has(ref)) pools.set(ref, []);
+        pools.get(ref).push(row);
+      }
+    }
+    const poolCards = new Map(); // ref -> [成员卡,...]（行头开合的面）
+    const poolDone = new Set();
+    for (const row of rows) {
+      const ref = String(row.credentialRef ?? '').trim();
+      const members = ref ? pools.get(ref) : null;
+      if (members && members.length >= 2) {
+        if (poolDone.has(ref)) continue;
+        poolDone.add(ref);
+        chanRows.appendChild(poolHead(ref, members.length));
+        const cards = [];
+        for (const m of members) {
+          const card = chanRow(m);
+          card.dataset.pool = '1';
+          card.style.display = 'none'; // 默认收起（折叠语义）
+          cards.push(card);
+          chanRows.appendChild(card);
+        }
+        poolCards.set(ref, cards);
+      } else {
+        chanRows.appendChild(chanRow(row));
+      }
+    }
     if (data.hot !== true && data.restartRequired === true) {
       chanRows.appendChild(el('div', 'hint', '（本壳：改动需重启壳生效。）'));
     }
@@ -1205,7 +1365,7 @@ function openDash() {
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
   return next;
 }
-document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { osPanel.open = false; loadChannels(); } }); // R9 D-3 第二步：两面板同位互斥——开仪表盘时收 OS 规则面板
+document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { osPanel.open = false; urgePanel.open = false; bridgePanel.open = false; loadChannels(); } }); // R9 D-3 第二步：面板同位互斥——开仪表盘时收其余面板（R11 增两只）
 document.getElementById('dashclose').addEventListener('click', () => { dashPanel.open = false; });
 
 /* ================= R9 D-3 第二步：OS 规则编辑器（⚙ 菜单 → #osrules 面板，2026-12-02） =================
@@ -1330,9 +1490,72 @@ document.getElementById('m-osrules').addEventListener('click', () => {
   const next = !osPanel.open;
   osPanel.open = next;
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
-  if (next) { dashPanel.open = false; loadOsRules(); } // 两面板同位互斥——开 OS 规则时收仪表盘
+  if (next) { dashPanel.open = false; urgePanel.open = false; bridgePanel.open = false; loadOsRules(); } // 面板同位互斥——开 OS 规则时收其余面板（R11 增两只）
 });
 document.getElementById('osclose').addEventListener('click', () => { osPanel.open = false; });
+
+/* ================= R11 §2.5：Urge 灯 / 桥状态只读面板（⚙ 菜单 → #urge/#bridge，v1 只读，D0-4 家族） ================= */
+const urgePanel = document.getElementById('urge');
+const urgeBody = document.getElementById('urgebody');
+const bridgePanel = document.getElementById('bridge');
+const bridgeBody = document.getElementById('bridgebody');
+async function loadUrge() {
+  urgeBody.textContent = '';
+  urgeBody.appendChild(el('div', 'hint', '读灯态…'));
+  try {
+    const res = await fetch('/web/urge');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    urgeBody.textContent = '';
+    if (res.status === 401) { urgeBody.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true) { urgeBody.appendChild(el('div', 'hint', (data && data.error) || `读不出灯态（HTTP ${res.status}）。`)); return; }
+    const L = data.lamp || {};
+    urgeBody.appendChild(el('div', 'hint', `配置：${L.configured ? 'urgeStatePath 已配' : '未配置（无挂起面）'} · 灯文件：${L.exists ? '在' : '不在'}`));
+    urgeBody.appendChild(el('div', 'hint', `灯态：${L.lit ? '● 亮' : '○ 不亮'}（${L.why || '—'}）`));
+    urgeBody.appendChild(el('div', 'hint', `最近点亮：${L.at ? fmtAt(L.at) : '—'} · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'} · 今日已消费：${data.consumedToday}`));
+    urgeBody.appendChild(el('div', 'hint', String(data.note || '')));
+  } catch (e) {
+    urgeBody.textContent = '';
+    urgeBody.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+  }
+}
+async function loadBridge() {
+  bridgeBody.textContent = '';
+  bridgeBody.appendChild(el('div', 'hint', '读桥状态…'));
+  try {
+    const res = await fetch('/web/bridge');
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    bridgeBody.textContent = '';
+    if (res.status === 401) { bridgeBody.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (!data || data.ok !== true) {
+      // 过渡期 503 真话原样显（「该器官在 DSH 侧」）——换跑道后此页自动活（v1 最小显示）
+      bridgeBody.appendChild(el('div', 'hint', (data && data.error) || `读不出桥状态（HTTP ${res.status}）。`));
+      return;
+    }
+    bridgeBody.appendChild(el('div', 'hint', '桥在役（回执原样）：'));
+    bridgeBody.appendChild(el('div', 'hint', JSON.stringify(data)));
+  } catch (e) {
+    bridgeBody.textContent = '';
+    bridgeBody.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+  }
+}
+document.getElementById('m-urge').addEventListener('click', () => {
+  const next = !urgePanel.open;
+  urgePanel.open = next;
+  gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
+  if (next) { dashPanel.open = false; osPanel.open = false; bridgePanel.open = false; loadUrge(); } // 面板同位互斥
+});
+document.getElementById('urgeclose').addEventListener('click', () => { urgePanel.open = false; });
+document.getElementById('m-bridge').addEventListener('click', () => {
+  const next = !bridgePanel.open;
+  bridgePanel.open = next;
+  gear.open = false;
+  if (next) { dashPanel.open = false; osPanel.open = false; urgePanel.open = false; loadBridge(); }
+});
+document.getElementById('bridgeclose').addEventListener('click', () => { bridgePanel.open = false; });
+urgePanel.addEventListener('toggle', () => { if (urgePanel.open) loadUrge(); });
+bridgePanel.addEventListener('toggle', () => { if (bridgePanel.open) loadBridge(); });
 const syncOsCount = () => { osCount.textContent = `${osRuleIn.value.length} / 500 字`; };
 osRuleIn.addEventListener('input', syncOsCount);
 syncOsCount();

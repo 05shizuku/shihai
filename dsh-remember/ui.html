@@ -160,6 +160,7 @@
     <hr style="border:none; border-top:1px solid rgba(108,92,231,.3); margin:8px 0;">
     <div class="meta" id="four-mech"></div>
     <div class="legend" id="legend"></div>
+    <div class="hint" id="anchor-note" style="display:none; margin-top:6px;"></div>
   </div>
 </div>
 
@@ -739,7 +740,14 @@
         ctx.shadowBlur = (5 + p3.act * 12) * (p3.isSel ? 1.9 : 1) * Math.min(1.3, cam.zoom)
       }
       ctx.fillStyle = p3.color
-      ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size), 0, Math.PI * 2); ctx.fill()
+      // P-2（记忆人物类施工稿 §2.5）：person 节点画菱形（方形 rotate 45° 一族）——
+      // 「事」（圆）与「人」（菱）一眼分；外圈辉光/光环/拾取半径照旧（那些是光，不是形状）。
+      if (p3.star.kind === 'person') {
+        var dr = Math.max(0.7, p3.size)
+        ctx.beginPath(); ctx.moveTo(p3.sx, p3.sy - dr); ctx.lineTo(p3.sx + dr, p3.sy); ctx.lineTo(p3.sx, p3.sy + dr); ctx.lineTo(p3.sx - dr, p3.sy); ctx.closePath(); ctx.fill()
+      } else {
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size), 0, Math.PI * 2); ctx.fill()
+      }
       if (!glowSp) ctx.shadowBlur = 0
       // 深观层空心圆
       if (p3.star.private) {
@@ -1212,8 +1220,18 @@
     var spr = (S.st && S.st.sprout) || {}
     $('four-mech').textContent = '思量 ' + (nar.count || 0) + ' 条 · 智 ' + (wis.count || 0) + ' 条 · 执受今日 ' + (spr.today || 0) + ' 次'
     var lg = ''
-    for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
+    for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px' + (k === 'person' ? ';border-radius:0;transform:rotate(45deg)' : '') + '"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
     $('legend').innerHTML = lg
+    // P0-4 软提醒（记忆人物类施工稿 §2.4）：挂锚的 person 画像 ≥5 时亮一行——不硬限，纯显示。
+    // 在位口径 = anchor 且未被顶下/化智（退下的旧画像不算在位锚）。
+    var anchoredPersons = 0
+    var allStars = starList()
+    for (var ap = 0; ap < allStars.length; ap++) {
+      if (allStars[ap].kind === 'person' && allStars[ap].anchor && !allStars[ap].superseded && !allStars[ap].transformed) anchoredPersons++
+    }
+    var an = $('anchor-note')
+    an.style.display = anchoredPersons >= 5 ? '' : 'none'
+    an.textContent = anchoredPersons >= 5 ? '锚不少了，都还能过三年问吗' : ''
     // 每 5 秒轮询一次：档案内容没变就不重画（滚动的位置、悬停的行都不抖）
     if (sel && !isSelf) refreshRelations(visibleStars()) // 关联表跟着数据走，不等下一帧
     var rows = sel && !isSelf ? (rel.adj[sel.id] || []).length : 0

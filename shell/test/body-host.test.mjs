@@ -15,11 +15,11 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tickOnce, startBodyHost, normalizeMoodEvent, BODY_TICK_MS } from '../body-host.mjs'
-import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs, defaultStateV2 } from '../../dsh-body/lib/body-v2.mjs'
+import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs, defaultStateV2, traitsForDay } from '../../dsh-body/lib/body-v2.mjs'
 import { readMoodEvents } from '../../dsh-body/lib/store.js'
 import { sproutRowToEvent } from '../../dsh-body/lib/v2-events.mjs'
 import { atomicWriteJson } from '../../dsh-remember/lib/store.js'
@@ -475,5 +475,104 @@ test('R10B-03 Q7 双闸等价：壳侧 normalizeMoodEvent 与 DSH 侧 sproutRowT
       assert.equal(shellEv.dominant, dshEv.dominant, '归一字段同源')
       assert.equal(shellEv.level, dshEv.level, 'level 同源（clamp 同一把尺）')
     }
+  }
+})
+
+// ─────────────────────────── R11-G2（V2-3 残量）：宿主活跃 + 长沉默 喂核钉 ───────────────────────────
+
+test('R11-G2 宿主活跃喂核（V2-3 残量）：会话册 mtime 前进 → activity 喂核 + lastHostActiveAtMs 记账；同 mtime 不重喂；首见只记基准', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    const sessDir = join(fx.home, 'shihai-shell', 'sessions')
+    mkdirSync(sessDir, { recursive: true })
+    const book = join(sessDir, 'web-private-companion.jsonl')
+    writeFileSync(book, '{"at":1}\n', 'utf8')
+    utimesSync(book, new Date(T1 - 3600_000), new Date(T1 - 3600_000)) // 夹具册面：首见时刻前一小时动过
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, moodCursorNeedsCalibration: false }, 0o600)
+    const a = await tickOnce({ bodyHome: fx.bodyHome, sessionsDir: sessDir, nowMs: T1, log: () => {} })
+    assert.ok(!a.events.some((e) => e.t === 'activity'), '首见只记基准不喂（topup 接管同款——没有对照谈不上「新活跃」）')
+    const side1 = JSON.parse(readFileSync(join(fx.bodyHome, 'shell-host.json'), 'utf8'))
+    assert.equal(side1.activitySeenMs, T1 - 3600_000, '首见基准 = 册 mtime（防重喂账立起）')
+    // mtime 前进 → 喂一次 activity（at = 册 mtime；核状态 lastHostActiveAtMs 记到）
+    utimesSync(book, new Date(T1 - 30 * 60_000), new Date(T1 - 30 * 60_000))
+    const b = await tickOnce({ bodyHome: fx.bodyHome, sessionsDir: sessDir, nowMs: T2, log: () => {} })
+    const act = b.events.filter((e) => e.t === 'activity')
+    assert.equal(act.length, 1, 'mtime 前进 → 恰一次 activity 事件')
+    assert.equal(act[0].at, T1 - 30 * 60_000, 'at = 册 mtime（形状照核分支：{t, at}）')
+    assert.equal(b.state.lastHostActiveAtMs, T1 - 30 * 60_000, '核状态 lastHostActiveAtMs 记到（energy 干活/安静分层的依据）')
+    // 同 mtime 再拍 → 不重喂（同一次活跃只喂一次）
+    const c = await tickOnce({ bodyHome: fx.bodyHome, sessionsDir: sessDir, nowMs: T3, log: () => {} })
+    assert.ok(!c.events.some((e) => e.t === 'activity'), '同一次活跃只喂一次（侧账记位）')
+  } finally {
+    cleanup(fx.home)
+  }
+})
+
+test('R11-G2 长沉默喂核（V2-3 残量）：安静过「阈值×今天社交电量」→ silence 喂核（「有点想她了」+ 核日账）；同段只喂一次；阈值边界两侧', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    // 阈值与核同源计算：baseHours（Q4 拍板 B = 6h）× 今天 sociability（traitsForDay 同种子同拍）
+    const rawCfg = JSON.parse(readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'))
+    const cfg = mergeV2Cfg(rawCfg)
+    const tzMin = cfg.tzOffsetMinutes
+    const daySeed = daySeedOf(dayKeyFromMs(T1, tzMin), cfg.traitsEpoch) >>> 0
+    const soc = traitsForDay(T1, cfg, tzMin, daySeed).sociability
+    const thMs = cfg.silence.baseHours * soc * 3600_000
+    assert.ok(thMs > 60_000, `阈值量级合理（${Math.round(thMs / 60000)} 分钟）`)
+    // 阈值内侧 1 分钟：不喂
+    const inside = T1 - Math.round(thMs) + 60_000
+    atomicWriteJson(join(fx.bodyHome, 'state.json'), { ...v1State(T1), lastActiveAt: new Date(inside).toISOString() }, 0o600)
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: inside, silenceFedAnchorMs: 0 }, 0o600)
+    const a = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.ok(!a.events.some((e) => e.t === 'silence'), '安静未过阈值（×今天社交电量）不喂')
+    assert.equal(a.state.silenceCountToday, 0, '核日账零')
+    // 阈值外侧 1 分钟：喂（形状 {t:'silence'}；核内 sadness/mood 冲击 + 日账 + Q4 文案）
+    const outside = T1 - Math.round(thMs) - 60_000
+    atomicWriteJson(join(fx.bodyHome, 'state.json'), { ...v1State(T1), lastActiveAt: new Date(outside).toISOString() }, 0o600)
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: outside, silenceFedAnchorMs: 0 }, 0o600)
+    const b = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.equal(b.events.filter((e) => e.t === 'silence').length, 1, '安静过阈值 → 恰一次 silence 事件')
+    assert.equal(b.state.silenceCountToday, 1, '核日账记一次（日限 2 次在核内）')
+    assert.ok(b.utterances.some((u) => u.text === '有点想她了'), 'Q4 拍板文案从核里出来（C0-10：零数字）')
+    const side2 = JSON.parse(readFileSync(join(fx.bodyHome, 'shell-host.json'), 'utf8'))
+    assert.equal(side2.silenceFedAnchorMs, outside, '侧账记下已喂的锚（同段只喂一次的防重喂位）')
+    // 同锚再拍：不重喂（锚没动 = 同一段沉默）
+    const c = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T2, log: () => {} })
+    assert.ok(!c.events.some((e) => e.t === 'silence'), '同一段沉默只喂一次')
+    assert.equal(c.state.silenceCountToday, 1, '日账不涨')
+  } finally {
+    cleanup(fx.home)
+  }
+})
+
+test('R11-G2 关闸与缺省目录（V2-3 残量）：cfg.v2.silence.baseHours=0 → 长沉默关（Q4 档 C 对应物）；不点名 sessionsDir = <身体家父>/shihai-shell/sessions 照样观测', async () => {
+  const fx = bodyHomeFixture()
+  try {
+    const rawCfg = JSON.parse(readFileSync(join(fx.bodyHome, 'config.json'), 'utf8'))
+    rawCfg.v2 = { silence: { baseHours: 0 } }
+    writeFileSync(join(fx.bodyHome, 'config.json'), JSON.stringify(rawCfg), 'utf8')
+    const anchor = T1 - 48 * 3600_000
+    atomicWriteJson(join(fx.bodyHome, 'state.json'), { ...v1State(T1), lastActiveAt: new Date(anchor).toISOString() }, 0o600)
+    atomicWriteJson(join(fx.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: anchor, silenceFedAnchorMs: 0 }, 0o600)
+    const a = await tickOnce({ bodyHome: fx.bodyHome, nowMs: T1, log: () => {} })
+    assert.ok(!a.events.some((e) => e.t === 'silence'), 'baseHours=0 关长沉默（安静再久也不喂）')
+  } finally {
+    cleanup(fx.home)
+  }
+  // 缺省派生：不传 sessionsDir，册放在生产布局的派生路径上照样观测到
+  const fx2 = bodyHomeFixture()
+  try {
+    const sessDir = join(fx2.home, 'shihai-shell', 'sessions') // = defaultSessionsDir(bodyHome)
+    mkdirSync(sessDir, { recursive: true })
+    const book = join(sessDir, 'qq-private-u0001.jsonl')
+    writeFileSync(book, '{"at":1}\n', 'utf8')
+    utimesSync(book, new Date(T2 - 120_000), new Date(T2 - 120_000))
+    atomicWriteJson(join(fx2.bodyHome, 'shell-host.json'), { v: 1, moodEventsConsumed: 3, activitySeenMs: T2 - 600_000 }, 0o600)
+    const a = await tickOnce({ bodyHome: fx2.bodyHome, nowMs: T2, log: () => {} })
+    const act = a.events.filter((e) => e.t === 'activity')
+    assert.equal(act.length, 1, '缺省目录观测到 mtime 前进并喂核（生产布局零配置）')
+    assert.equal(act[0].at, T2 - 120_000, 'at = 册 mtime')
+  } finally {
+    cleanup(fx2.home)
   }
 })

@@ -12,7 +12,7 @@
  * 永不进日志、不进审计（审计只有 sid/行数/文件名，归调用方）。
  */
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { atomicWriteJson, readJsonSafe } from '../../dsh-remember/lib/store.js'
 
@@ -47,4 +47,73 @@ export function writeExportTxt({ shellDir, content, baseName }) {
   for (let i = 1; existsSync(dest); i++) dest = join(dir, base.replace(/(\.txt)$/, `.${i}$1`))
   writeFileSync(dest, String(content ?? ''), 'utf8')
   return dest
+}
+
+/* ---------------- R11 D-5 发图落盘 + §2.6④ 撤回系统行（web.mjs 零裸文件写钉的两个新写面承载） ---------------- */
+
+/** 壳照片目录名（相对 <shellDir>/ ——运行时数据，不进仓）。 */
+export const PHOTO_DIR = 'photos'
+
+let photoSeq = 0
+
+/**
+ * 发图落盘（R11 D-5 §2.6③）：字节已过魔数校验（调用方认格式），本件只管落盘与命名。
+ * 落点 <shellDir>/photos/（目录不存在则建）；文件名全生成制
+ * web-<日>-<时分秒>-<序号>.<ext>——**用户原始文件名零落盘零日志**（文件名可能带人话，隐私纪律）。
+ * 返回相对路径 photos/<file>（占位 [图:photos/<file>] 的材料）。
+ */
+export function savePhoto({ shellDir, buf, ext }) {
+  const dir = join(String(shellDir), PHOTO_DIR)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  const d = new Date()
+  const p = (x) => String(x).padStart(2, '0')
+  const ymd = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`
+  const hms = `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+  const cleanExt = String(ext ?? 'bin').replace(/[^a-z0-9]/gi, '')
+  // R11R-04：'wx' 独占创建 + 0600——同秒撞名不再覆盖（序号顺延），权限收口
+  for (let i = 1; ; i++) {
+    photoSeq += 1
+    const name = `web-${ymd}-${hms}-${photoSeq}.${cleanExt}`
+    try {
+      writeFileSync(join(dir, name), buf, { flag: 'wx', mode: 0o600 })
+      return `${PHOTO_DIR}/${name}`
+    } catch (err) {
+      if (err && err.code === 'EEXIST' && i < 100) continue // 撞名顺延（理论不到：序号单调）
+      throw err
+    }
+  }
+}
+
+/**
+ * 撤回系统行（R11 §2.6④「前端删 DOM + 记系统行」的服务半边）：向册文件追一行 system/withdraw
+ * （append-only——被撤的 user 行**原样在账**，targetId 认领；显示面投影负责隐藏，账不撒谎）。
+ * 直接落盘不经会话账内存句柄（web 面无 store 依赖——记因：内存视图漏这行的窗口是显示级 benign，
+ * 折叠/收尾都以 at 为键不受影响；真账零触碰，撤的是壳自己的会话账）。
+ */
+export function appendWithdrawRow(shellDir, sid, { targetId }) {
+  const dir = join(String(shellDir), 'sessions')
+  const row = { at: Date.now(), kind: 'system', sub: 'withdraw', targetId: String(targetId ?? ''), text: '撤回了一条消息' }
+  appendFileSync(join(dir, `${sid}.jsonl`), JSON.stringify(row) + '\n', 'utf8')
+  return row
+}
+
+/**
+ * photos/ 30 天 TTL 清扫（R11R-03：图片生命周期——册有 trash 30 天族纪律，photos 不做孤儿）。
+ * 扫 <shellDir>/photos/，mtime 超 TTL 的删掉，每件记一行审计（调用方传 appendAudit——本件不认审计）。
+ * 返回删了几件。与 sweepTrash 同族口径：记文件名不记内容。
+ */
+export function sweepPhotos(shellDir, ttlMs, isExpired) {
+  const dir = join(String(shellDir), PHOTO_DIR)
+  if (!existsSync(dir)) return []
+  const gone = []
+  for (const e of readdirSync(dir)) {
+    const f = join(dir, e)
+    try {
+      if (!statSync(f).isFile()) continue
+      if (!isExpired(statSync(f).mtimeMs)) continue
+      rmSync(f)
+      gone.push(e)
+    } catch { /* 单件读不动就跳过（下拍再算） */ }
+  }
+  return gone
 }

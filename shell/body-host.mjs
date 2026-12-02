@@ -34,7 +34,34 @@
  *   （核 normalizeState 对 v2 状态 {...base,...p} 跨拍保留；/dsh-body/status v2.balance+v2.topUp
  *   透传 state——服务侧零改动星图自动跟上）。金额不进日志（隐私纪律；测试全 TEST_ 夹具值）。
  *   三餐/漏餐/长沉默/宿主活跃事件仍不喂（V2-3/V2-5 后续接线面，设计稿 §9.3 全表届时归一）。
- *   → R9 三餐喂核（2026-12-02）已收口三餐与漏餐两面（长沉默/宿主活跃事件仍待 V2-5），见下段。
+ *   → R9 三餐喂核（2026-12-02）已收口三餐与漏餐两面，见下段；
+ *   → R11-G2（2026-12-02，V2-3 残量）收口最后两面：宿主活跃 + 长沉默，见再下段——§9.3 全表至此
+ *     在壳侧喂齐（design 稿 §9.3 表六行里壳侧可喂的五行全通；余额基准更新是状态字段非事件）。
+ *
+ * R11-G2 宿主活跃 + 长沉默喂核（2026-12-02，V2-3 残量；缺口 #11 收尾）：
+ *   核侧实证（body-v2.mjs）：activity 分支 :800-804（收 {t:'activity', at} 只记 lastHostActiveAtMs，
+ *   它是 energy 干活/安静分层的唯一依据——:962-964「30 分钟内来取过段 −5/h，否则 +4/h」）；silence
+ *   分支 :911-923（收 {t:'silence'}，日限 cfg.silence.maxPerDay=2、sadness +6~12 ÷resilience×深夜、
+ *   mood −3~6、文案「有点想她了」）。核零改动——缺的只是喂（R9 同病根）。
+ *   ① 宿主活跃信号（适配层裁量，记档）：真实信号取**壳会话册的最近 mtime**（<shellDir>/sessions/*.jsonl，
+ *      shellDir 与身体家同父——config.mjs shellHome 家目录解析的同族布局，本层零对 shell/server 的
+ *      改动、只 readdir+stat 只读观测）。会话册是壳与宿主全部对话的唯一落账面：mtime 前进 = 宿主
+ *      （或她的主动话）刚动过册。代理口径的诚实注记：她自己的主动发言也会动册——本层把它一并算
+ *      「对话活跃」，energy 分层语义是「有人在来往上」而非纯宿主敲键，稿面 §3.2「宿主 30 分钟内
+ *      来取过段」在零耦合约束下的最贴近读法。sessionsDir 可参传（测试用），缺省按上述布局派生。
+ *   ② 活跃防重喂：侧账 activitySeenMs 记「已见过的最大 mtime」——mtime 比它新才喂一次
+ *      {t:'activity', at: mtime}（同一拍多册同动 = 一次活跃一个事件，取最大 mtime）；首见只记基准
+ *      不喂（topup 接管同款防误判——没有「比上次新」的对照谈不上「新活跃」）。
+ *   ③ 长沉默（§3.5/§6 行三/§9.3「安静计时到点」）：阈值 = cfg.silence.baseHours（Q4 拍板 B 6h）×
+ *      今天 sociability（traitsForDay 与核同种子同拍同值——§4.1「阈值×sociability」在适配层计时）。
+ *      锚 = max(核状态 lastHostActiveAtMs, 本拍观测到的册 mtime)——证据链以新者为真（§6 行三的
+ *      lastActiveAt 口径；核字段为空且无册证据时不判，真话纪律：没有证据不硬造事件）。
+ *      baseHours ≤ 0 = 关长沉默（Q4 档 C 的配置层对应物）。
+ *   ④ 沉默防重喂：侧账 silenceFedAnchorMs 记「已喂过的锚」——同一段沉默（同一锚）只喂一次
+ *      {t:'silence'}；新活跃（锚前移）后重新计时。核内日限 2 次仍是最终闸（适配层每段一次比日限
+ *      更严，两道闸取严者；稿面「一天最多 2 次」在核内原样成立）。
+ *   ⑤ 崩溃窗（同 R10B-04 家族口径）：silenceFedAnchorMs 住 sidecar（state 之后的第二笔原子写），
+ *      两写之间断电则该段沉默可能重喂一次（核日限兜住冲击上限；宁重不丢）。
  *
  * R9 三餐喂核（2026-12-02，维护者实报「吃饭没减饥饿」的收口）：
  *   病根：本适配层只喂 sprout/topup 两类事件，**三餐 meal 事件从来没人喂核**——核的 meal 分支
@@ -77,9 +104,9 @@
  * state.json 为准。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs } from '../dsh-body/lib/body-v2.mjs'
+import { tick as coreTick, mergeV2Cfg, migrateStateV1toV2, daySeedOf, dayKeyFromMs, traitsForDay } from '../dsh-body/lib/body-v2.mjs'
 import { readBalance, readMoodEvents, readJsonSafe, atomicWriteJson } from '../dsh-body/lib/store.js'
 import { detectTopUp, mealDue, mealSlotDayKey, missedEntries, tierOf, parseHHMM } from '../dsh-body/lib/body.js'
 import { appendEvent, makeEvent } from '../dsh-body/lib/fast.js'
@@ -117,7 +144,44 @@ function readSidecar(bodyHome) {
     missedFedKeys: Array.isArray(raw?.missedFedKeys) ? raw.missedFedKeys.filter((k) => typeof k === 'string' && k) : [],
     // R10A-10：余额「读不出」状态位（同态只报一声；恢复由写回段重置）
     balanceReadUnknown: raw?.balanceReadUnknown === true,
+    // R11-G2（V2-3 残量）：宿主活跃防重喂账（已见过的最大会话册 mtime，0=首见未记）+
+    // 长沉默防重喂账（已喂过的沉默锚 lastHostActiveAtMs，0=没喂过）
+    activitySeenMs: Number(raw?.activitySeenMs) || 0,
+    silenceFedAnchorMs: Number(raw?.silenceFedAnchorMs) || 0,
   }
+}
+
+// ─────────────────────────── R11-G2：宿主活跃/长沉默 观测面（只读，零耦合） ───────────────────────────
+
+/** 会话册目录缺省派生：身体家与壳家同父（生产 <home>/.dsh-body 与 <home>/shihai-shell 同族布局）。 */
+function defaultSessionsDir(bodyHome) {
+  return join(dirname(bodyHome), 'shihai-shell', 'sessions')
+}
+
+/**
+ * 壳会话册的最近活动（R11-G2）：sessions/*.jsonl 的最大 mtime（只读观测）。
+ * 目录不在 = 壳还没开过会话册 = 没有活动证据（返回 null，不硬造）；单册 stat 失败跳过（尽力观测）。
+ */
+export function sessionsLastActivityMs(sessionsDir) {
+  const dir = String(sessionsDir ?? '').trim()
+  if (!dir) return null
+  let names = []
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return null
+  }
+  let newest = 0
+  for (const name of names) {
+    if (!String(name).endsWith('.jsonl')) continue
+    try {
+      const m = statSync(join(dir, name)).mtimeMs
+      if (m > newest) newest = m
+    } catch {
+      // 单册读不动就跳过——其余册照算（观测是尽力而为，不因一册卡住整拍）
+    }
+  }
+  return newest > 0 ? newest : null
 }
 
 // ─────────────────────────── R9 三餐喂核：饭点/档位 判定面（v1 纯函数之上的一层薄选择） ───────────────────────────
@@ -199,7 +263,7 @@ export function mealTierKeyOf(mealTiers, v1Tier) {
  * 一拍托管：读 + 迁移 + 归一 + 核 tick + 写回。nowMs 必传（时刻一律入参——核与钉都是确定性口径）。
  * 返回 { ran, state, utterances, events, daySeed, note }；身体家缺 state.json = 首拍（迁移走默认态）。
  */
-export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', nowMs, log = () => {} } = {}) {
+export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', sessionsDir = '', nowMs, log = () => {} } = {}) {
   const t = Math.floor(Number(nowMs))
   if (!Number.isFinite(t) || t <= 0) throw new TypeError('body-host：nowMs 必须是正数毫秒（时刻一律入参，确定性口径 §8.5）。')
   const home = String(bodyHome ?? '').trim()
@@ -373,6 +437,35 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
   }
   if (mealEvents.length) tickEvents = [...tickEvents, ...mealEvents]
 
+  // ---- R11-G2 宿主活跃/长沉默喂核（V2-3 残量，2026-12-02；信号口径与防重喂语义见头注）----
+  // 追加在既有事件流尾（activity 不抽签、silence 的抽签排在既有事件之后）——既有事件的随机消费
+  // 序零位移（§8.2 顺序＝数组序；重放四元组对新拍仍是「同输入必同输出」）。
+  const sessDir = String(sessionsDir ?? '').trim() || defaultSessionsDir(home)
+  const lastBookMs = sessionsLastActivityMs(sessDir)
+  const hostEvents = []
+  if (lastBookMs != null) {
+    const bookMs = Math.round(lastBookMs)
+    if (!sidecar.activitySeenMs) {
+      sidecar.activitySeenMs = bookMs // 首见只记基准不喂（topup 接管同款——没有对照谈不上「新活跃」）
+    } else if (bookMs > sidecar.activitySeenMs) {
+      sidecar.activitySeenMs = bookMs
+      hostEvents.push({ t: 'activity', at: bookMs })
+      log('body-host：宿主活跃——会话册 mtime 前进，activity 事件已喂核（energy 干活/安静分层走核内 30 分钟窗）。')
+    }
+  }
+  if (cfg.silence.baseHours > 0) {
+    const traits = traitsForDay(t, cfg, tzMin, daySeed) // 与核同种子同拍 → sociability 逐位同（§4.1）
+    const thMs = cfg.silence.baseHours * traits.sociability * 3_600_000
+    const coreAnchor = Number(prevState?.lastHostActiveAtMs)
+    const anchor = Math.max(Number.isFinite(coreAnchor) && coreAnchor > 0 ? coreAnchor : 0, sidecar.activitySeenMs || 0)
+    if (anchor > 0 && t - anchor >= thMs && sidecar.silenceFedAnchorMs !== anchor) {
+      hostEvents.push({ t: 'silence' })
+      sidecar.silenceFedAnchorMs = anchor
+      log('body-host：长沉默——安静计时到点（阈值×今天社交电量），silence 事件已喂核（日限 2 次 + 「有点想她了」在核内）。')
+    }
+  }
+  if (hostEvents.length) tickEvents = [...tickEvents, ...hostEvents]
+
   // ---- 核 tick（同输入必同输出——C0-12；本层零数值加工）----
   const { state, utterances } = coreTick(prevState, { nowMs: t, events: tickEvents, daySeed, cfg, tzOffsetMinutes: tzMin })
   state.lastSeenBalance = balance // R9 余额读面落账：本拍读出什么落什么（读不出=null 如实）——星图 v2.balance 透传自此活
@@ -395,7 +488,7 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
   //   逐拍透传）——本修复把这条生命线从「事故遗产」变成「每拍显式回写」，fresh 迁移不再裸奔。
   const sharedCursor = v1Cursor != null ? v1Cursor : Math.max(Math.floor(Number(prevState?.moodEventsConsumed) || 0), cursor)
   atomicWriteJson(stateFile, { ...state, moodEventsConsumed: sharedCursor })
-  atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, missedFedKeys: sidecar.missedFedKeys ?? [], balanceReadUnknown: balance == null, note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记；missedFedKeys=R9 三餐喂核的漏餐已喂账；balanceReadUnknown=R10A-10 余额读不出一次报状态位）' })
+  atomicWriteJson(sidecarPath, { v: 1, moodEventsConsumed: cursor, moodCursorNeedsCalibration: sidecar.moodCursorNeedsCalibration === true, lastTickAtMs: t, missedFedKeys: sidecar.missedFedKeys ?? [], balanceReadUnknown: balance == null, activitySeenMs: sidecar.activitySeenMs ?? 0, silenceFedAnchorMs: sidecar.silenceFedAnchorMs ?? 0, note: 'shihai-shell 身体托管侧账（游标随适配层走，设计稿 §9 迁移丢弃面注记；missedFedKeys=R9 三餐喂核的漏餐已喂账；balanceReadUnknown=R10A-10 余额读不出一次报状态位；activitySeenMs/silenceFedAnchorMs=R11-G2 宿主活跃与长沉默的防重喂账——同一次活跃/同一段沉默只喂一次）' })
   if (written) log(`body-host：快层词汇 ${written} 条落 ${eventsOut}；五驱力已写回 state.json（本拍消费 ${rows.length} 行 mood-events）。`)
   return { ran: true, state, utterances: utterances ?? [], events: tickEvents, daySeed, consumed: rows.length, seeded: firstHostedTick } // events 含 R9 topup（本拍喂核的完整归一事件流）
 }
@@ -404,7 +497,7 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', no
  * startBodyHost({ bodyHome, moodEventsPath, cfgPath, log, now, intervalMs, alive })
  * → { tickOnce, start, stop, describe }。alive 谓词为假时自停（壳锁不在手不留悬空拍，urge-hook 同款）。
  */
-export function startBodyHost({ bodyHome, moodEventsPath = '', cfgPath = '', log = () => {}, now = () => Date.now(), intervalMs = BODY_TICK_MS, alive = null } = {}) {
+export function startBodyHost({ bodyHome, moodEventsPath = '', cfgPath = '', sessionsDir = '', log = () => {}, now = () => Date.now(), intervalMs = BODY_TICK_MS, alive = null } = {}) {
   let timer = null
   let running = false
 
@@ -413,7 +506,7 @@ export function startBodyHost({ bodyHome, moodEventsPath = '', cfgPath = '', log
       stop()
       return { ran: false, why: '壳锁已不在手——身体托管自停。' }
     }
-    return tickOnce({ bodyHome, moodEventsPath, cfgPath, nowMs: now(), log })
+    return tickOnce({ bodyHome, moodEventsPath, cfgPath, sessionsDir, nowMs: now(), log })
   }
 
   function tickGuarded() {
@@ -446,7 +539,7 @@ export function startBodyHost({ bodyHome, moodEventsPath = '', cfgPath = '', log
 
   function describe() {
     const side = readSidecar(String(bodyHome ?? '').trim() || '')
-    return { bodyHome, moodEventsPath: moodEventsPath || join(String(bodyHome ?? ''), 'mood-events.jsonl'), ticking: Boolean(timer), cursor: side.moodEventsConsumed, calibrationFlag: side.moodCursorNeedsCalibration, missedFed: (side.missedFedKeys ?? []).length, balanceReadUnknown: side.balanceReadUnknown === true }
+    return { bodyHome, moodEventsPath: moodEventsPath || join(String(bodyHome ?? ''), 'mood-events.jsonl'), ticking: Boolean(timer), cursor: side.moodEventsConsumed, calibrationFlag: side.moodCursorNeedsCalibration, missedFed: (side.missedFedKeys ?? []).length, balanceReadUnknown: side.balanceReadUnknown === true, activitySeenMs: side.activitySeenMs, silenceFedAnchorMs: side.silenceFedAnchorMs }
   }
 
   return { tick, start, stop, describe }

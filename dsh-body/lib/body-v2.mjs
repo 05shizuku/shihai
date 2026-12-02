@@ -44,6 +44,12 @@
  * 同环径（32），给观察面「今日曲线」当数据源。观察是纯读数：push 不在随机消费序上（不调
  * drawU/drawXi、不动 seq），五驱力/词汇/钳位路径零触碰——既有钉（53+17+13）与 30 天观测
  * 数字逐位不变（钉在 test/body-v2.test.mjs R9 观察环①–⑤）。
+ *
+ * R10B-07（R11-G2，P3 量力件）：advance 内每拍重建的静态基线 PCHIP 换用模块单例
+ * （ENERGY/ANGER/SADNESS_BASELINE——与贴地上尾判定、C0-4 探针同一实例）。同锚点表同纯函数，
+ * 逐位零语义（R-1 重放钉 + 30 天观测报告逐字节把关）；hunger 基线（三餐锚定+漏餐手术）**维持
+ * 每拍重建**记因：其锚点表依赖 nowMin（槽 deadline 的漏餐判定逐分钟变形状），缓存键必须含当拍
+ * 分钟——每拍新键缓存无收益，按「deadline 已过集」分桶缓存则有形状漂移风险，不划算，不动。
  */
 
 // ────────────────────────────── 基础工具（纯） ──────────────────────────────
@@ -954,7 +960,7 @@ export function tick(prevState, input) {
       const stepEnergy = (part, asleep) => {
         const pDtH = part / 60
         if (pDtH <= 0) return
-        const Be = asleep ? cfg.energy.baselineInSleep : makePeriodicBaseline(ENERGY_ANCHORS)(nowMin)
+        const Be = asleep ? cfg.energy.baselineInSleep : ENERGY_BASELINE(nowMin)
         const th = asleep ? cfg.energy.theta * cfg.energy.thetaSleepMul : cfg.energy.theta
         let act = 0
         if (asleep) act = cfg.energy.sleepRecoverPerHour
@@ -1001,7 +1007,7 @@ export function tick(prevState, input) {
     // anger：贴地基线 + 高值加速 OU + 缓释（§3.4）
     {
       releasePending(s.pendingA, 'anger', dtMin)
-      const Ba = makePeriodicBaseline(ANGER_ANCHORS)(nowMin)
+      const Ba = ANGER_BASELINE(nowMin)
       const xi = drawXi(DRIVE_ID.anger)
       const thEff = cfg.anger.theta * (1 + s.anger / cfg.anger.accelDiv)
       s.anger = clamp(s.anger + thEff * (Ba - s.anger) * dtH + cfg.anger.sigma * sqrtDt * xi, 0, 100)
@@ -1010,7 +1016,7 @@ export function tick(prevState, input) {
     // sadness：深夜倾斜基线 + 慢衰减高值加速 OU + 缓释（§3.5）
     {
       releasePending(s.pendingS, 'sadness', dtMin)
-      const Bs = makePeriodicBaseline(SADNESS_ANCHORS)(nowMin)
+      const Bs = SADNESS_BASELINE(nowMin)
       const xi = drawXi(DRIVE_ID.sadness)
       const thEff = cfg.sadness.theta * (1 + s.sadness / cfg.sadness.accelDiv)
       s.sadness = clamp(s.sadness + thEff * (Bs - s.sadness) * dtH + cfg.sadness.sigma * sqrtDt * xi, 0, 100)

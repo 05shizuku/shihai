@@ -21,7 +21,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, appendFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, appendFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
@@ -92,7 +92,8 @@ async function startShellOnly() {
 
 function request(port, method, path, { headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
-    const data = body == null ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8')
+    // R11 发图钉：Buffer 体原样透传（二进制上传面——字符串/对象走原 JSON 管线零变化）
+    const data = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8')
     const req = http.request(
       {
         host: '127.0.0.1',
@@ -1162,4 +1163,228 @@ test('OS 规则页面钉（R9 D-3 第二步）：⚙ 菜单「OS 规则」项 + 
   assert.doesNotMatch(html, /<script\s+src=/i)
   assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL')
   assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
+})
+
+/* ---------------- R11：发图落盘 / 撤回 / urge / 桥状态 / 停止生成（docs/壳聊天页与配置面-施工稿.md §2.5/§2.6/D-5） ---------------- */
+
+test('R11 发图落盘钉（D-5③）：POST /web/photo → 魔数认格式（png 认、伪扩展不认）→ 落 <shellDir>/photos/（全生成文件名，原始名零落盘）→ 回执 [图:photos/<file>] 占位；无凭 401 零值留痕', async () => {
+  const stack = await startShellOnly()
+  try {
+    const shellDir = stack.shellDir
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(shellDir)))
+    // 无凭 401（留痕零值——不记请求体）
+    const anon = await request(stack.shell.port, 'POST', '/web/photo', { body: Buffer.from([0x89, 0x50]) })
+    assert.equal(anon.status, 401, '无凭 401')
+    // 非图片字节 → 400（按字节认，不按扩展名）
+    const fake = await request(stack.shell.port, 'POST', '/web/photo', {
+      headers: { cookie, 'content-type': 'application/octet-stream' },
+      body: Buffer.concat([Buffer.from('not-an-image'), Buffer.alloc(32, 0)]),
+    })
+    assert.equal(fake.status, 400)
+    assert.match(fake.json.error, /认不出图片格式/, '魔数不符 400 人话')
+    // 真 png（魔数 89504E47 + 随机体）→ 200 + 落盘 + 占位形状
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)])
+    const ok = await request(stack.shell.port, 'POST', '/web/photo', {
+      headers: { cookie, 'content-type': 'application/octet-stream' },
+      body: png,
+    })
+    assert.equal(ok.status, 200, 'png 落盘成功')
+    assert.equal(ok.json.ok, true)
+    assert.match(ok.json.file, /^photos\/web-\d{8}-\d{6}-\d+\.png$/, '全生成文件名（原始名零落盘）')
+    assert.equal(ok.json.placeholder, `[图:${ok.json.file}]`, '占位形状 [图:photos/<file>]')
+    const saved = join(shellDir, 'photos', ok.json.file.replace(/^photos\//, ''))
+    assert.ok(existsSync(saved), '图片躺在 <shellDir>/photos/（运行时数据，不进仓）')
+    assert.ok(readFileSync(saved).equals(png), '字节原样落盘')
+    assert.ok(!ok.raw.includes('data:image'), '回执零图片正文（占位是纯文本——D-5 图片不进载荷钉的响应半边）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('R11 图片不进载荷钉（D-5 验收钉「复用运行时纪律验证」）：[图:photos/…] 占位随 /chat 走纯文本——会话账 user 行的 text 就是占位原文，零 data:image 零二进制', async () => {
+  const stack = await startFullStack()
+  try {
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    const ph = '[图:photos/web-TEST-r11.png]'
+    const res = await request(stack.shell.port, 'POST', '/chat', { headers: { cookie }, body: { text: `${ph} 看看`, scene: WEB_SCENE } })
+    assert.equal(res.status, 200, '占位文本照常进对话循环（它是纯文本）')
+    const bookFile = join(stack.shellDir, 'sessions', 'web-private-companion.jsonl')
+    assert.ok(existsSync(bookFile), '默认册已开账')
+    const raw = readFileSync(bookFile, 'utf8')
+    assert.ok(raw.includes(ph), '占位原文在账（user 行 text）')
+    assert.doesNotMatch(raw, /data:image/, '账里零 data:image（图片本体零字节进载荷/落账——D-5 纪律）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('R11 撤回钉（§2.6④）：POST /web/session/withdraw 只许撤当前册最后一条 user 行 → system/withdraw 追记（原行在账）+ 回放投影隐藏 + 系统真话行可见；非最后一条 400；未知 id 400', async () => {
+  const stack = await startShellOnly()
+  try {
+    const shellDir = stack.shellDir
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(shellDir)))
+    // 先落两条 user 行（手写册——撤回面以「册已在盘上」为输入，同 D-4 夹具先例）
+    mkdirSync(join(shellDir, 'sessions'), { recursive: true })
+    const bookFile = join(shellDir, 'sessions', 'web-private-companion.jsonl')
+    const mk = (id, text) => JSON.stringify({ at: Date.now(), kind: 'user', text, event: { id, channel: 'web', scene: WEB_SCENE, from: '维护者', origin: 'companion' } })
+    appendFileSync(bookFile, mk('r11w1', '第一条（不许撤）') + '\n' + mk('r11w2', '刚发的那条') + '\n', 'utf8')
+    const bad1 = await request(stack.shell.port, 'POST', '/web/session/withdraw', { headers: { cookie }, body: { id: 'r11w1' } })
+    assert.equal(bad1.status, 400, '非最后一条 → 400（只许撤刚发的）')
+    const bad2 = await request(stack.shell.port, 'POST', '/web/session/withdraw', { headers: { cookie }, body: { id: 'r11wX' } })
+    assert.equal(bad2.status, 400, '未知 id → 400')
+    const ok = await request(stack.shell.port, 'POST', '/web/session/withdraw', { headers: { cookie }, body: { id: 'r11w2' } })
+    assert.equal(ok.status, 200, '撤回最后一条 → 200')
+    assert.equal(ok.json.targetId, 'r11w2')
+    // 账面：原行在账（append-only）+ system/withdraw 追记
+    const raw = readFileSync(bookFile, 'utf8')
+    assert.ok(raw.includes('刚发的那条'), '被撤的 user 行原样在账（append-only，账不撒谎）')
+    assert.match(raw, /"sub":"withdraw"/, 'system/withdraw 真话行已追记')
+    assert.match(raw, /"targetId":"r11w2"/, '认领键指向被撤行')
+    // 回放投影：user 行隐藏、系统真话行可见
+    const replay = await request(stack.shell.port, 'GET', '/web/session', { headers: { cookie } })
+    assert.equal(replay.status, 200)
+    const texts = (replay.json.rows || []).map((r) => (r.kind === 'user' ? `u:${r.text}` : r.kind === 'system' ? `s:${r.sub}:${r.text}` : r.kind)).join('|')
+    assert.ok(!texts.includes('u:刚发的那条'), '被撤 user 行不进回放（显示面隐藏）')
+    assert.ok(texts.includes('s:withdraw'), 'system/withdraw 真话行在回放里')
+    assert.ok(texts.includes('u:第一条'), '未撤的 user 行照常回放')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('R11 urge 只读页钉（§2.5）：GET /web/urge → 未配置=人话空态；配置灯文件（active）→ 灯亮真话 + 今日消费计数；读面零写（D0-4 只读钉）', async () => {
+  const { home, shellDir } = tempHome()
+  const lampPath = join(home, 'state', 'urge.json')
+  mkdirSync(dirname(lampPath), { recursive: true })
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}), urgeStatePath: lampPath }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    // 灯文件不在 → 空态真话
+    const none = await request(shell.port, 'GET', '/web/urge', { headers: { cookie } })
+    assert.equal(none.status, 200)
+    assert.equal(none.json.lamp.exists, false, '灯文件不在=如实报')
+    assert.equal(none.json.lamp.lit, false)
+    // 灯亮（有效 urge 形状）→ lit:true + 消费计数
+    writeFileSync(lampPath, JSON.stringify({ active: true, at: Date.now(), token: 'TEST_URGE_TOKEN_R11', impulse: 3, threshold: 2, hint: 'x', reasons: [] }), 'utf8')
+    const lit = await request(shell.port, 'GET', '/web/urge', { headers: { cookie } })
+    assert.equal(lit.status, 200)
+    assert.equal(lit.json.lamp.lit, true, '灯亮真话')
+    assert.equal(lit.json.lamp.threshold, 2, '阈值透传（面板数字全开，D0-6）')
+    assert.equal(lit.json.consumedToday, 0, '今日消费 0（还没消费过）')
+    // R11R-09：consumedToday 非零半边——写一条今天时间戳的消费记录 → 计数变 1
+    atomicWriteJson(join(shellDir, 'urge-consumed.json'), { v: 1, tokens: { TEST_URGE_TOKEN_R11: Date.now() } }, 0o600)
+    const lit2 = await request(shell.port, 'GET', '/web/urge', { headers: { cookie } })
+    assert.equal(lit2.json.consumedToday, 1, '今日消费计数非零半边（本地零点起算）')
+    assert.ok(!lit.raw.includes('TEST_URGE_TOKEN_R11'), '零密钥：urge token 不回显（§0.6 家族）')
+    assert.ok(!lit.raw.includes('"hint"'), '她的 hint 文案不进面板（字段最小）')
+    // 只读实证：读前后灯文件字节不变
+    const before = readFileSync(lampPath, 'utf8')
+    await request(shell.port, 'GET', '/web/urge', { headers: { cookie } })
+    assert.equal(readFileSync(lampPath, 'utf8'), before, 'D0-4 只读钉：读面零写（灯文件字节不变）')
+  } finally {
+    await shell.close()
+    cleanup(home)
+  }
+})
+
+test('R11 桥状态只读页钉（§2.5）：服务不在 → 502 固定人话（/web/body 同族代理先例；过渡期 503 真话原样转交的形状由 osProxy 同族保证）', async () => {
+  const dead = http.createServer(() => {})
+  await new Promise((r) => dead.listen(0, '127.0.0.1', r))
+  const deadPort = dead.address().port
+  await new Promise((r) => dead.close(r))
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${deadPort}` })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const g = await request(shell.port, 'GET', '/web/bridge', { headers: { cookie } })
+    assert.equal(g.status, 502, '服务不在 → 502 人话（osProxy 同族内核）')
+    assert.match(g.json.error, /识海服务不在/, '固定人话（不漏堆栈不漏值，D0-5）')
+  } finally {
+    await shell.close()
+    cleanup(home)
+  }
+})
+
+test('R11 页面钉（§2.5/§2.6/D-5/M-1）：停止等待钮 + 发图钮 + 撤回钮 + urge/桥面板 + 同源池行头在场；零依赖零令牌头不变', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  assert.match(html, /停止等待/, '停止生成 v1（§2.6② 前端 abort——停止等待 ≠ 杀死她）')
+  assert.match(html, /AbortController/, 'abort 机制在场（fetch signal）')
+  assert.match(html, /id="photo"/, '发图钮（D-5③）')
+  assert.match(html, /\/web\/photo/, '发图打 POST /web/photo')
+  assert.match(html, /撤回/, '撤回钮（§2.6④）')
+  assert.match(html, /\/web\/session\/withdraw/, '撤回打 POST /web/session/withdraw')
+  assert.match(html, /id="m-urge"/, 'Urge 灯入口（§2.5）')
+  assert.match(html, /\/web\/urge/, 'urge 数据面路由')
+  assert.match(html, /id="m-bridge"/, '桥状态入口（§2.5）')
+  assert.match(html, /\/web\/bridge/, '桥状态数据面路由')
+  assert.match(html, /池×\$\{count\}（轮换）/, 'M-1 同源池行头（缺口 #10）')
+  assert.doesNotMatch(html, /x-shihai-token/i, '零令牌头不变')
+  assert.doesNotMatch(html, /<script\s+src=/i, '零外链不变（D0-1）')
+})
+
+test('R11R-09 补钉族①：发图 8MB 超限 400 人话（R11R-02 修后可达）+ jpg 魔数认读 + 非默认册撤回（R11R-01 修后可达）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    // ① 8MB 超限 → 400 人话（连接不炸——R11R-02 排空修法的人话可达性验证）
+    const big = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(9 * 1024 * 1024, 1)])
+    const bigRes = await request(stack.shell.port, 'POST', '/web/photo', { headers: { cookie }, body: big })
+    assert.equal(bigRes.status, 400, '超限 → 400（不再连接重置）')
+    assert.match(bigRes.json.error, /太大/, '人话点名超限')
+    // ② jpg 魔数（ffd8ff）→ 200 + .jpg 落盘
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 2)])
+    const jpgRes = await request(stack.shell.port, 'POST', '/web/photo', { headers: { cookie }, body: jpg })
+    assert.equal(jpgRes.status, 200, 'jpg 魔数认读')
+    assert.match(jpgRes.json.file, /\.jpg$/, 'jpg 扩展落盘')
+    // ③ 非默认册撤回（R11R-01）：册 B 最后一条 user 行 → 带 book 撤 → 200 + B 册系统行；默认册零触碰
+    mkdirSync(join(stack.shellDir, 'sessions'), { recursive: true })
+    const mk = (id, text) => JSON.stringify({ at: Date.now(), kind: 'user', text, event: { id, channel: 'web', scene: WEB_SCENE, from: '维护者', origin: 'companion' } })
+    const bFile = join(stack.shellDir, 'sessions', 'web-b1-private-companion.jsonl')
+    appendFileSync(bFile, mk('r11b1', 'B 册刚发的') + '\n', 'utf8')
+    const wb = await request(stack.shell.port, 'POST', '/web/session/withdraw', { headers: { cookie }, body: { id: 'r11b1', book: 'b1' } })
+    assert.equal(wb.status, 200, '非默认册撤回可达（R11R-01 修复）')
+    const bRaw = readFileSync(bFile, 'utf8')
+    assert.match(bRaw, /"sub":"withdraw"/, 'B 册系统行落账')
+    // ④ 幂等（R11R-06）：同 id 再撤 → 200 幂等回执、账面不双记
+    const again = await request(stack.shell.port, 'POST', '/web/session/withdraw', { headers: { cookie }, body: { id: 'r11b1', book: 'b1' } })
+    assert.equal(again.status, 200, '重复撤回幂等 200')
+    assert.equal(again.json.idempotent, true, '回执标幂等')
+    const wRows = readFileSync(bFile, 'utf8').match(/"sub":"withdraw"/g) || []
+    assert.equal(wRows.length, 1, 'system/withdraw 只有一条（不双记）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('R11R-09 补钉族②：桥 503 原样转交——假上游 503 + 人话 body → /web/bridge 原码原样（过渡期真话不过代理的嘴）', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(503, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: false, error: '该器官在 DSH 侧（换跑道过渡期，此数据面未上服务）' }))
+  })
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r))
+  const { home, shellDir } = tempHome()
+  writeServiceToken(home)
+  const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
+  atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
+  atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
+  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${upstream.address().port}` })
+  try {
+    const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
+    const g = await request(shell.port, 'GET', '/web/bridge', { headers: { cookie } })
+    assert.equal(g.status, 503, '原码转交（503 不过代理的嘴改写）')
+    assert.match(g.json.error, /该器官在 DSH 侧/, '人话原样')
+  } finally {
+    await shell.close()
+    upstream.close()
+    cleanup(home)
+  }
 })

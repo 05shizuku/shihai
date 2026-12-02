@@ -428,3 +428,60 @@ test('R6（R1A-06）：bodyDir 缺省 = <DSH_HOME>/.dsh-body；配置后身体�
     process.env.DSH_HOME = realHome
   }
 })
+
+/* ---------------- R11-G2：P-2 person 菱形 + P0-4 锚 ≥5 软提醒 ---------------- */
+
+/** P-2 钉（源码断言，照本文件 B 部 vm 钉之外的 web.test 源码断言同族）：星图 person 节点改菱形。 */
+test('ui.html P-2 person 菱形（源码断言）：drawNodes 走四顶点菱形（方形 rotate 45° 一族）、旧类圆心照旧、图例 person 标记同形', () => {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  // person 分支在：四顶点菱形字面（moveTo 上顶点 → 右 → 下 → 左，闭合回填）——形状本身就是断言
+  assert.match(html, /p3\.star\.kind === 'person'/, 'drawNodes 里有 person 分支')
+  assert.match(
+    html,
+    /ctx\.moveTo\(p3\.sx, p3\.sy - dr\); ctx\.lineTo\(p3\.sx \+ dr, p3\.sy\); ctx\.lineTo\(p3\.sx, p3\.sy \+ dr\); ctx\.lineTo\(p3\.sx - dr, p3\.sy\); ctx\.closePath\(\); ctx\.fill\(\)/,
+    '菱形 = 方形 rotate 45° 一族（四顶点等距，闭合填充）',
+  )
+  // 旧类零变化（P0-6 回归面）：圆心画法原样在（非 person 走 arc）
+  assert.match(html, /ctx\.arc\(p3\.sx, p3\.sy, Math\.max\(0\.7, p3\.size\), 0, Math\.PI \* 2\); ctx\.fill\(\)/, '非 person 仍是圆（旧类显示零变化）')
+  // 图例同步：person 的色点转 45° 成菱形（其余类不动）
+  assert.match(html, /k === 'person' \? ';border-radius:0;transform:rotate\(45deg\)'/, '图例 person 标记同形（方形 rotate 45°）')
+})
+
+/** P0-4 钉（行为 + 源码）：挂锚 person 画像 ≥5 → 面板软提醒一行；<5 或有退下画像不数 → 不亮。 */
+test('ui.html P0-4 锚 ≥5 软提醒（行为）：五个在位锚亮一行原话；四个不亮；被顶下的画像不算在位', () => {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  assert.match(html, /id="anchor-note"/, '面板里有提醒落点（星档案侧栏，纯显示层）')
+  assert.match(html, /锚不少了，都还能过三年问吗/, '提醒原话照施工稿 §2.4 字面')
+  const person = (id, anchor, extra) => ({ ...fakeStatus().stars[0], id, kind: 'person', anchor, text: `人物画像 ${id}`, ...(extra || {}) })
+  // 五个在位锚：亮
+  const { api, els } = loadPage()
+  const five = fakeStatus()
+  five.stars = [1, 2, 3, 4, 5].map((n) => person(`r_p${n}`, true))
+  api.setStatus(five)
+  drive(api, 2)
+  assert.equal(api().err, null, `person 菱形路径跑帧零报错（${api().err}）`)
+  assert.equal(els['anchor-note'].style.display, '', '五个在位锚：提醒亮起')
+  assert.equal(els['anchor-note'].textContent, '锚不少了，都还能过三年问吗', '提醒原话一字不差')
+  // 四个在位锚：不亮
+  const four = fakeStatus()
+  four.stars = [1, 2, 3, 4].map((n) => person(`r_q${n}`, true))
+  api.setStatus(four)
+  drive(api, 2)
+  assert.equal(els['anchor-note'].style.display, 'none', '四个在位锚：不亮（阈值是 ≥5）')
+  assert.equal(els['anchor-note'].textContent, '', '不亮时正文清空')
+  // 四个在位 + 一个被顶下（superseded）：退下的旧画像不算在位——仍不亮
+  const withOld = fakeStatus()
+  withOld.stars = [
+    ...[1, 2, 3, 4].map((n) => person(`r_s${n}`, true)),
+    person('r_s_old', true, { superseded: true, supersededBy: 'r_s1' }),
+  ]
+  api.setStatus(withOld)
+  drive(api, 2)
+  assert.equal(els['anchor-note'].style.display, 'none', '退下画像不数在位锚（新画像代表现在的认识）')
+  // 未挂锚的 person 再多也不数
+  const noAnchor = fakeStatus()
+  noAnchor.stars = [1, 2, 3, 4, 5, 6].map((n) => person(`r_t${n}`, false))
+  api.setStatus(noAnchor)
+  drive(api, 2)
+  assert.equal(els['anchor-note'].style.display, 'none', '没挂锚的画像不数（锚例外通道是 P0-4 的对象）')
+})

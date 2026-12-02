@@ -166,6 +166,23 @@
  *   隐私钉（本批四件的公共纪律）：导出/删除的全部正文只活在两处——HTTP 响应体与
  *                    sessions/.trash/（运行时数据，不进仓）；日志与审计只有 sid、行数、
  *                    文件名、动作，零正文零回执（§0.6 家族）。
+ *
+ * R11 增量（2026-12-02，壳聊天页 D-5 + §2.5 两只读页 + §2.6④ 撤回——docs/壳聊天页与配置面-施工稿.md）：
+ *   POST /web/photo        发图落盘（D-5③）：字节读入（上限 8MB）→ 魔数认格式（png/jpg/gif/webp，
+ *                    不信扩展名）→ bookshelf.savePhoto 落 <shellDir>/photos/（运行时数据不进仓；
+ *                    文件名全生成制——用户原始文件名零落盘零日志）→ 回执 [图:photos/<file>] 占位。
+ *                    **图片本体零字节进模型载荷**（占位是纯文本，随 /chat 的 text 走——D-5 验收钉）。
+ *   GET  /web/urge     urge 灯只读页（§2.5）：parseUrge 单实现裁决 + urge-consumed 今日计数；
+ *                    零写入（D0-4 只读钉）；零密钥（不回显 urge token 与她的 hint 文案）。
+ *   GET  /web/bridge   桥状态只读页（§2.5）：代理服务 /dsh-qq-bridge/status（/web/body 同族先例）；
+ *                    过渡期服务侧 503 真话原样转交——换跑道后此页自动活。
+ *   POST /web/session/withdraw  撤回自己刚发的（§2.6④ 服务半边）：只许撤当前册最后一条 user 行；
+ *                    system/withdraw 追记（append-only，被撤行原样在账），GET /web/session 回放
+ *                    投影隐藏（撤回投影，撤回真话行照常回放）；「删 DOM」在前端。重发 v1.5。
+ *   停止生成 v1（§2.6②）在前端：AbortController 断 fetch——停止等待 ≠ 杀死她（在途轮照常落账），
+ *                    服务端形状零变化。
+ *   R10A-13 顺手收口：GET /web/books 的 30 天清扫加进程内互斥旗（并发双跑双审计窗收口）。
+ *   新写面（photos/ 落盘 + withdraw 系统行）全在 lib/bookshelf.mjs——web.mjs「零裸文件写」钉照旧。
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
@@ -177,7 +194,7 @@ import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
-import { readBooksMeta, writeBooksMeta, writeExportTxt } from './lib/bookshelf.mjs' // R9 D-4：册架件（测试册元数据 + 导出 TXT 落盘——web.mjs 零写调用形状照旧，见该件头注）
+import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -230,6 +247,50 @@ function cookieValue(cookieHeader, name) {
     const idx = part.indexOf('=')
     if (idx > 0 && part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim())
   }
+  return ''
+}
+
+/* ---------------- R11 D-5：发图上传读面与格式认读 ---------------- */
+
+/** 发图字节上限（8MB——手机拍照直出也够；超限不读进内存）。 */
+const PHOTO_MAX_BYTES = 8 * 1024 * 1024
+
+/** 读原始字节体（R11 发图上传用；超上限返回 null——不把超限体读进内存）。 */
+function readBodyRaw(req, maxBytes) {
+  return new Promise((resolvePromise) => {
+    const chunks = []
+    let size = 0
+    let done = false
+    const finish = (v) => {
+      if (done) return
+      done = true
+      resolvePromise(v)
+    }
+    req.on?.('data', (c) => {
+      size += c.length
+      if (size > maxBytes) {
+        // R11R-02：超限不再 destroy 连接（客户端会收到连接重置而非 400，人话送不出）——
+        // 改为摘掉 data 监听 + resume 排空剩余体，让路由把 400 人话正常送达
+        req.removeAllListeners?.('data')
+        req.resume?.()
+        finish(null)
+        return
+      }
+      chunks.push(c)
+    })
+    req.on?.('end', () => finish(Buffer.concat(chunks)))
+    req.on?.('error', () => finish(null))
+  })
+}
+
+/** 图片魔数认读（R11 D-5：扩展名不可信，认字节）——png / jpeg / gif / webp 四族，认不出返回 ''。 */
+function imageExtOf(buf) {
+  if (!buf || buf.length < 12) return ''
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png'
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg'
+  const s = buf.toString('latin1')
+  if (s.startsWith('GIF8')) return 'gif'
+  if (s.slice(0, 4) === 'RIFF' && s.slice(8, 12) === 'WEBP') return 'webp'
   return ''
 }
 
@@ -311,7 +372,7 @@ function readBookFile(file) {
 
 /** 显示面投影（只挑字段不改一字；回执 note / args 不进同伴显示面——见头注显示面纪律）。 */
 function projectRow(r) {
-  if (r.kind === 'user') return { at: r.at, kind: 'user', text: String(r.text ?? ''), from: String(r.event?.from ?? '') }
+  if (r.kind === 'user') return { at: r.at, kind: 'user', text: String(r.text ?? ''), from: String(r.event?.from ?? ''), id: String(r.event?.id ?? '') }
   if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? '') }
   if (r.kind === 'tool') {
     const receipt = r.receipt && typeof r.receipt === 'object' ? r.receipt : {}
@@ -455,6 +516,8 @@ function pendingUrgeGuard({ shellDir, cfg, sid, nowMs = Date.now() }) {
   return { checked: true, pending: true, why: `灯亮且票未消费（落点册 ${targetSid || scene}）`, targetSid }
 }
 
+let sweepingTrash = false // R10A-13：并发 GET 清扫互斥旗（进程内——双跑双审计窗收口；清扫本身幂等）
+
 /** 30 天自动真删（判官件③顺手件）：扫 .trash（含 export/ 子目录），mtime 超 TTL 的删掉，
  *  每件记审计行 {action:'book.trash.purge', file, ttlDays}（记文件名不记内容）。返回删了几件。 */
 function sweepTrash(shellDir, log) {
@@ -582,7 +645,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
    *     401（token 被拒）→ 502 人话；网络失败（不在/超时）→ 502 固定人话（D0-5：不漏堆栈不漏值）；
    *     服务侧其余 4xx/5xx 原码转交（真话不过代理的嘴改写——400 的 schema 人话是服务侧写的）。
    */
-  async function osProxy(req, res, upstreamPath, { method = 'GET', body = null } = {}) {
+  async function osProxy(req, res, upstreamPath, { method = 'GET', body = null, label = 'OS 规则面板' } = {}) {
     if (!webToken) {
       sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
       return true
@@ -593,7 +656,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
     }
     if (!serviceToken) {
       // 壳侧没拿到服务令牌（server.mjs 启动序同款真话）——不做注定 401 的调用，直接人话
-      sendJson(res, 503, { ok: false, error: '壳没拿到识海服务 token——先起服务（12741）再开 OS 规则面板；工具与八段同样会被 401 拒。' })
+      sendJson(res, 503, { ok: false, error: `壳没拿到识海服务 token——先起服务（12741）再开${label}；工具与八段同样会被 401 拒。` })
       return true
     }
     try {
@@ -607,8 +670,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         signal: AbortSignal.timeout(5000),
       })
       if (upstream.status === 401) {
-        log(`OS 规则代理：服务把壳的令牌拒了（401，${upstreamPath}）——零值（不记 token）。`)
-        sendJson(res, 502, { ok: false, error: '识海服务把壳的令牌拒了（服务 token 不在或过期）——先起服务/换 token，OS 规则面板等它回来。' })
+        log(`服务代理（${label}）：服务把壳的令牌拒了（401，${upstreamPath}）——零值（不记 token）。`)
+        sendJson(res, 502, { ok: false, error: `识海服务把壳的令牌拒了（服务 token 不在或过期）——先起服务/换 token，${label}等它回来。` })
         return true
       }
       let data = null
@@ -622,13 +685,13 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         return true
       }
       // 服务侧其余 4xx/5xx 原码转交（真话不过代理的嘴改写）；读不出 body 时给一句人话兜底
-      sendJson(res, upstream.status >= 400 ? upstream.status : 502, data ?? { ok: false, error: `识海服务应答异常（HTTP ${upstream.status}）——OS 规则面板先亮真话。` })
+      sendJson(res, upstream.status >= 400 ? upstream.status : 502, data ?? { ok: false, error: `识海服务应答异常（HTTP ${upstream.status}）——${label}先亮真话。` })
       return true
     } catch (err) {
       // 网络层失败（服务不在/超时）——固定人话，不漏堆栈不漏密钥形状（D0-5 错误人话钉）
       const host = String(serviceUrl).replace(/^https?:\/\//, '').replace(/\/+$/, '')
-      log(`OS 规则代理：服务没应答（${String(err?.name ?? err)}，${upstreamPath}）——零值。`)
-      sendJson(res, 502, { ok: false, error: `识海服务不在（${host} 没应答）——OS 规则面板等它回来。` })
+      log(`服务代理（${label}）：服务没应答（${String(err?.name ?? err)}，${upstreamPath}）——零值。`)
+      sendJson(res, 502, { ok: false, error: `识海服务不在（${host} 没应答）——${label}等它回来。` })
       return true
     }
   }
@@ -687,7 +750,11 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       const tail = Math.max(1, Math.min(MAX_TAIL, Number.isFinite(tailRaw) ? Math.floor(tailRaw) : DEFAULT_TAIL))
       const { rows, bad } = readBookFile(join(shellDir, 'sessions', `${sid}.jsonl`))
       const companionName = String(readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ?? '').trim()
-      const projected = rows.map(projectRow).filter(Boolean)
+      // R11 §2.6④ 撤回投影：被 system/withdraw 认领的 user 行不进回放——原行在账（append-only，
+      // 账不撒谎），显示面隐藏；system/withdraw 真话行本身照常回放。
+      const withdrawnIds = new Set(rows.filter((r) => r?.kind === 'system' && r?.sub === 'withdraw').map((r) => String(r.targetId ?? '')))
+      const visibleRows = withdrawnIds.size ? rows.filter((r) => !(r?.kind === 'user' && withdrawnIds.has(String(r?.event?.id ?? '')))) : rows
+      const projected = visibleRows.map(projectRow).filter(Boolean)
       const tailRows = projected.slice(Math.max(0, projected.length - tail))
       sendJson(res, 200, {
         v: 1,
@@ -721,8 +788,21 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
         return true
       }
-      // R9 D-4 顺手件：30 天自动真删（审计在 sweepTrash 里逐件记；这里只补一行日志）
-      const swept = sweepTrash(shellDir, log)
+      // R9 D-4 顺手件：30 天自动真删（审计在 sweepTrash 里逐件记；这里只补一行日志）。
+      // R10A-13 顺手收口：进程内互斥旗防并发 GET 双跑双审计（清扫本身幂等，旗只收审计窗）。
+      // R11R-03：photos/ 30 天 TTL 同族清扫（图片不随册删但也不是孤儿——生命周期对齐 trash 族）。
+      let swept = 0
+      if (!sweepingTrash) {
+        sweepingTrash = true
+        try {
+          swept = sweepTrash(shellDir, log)
+          const photoGone = sweepPhotos(shellDir, TRASH_TTL_MS, (mtime) => mtime < Date.now() - TRASH_TTL_MS)
+          for (const f of photoGone) {
+            if (!appendAudit(shellDir, { action: 'photo.ttl.purge', file: f, ttlDays: 30 })) log(`photos 清扫：${f} 已真删，审计行写失败（痕迹补在日志）。`)
+          }
+          if (photoGone.length) log(`photos 30 天清扫：真删 ${photoGone.length} 件（每件审计一行）。`)
+        } finally { sweepingTrash = false }
+      }
       if (swept > 0) log(`trash 30 天清扫：真删 ${swept} 件（每件审计一行）。`)
       const q = String(url.searchParams.get('q') ?? '').trim()
       const qlc = q.toLowerCase()
@@ -846,6 +926,131 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       // 编译预览：服务 GET /sections?audience=private&os=1（§4.2 接口唯一——编译器住服务侧，
       // 壳内零编译逻辑；audience=private = 聊天页同伴白名单场的受众档，页面只渲染 os.text/used/dropped）
       return await osProxy(req, res, '/sections?audience=private&os=1')
+    }
+
+    // ---------------- R11 D-5 + §2.5（发图落盘 / urge 灯只读 / 桥状态只读 / 撤回） ----------------
+    // 全量记档见头注「R11 增量」块；此处只守闸与编排，写面全在 lib/bookshelf.mjs（零裸文件写钉照旧）。
+
+    // D-5 ③：发图落盘（POST /web/photo）——图片本体零字节进模型载荷：壳落 photos/（运行时数据
+    // 不进仓），回执只给 [图:photos/<file>] 占位；格式认字节（魔数）不认扩展名；用户原始文件名
+    // 零落盘零日志（文件名可能带人话）。上限 8MB（PHOTO_MAX_BYTES）。
+    if (method === 'POST' && path === '/web/photo') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('发图：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const buf = await readBodyRaw(req, PHOTO_MAX_BYTES)
+      if (!buf) {
+        sendJson(res, 400, { ok: false, error: '图片太大或没读到（上限 8MB）。' })
+        return true
+      }
+      const ext = imageExtOf(buf)
+      if (!ext) {
+        sendJson(res, 400, { ok: false, error: '认不出图片格式（只收 png/jpg/gif/webp——按文件字节认，不按扩展名）。' })
+        return true
+      }
+      const rel = savePhoto({ shellDir, buf, ext })
+      log(`发图：落盘 ${rel}（${buf.length} 字节）——占位进载荷，图片本体不进模型。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), file: rel, placeholder: `[图:${rel}]` })
+      return true
+    }
+
+    // §2.5：urge 灯只读页（GET /web/urge）——D0-4 只读钉同族：本路由只读不写任何灯文件；
+    // parseUrge 单实现裁决（与 urge-hook/挂起闸同一把尺）。零密钥：不回显 urge token 与她的 hint。
+    if (method === 'GET' && path === '/web/urge') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const lampPath = String(cfg?.urgeStatePath ?? '').trim()
+      const lamp = { configured: Boolean(lampPath), exists: false, lit: false, why: '无挂起面（urgeStatePath 未配置）', at: null, threshold: null, impulse: null }
+      if (lampPath) {
+        const raw = readJsonSafe(lampPath, null)
+        lamp.exists = raw != null
+        const sig = parseUrge(raw, Date.now(), { urgeFreshMs: URGE_FRESH_MS })
+        lamp.lit = sig.ok === true
+        lamp.why = String(sig.why ?? '')
+        if (raw && typeof raw === 'object') {
+          lamp.at = Number(raw.at) || null
+          lamp.threshold = Number.isFinite(Number(raw.threshold)) ? Number(raw.threshold) : null
+          lamp.impulse = Number.isFinite(Number(raw.impulse)) ? Number(raw.impulse) : null
+        }
+      }
+      let consumedToday = 0
+      const consumed = readJsonSafe(join(shellDir, 'urge-consumed.json'), null)?.tokens ?? {}
+      const midnight = new Date()
+      midnight.setHours(0, 0, 0, 0)
+      for (const ts of Object.values(consumed)) { if (Number(ts) >= midnight.getTime()) consumedToday += 1 }
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), lamp, consumedToday, note: 'v1 只读——改 urge 配置去 DSH/amikar 侧（D0-4）。' })
+      return true
+    }
+
+    // §2.5：桥状态只读页（GET /web/bridge）——代理识海服务 /dsh-qq-bridge/status（/web/body 同族
+    // 代理先例：token 服务端注入、200 原样转交、401→502 人话、不在→502 人话）。过渡期服务侧
+    // 503（「该器官在 DSH 侧」）真话原样转交——换跑道后此页自动活。
+    if (method === 'GET' && path === '/web/bridge') {
+      return await osProxy(req, res, '/dsh-qq-bridge/status', { label: '桥状态面板' })
+    }
+
+    // §2.6④：撤回自己刚发的（POST /web/session/withdraw {id}）——「前端删 DOM + 记系统行」的
+    // 服务半边：只许撤当前册**最后一条** user 行（刚发的），system/withdraw 追记（append-only，
+    // 被撤行原样在账）；回放投影隐藏（见 GET /web/session 的 R11 撤回投影）。重发 v1.5。
+    if (method === 'POST' && path === '/web/session/withdraw') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        log('撤回：未带令牌的写入请求被拒（401）——零值（不记请求体）。')
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      const wid = body && typeof body === 'object' && !Array.isArray(body) ? String(body.id ?? '').trim() : ''
+      if (!wid) {
+        sendJson(res, 400, { ok: false, error: 'id 缺——撤哪条。' })
+        return true
+      }
+      // R11R-01：册参数（可选 book nonce，/chat 同款拼法）——非默认册的撤回从此可达。
+      // sid 恒由 sidFor 派生（web 家族构造性成立——R10A-03 家族闸不破，正则先挡 nonce 形状）。
+      const bookRaw = body && typeof body.book === 'string' ? (body.book.trim().match(/^[A-Za-z0-9_-]{1,64}$/)?.[0] ?? '') : ''
+      const sid = bookRaw ? sidFor({ channel: `web-${bookRaw}`, scene: WEB_SCENE }) : defaultSid()
+      const bookFile = join(shellDir, 'sessions', `${sid}.jsonl`)
+      if (!existsSync(bookFile)) {
+        sendJson(res, 404, { ok: false, error: '当前册还没有账——没得撤。' })
+        return true
+      }
+      const { rows } = readBookFile(bookFile)
+      // R11R-06 幂等：同 id 已有撤回行 → 200 幂等回执（不再追第二条 system/withdraw）
+      if (rows.some((r) => r?.kind === 'system' && r?.sub === 'withdraw' && String(r.targetId ?? '') === wid)) {
+        log(`撤回：${sid} ${wid} 已撤过（幂等回执，不双记）。`)
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), targetId: wid, idempotent: true, note: '这条已经撤过了（幂等，账面无变化）。' })
+        return true
+      }
+      const lastUser = [...rows].reverse().find((r) => r?.kind === 'user')
+      if (!lastUser) {
+        sendJson(res, 400, { ok: false, error: '册里还没有你发的话——没得撤。' })
+        return true
+      }
+      if (String(lastUser?.event?.id ?? '') !== wid) {
+        sendJson(res, 400, { ok: false, error: '只许撤回自己刚发的那条（v1 口径）。' })
+        return true
+      }
+      appendWithdrawRow(shellDir, sid, { targetId: wid })
+      log(`撤回：${sid} 最近一条 user 行已标撤（system/withdraw 追记，原行在账）。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), targetId: wid, note: '已撤回——原行在账（append-only），显示面隐藏；系统真话行已记。' })
+      return true
     }
 
     // ---- R9 D-4 ①：导出 TXT（GET /web/export?sid=）——判官件，格式与隐私钉见头注 D-4 块 ----
