@@ -15,7 +15,9 @@
  *     口径，深观层过滤经 commands 层自动继承 §0.10）· POST /remember /narrate /transform
  *     /vikarma /forget · GET /recall · GET /sections?audience=（§0.2；R6 批 B 起 &os=1&topic=
  *     可选增量——响应多一个 os 键，缺省不带参数响应字节级零变化，壳-施工稿 §4.2）· GET /events?since=
- *     （lines/echo/vikarma 读侧字节游标增量，事件对象带 v:1 §0.1）。
+ *     （lines/echo/vikarma 读侧字节游标增量，事件对象带 v:1 §0.1）· GET/POST /os/rules
+ *     （R9 D-3 第一步：OS 规则全量行读 + 面板追记一条——append-only fsync 同款，id 自动顺延，
+ *     source 服务端写死 'web-panel'，kind/scene/topic 口径照 os.mjs 编译器六枚举）。
  *   · 性能纪律（ADR-0006）：/status 全内存读面（fast/intent 吃 fastRaw/intentRaw 内存镜像，
  *     R1A-05 同款纪律）；/events 尾读增量（readJsonLinesFrom 字节偏移）；循环内禁读全量文件。
  *
@@ -33,7 +35,7 @@
 
 import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync, rmSync, statSync } from 'node:fs'
+import { closeSync, fsyncSync, openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +56,7 @@ import { createWriteCommands } from '../dsh-remember/commands/write.mjs'
 import { createRememberCommands } from '../dsh-remember/commands/remember.mjs'
 import { createStatusCommands } from '../dsh-remember/commands/status.mjs'
 // R6 批 B：OS 编译器（壳-施工稿 §4.2——规则是数据，编译器住服务侧，接口唯一 §0.2/L133）
-import { createOsCompiler } from '../dsh-remember/commands/os.mjs'
+import { createOsCompiler, OS_KINDS } from '../dsh-remember/commands/os.mjs'
 // 批③起账本协议本体与 Book 工厂住 core/protocol（服务持有的就是同一个 Book）。
 import {
   createBook,
@@ -81,10 +83,31 @@ const CURSOR_FRESH_WINDOW_MS = 10 * 60 * 1000
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
+/** OS 规则 scene 元素白名单（os.mjs sceneHit 认的全集：*（恒选）/ solo / private(:*) / group:* / group:<id>）。 */
+const OS_SCENE_RE = /^(?:\*|solo|private|private:\*|group:\*|group:.+)$/
+
 function clamp(n, lo, hi) {
   const v = Number(n)
   if (!Number.isFinite(v)) return lo
   return Math.max(lo, Math.min(hi, v))
+}
+
+/**
+ * 一行一账，append + fsync（shell/sessions.mjs appendLine 同款形状——断电保护，坏也只坏一行；
+ * 本地实现，service 不 import shell）。fsync 个别文件系统不支持时吞掉照收（atomicWriteJson 同取舍）。
+ */
+function appendJsonLineFsync(file, value) {
+  const fd = openSync(file, 'a', 0o600)
+  try {
+    writeSync(fd, Buffer.from(`${JSON.stringify(value)}\n`, 'utf8'))
+    try {
+      fsyncSync(fd)
+    } catch {
+      /* 个别文件系统不支持对文件 fsync——内容已写 */
+    }
+  } finally {
+    closeSync(fd)
+  }
 }
 
 /**
@@ -626,6 +649,122 @@ export async function startServer(opts = {}) {
         return
       }
 
+      // R9 D-3 第一步：OS 规则读写路由（§4.1 规则住 <dataDir>/os-rules.jsonl——路径与读法照
+      // os.mjs 编译器同源：osCompiler.rulesPath / readRules()，种子落户/坏行容错/mtime 热检全继承）。
+      // GET = 全量行回执（append-only 账本行原样返回，含被顶替的旧行与休眠行；bad = 坏行真话）；
+      // POST = 追记一条（校验照 os.test schema 口径：kind ∈ OS_KINDS 六枚举、scene 非空数组、
+      // topic 字符串数组可空、rule 非空 ≤500 字、enabled 缺省 true；id 自动 os_NNNN 顺延 =
+      // 现有最大 N+1；at=now；source 服务端写死 'web-panel'——客户端带 source 一律 400）。
+      // 写盘 = appendJsonLineFsync（一行一账）；GET/POST 双方法路由不走 GET_PATHS/POST_PATHS
+      // 集合（那两个集合互斥，双方法路由在这里自带方法闸）。
+      if (path === '/os/rules') {
+        if (method === 'GET') {
+          const got = osCompiler.readRules()
+          if (got.error) {
+            send(res, 500, { ok: false, error: got.error })
+            return
+          }
+          send(res, 200, { v: 1, ok: true, rules: got.rules, bad: got.bad })
+          return
+        }
+        if (method === 'POST') {
+          const raw = await readBody(req)
+          let body = {}
+          try {
+            body = raw ? JSON.parse(raw) : {}
+          } catch {
+            send(res, 400, { ok: false, error: '发过来的不是 JSON' })
+            return
+          }
+          if (!isObj(body)) body = {}
+          if (body.source !== undefined) {
+            send(res, 400, { ok: false, error: "source 不收——出处服务端写死 'web-panel'，这个字段别带。" })
+            return
+          }
+          const kind = typeof body.kind === 'string' ? body.kind.trim() : ''
+          if (!OS_KINDS.includes(kind)) {
+            send(res, 400, {
+              ok: false,
+              error: `kind 只认六枚举之一：${OS_KINDS.join(' / ')}（收到：${JSON.stringify(body.kind ?? null).slice(0, 60)}）`,
+            })
+            return
+          }
+          if (!Array.isArray(body.scene) || body.scene.length === 0) {
+            send(res, 400, { ok: false, error: 'scene 得是非空数组（元素 * / solo / private / private:* / group:* / group:<id>，* = 恒选）' })
+            return
+          }
+          const scene = body.scene.map((s) => (typeof s === 'string' ? s.trim() : ''))
+          const badScene = scene.find((s) => !s || !OS_SCENE_RE.test(s))
+          if (badScene !== undefined) {
+            send(res, 400, {
+              ok: false,
+              error: `scene 元素只认 * / solo / private / private:* / group:* / group:<id>（收到：${JSON.stringify(badScene).slice(0, 60)}）`,
+            })
+            return
+          }
+          let topic = []
+          if (body.topic !== undefined && body.topic !== null) {
+            if (!Array.isArray(body.topic)) {
+              send(res, 400, { ok: false, error: 'topic 得是字符串数组（可空/缺省 = 恒选）' })
+              return
+            }
+            topic = body.topic.map((s) => (typeof s === 'string' ? s.trim() : ''))
+            if (topic.some((s) => !s)) {
+              send(res, 400, { ok: false, error: 'topic 元素得是非空字符串' })
+              return
+            }
+          }
+          const rule = typeof body.rule === 'string' ? body.rule.trim() : ''
+          if (!rule) {
+            send(res, 400, { ok: false, error: 'rule 正文必填（非空字符串，≤500 字）' })
+            return
+          }
+          if (rule.length > 500) {
+            send(res, 400, { ok: false, error: `rule 太长：${rule.length} 字，上限 500 字` })
+            return
+          }
+          let enabled = true
+          if (body.enabled !== undefined && body.enabled !== null) {
+            if (typeof body.enabled !== 'boolean') {
+              send(res, 400, { ok: false, error: 'enabled 得是布尔（缺省 true）' })
+              return
+            }
+            enabled = body.enabled
+          }
+          // id 顺延：读现有全量行取最大 os_NNNN + 1（读不出事故口径 = 拒写，不带病追加）
+          const present = osCompiler.readRules()
+          if (present.error) {
+            send(res, 500, { ok: false, error: `规则文件读不出，拒写（不带病追加）：${present.error}` })
+            return
+          }
+          let maxN = 0
+          for (const r of present.rules) {
+            const m = /^os_(\d{4})$/.exec(String(r?.id ?? ''))
+            if (m) {
+              const n = Number(m[1])
+              if (n > maxN) maxN = n
+            }
+          }
+          if (maxN >= 9999) {
+            send(res, 500, { ok: false, error: 'os_ 号段用尽（四位 9999 封顶）——先扩位，这条拒写。' })
+            return
+          }
+          const id = `os_${String(maxN + 1).padStart(4, '0')}`
+          const row = { id, at: Date.now(), source: 'web-panel', kind, scene, topic, rule, enabled }
+          try {
+            appendJsonLineFsync(osCompiler.rulesPath, row)
+          } catch (err) {
+            log(`OS 规则追记失败 ${id}：${String(err?.stack ?? err?.message ?? err).slice(0, 300)}`)
+            send(res, 500, { ok: false, error: `OS 规则追记失败：${String(err?.message ?? err).slice(0, 200)}` })
+            return
+          }
+          log(`OS 规则追记：${id}（kind=${kind}，scene=${scene.join('|')}，source=web-panel）`)
+          send(res, 200, { v: 1, ok: true, id })
+          return
+        }
+        send(res, 405, { ok: false, error: '/os/rules 只收 GET / POST' })
+        return
+      }
       if (!GET_PATHS.has(path) && !POST_PATHS.has(path)) {
         send(res, 404, { ok: false, error: `没有这条路：${path.slice(0, 80)}` })
         return

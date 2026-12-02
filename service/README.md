@@ -81,7 +81,7 @@ SHIHAI_SERVICE_PORT=12741 node service/server.mjs
 编程面：`startServer({ home?, port?, host?, echo? })` → `{ port, host, close, token, tokenFile, home, dataDir }`
 （`port: 0` 取随机口，测试用；启动失败抛真话：锁被占 / 端口被占 / token 建不出）。
 
-## 路由（批 B 十条 + 批 C 补三条 = 十三条，全部过鉴权）
+## 路由（批 B 十条 + 批 C 补三条 + R9 D-3 第一步一条 = 十四条，全部过鉴权）
 
 | 路由 | 方法 | 说什么 |
 |---|---|---|
@@ -93,6 +93,7 @@ SHIHAI_SERVICE_PORT=12741 node service/server.mjs
 | `/events` | GET | lines/echo/vikarma 字节游标增量 `{events, next}`（事件对象带 v:1） |
 | `/memory_list` `/emotion_state` | GET | 批 C 补（`cwd/sessionId` / `limit`）——九工具完整双模式 |
 | `/emotion_tune` | POST | 批 C 补（body 同 emotion_tune 工具参数）——九工具完整双模式 |
+| `/os/rules` | GET/POST | R9 D-3 第一步：GET 全量行（append-only 账本行原样，含被顶替旧行；`bad` 坏行真话）；POST 追记一条 `{kind, scene, topic?, rule, enabled?}`——kind ∈ 六枚举、rule ≤500 字、id 自动 `os_NNNN` 顺延、`source` 服务端写死 `web-panel`（客户端带 source → 400），落盘 append-only + fsync |
 
 回执 = 命令层原样 + `v:1` 信封（§0.1）；批 C 的三条新路由同款，冻结期不私扩字段。
 

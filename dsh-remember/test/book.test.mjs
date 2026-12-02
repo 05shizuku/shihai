@@ -10,7 +10,7 @@ import { createBook, loadEmotionIndex, loadFeelTracker, pullFast, pullIntent, re
 import { makeNode, normNode } from '../../core/memory.js'
 
 const MIN = 60_000
-const T0 = Date.parse('2026-11-25T02:00:00.000Z')
+const T0 = Date.now() - 2 * 24 * 3600 * 1000 // R9 修：原固定 2026-11-25 被 7 天修剪窗（真钟）追上——定时炸弹（12-02 起爆）；改对齐真钟回退 2 天，永在窗内
 
 const dyed = (id, dominant) =>
   makeNode({ id, text: `种子 ${id}`, kind: 'fact', weight: 0.5, changes: 'x', moodAt: { dominant, level: 0.9 } }, T0)
