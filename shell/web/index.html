@@ -1420,16 +1420,15 @@ function chanRow(ch) {
     bal.refBtn.addEventListener('click', () => fetchBalance(ch, bal.val, true));
     fetchBalance(ch, bal.val); // 卡片缓存 10 分钟——面板常开也不打扰上游（控频靠缓存 + 手动刷新）
   }
-  // R11 批 F（维护者「轮换怎么只有 deepseek 有；轮换应该可以点开测试延迟」）：轮换折叠**全通道**——
-  // 本地通道：key 输入（留空不改）+ [测延迟]（M0-7 最小请求，结果就地显）；refs 通道：指路 +
-  // 「换成本地 key」（credentialRef:'' 显式清 + apiKey → sanitize 落本地——refs 通道从此可轮换）。
+  // R11 批 F（维护者「轮换全通道 + 测延迟 + 备选池 + DSH 式统一体验」）：轮换密钥折叠全通道——
+  // 本地卡：key 输入（留空不改）；refs 卡：填 key 保存 = 自动转本地轮换（credentialRef 显式清+apiKey）。
+  // 两卡同款 [测延迟]（M0-7 最小请求就地显）与备选 key 池（主 key 挂了自动切备选 1/2/…，池尽走通道链）。
   {
     const isRef = Boolean(ch.credentialRef);
     const rot = el('details', 'rotate');
     const rotSum = el('summary', '', '轮换密钥 ▸');
     rotSum.title = '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）' + (isRef ? '；当前 key 走 DSH 同源（yaml 只读），在这里填新 key 保存 = 自动转为本地轮换，体验从此与本地卡一致' : '');
     rot.appendChild(rotSum);
-    const rotMsg = el('div', 'kmsg', '');
     if (isRef) {
       rot.appendChild(el('div', 'hint', `当前 key 走 DSH 同源（${ch.credentialRef}，yaml 只读壳不写）。在这里填新 key 点「保存」= 自动转为本地轮换（refs 引用解除、key 落本地 0600），从此跟 deepseek 卡一样直接轮换 + 挂备选池。`));
     }
@@ -1441,8 +1440,7 @@ function chanRow(ch) {
     rotIn.spellcheck = false;
     rotIn.placeholder = isRef ? '新 key（保存 = 转为本地轮换）' : (ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…');
     const rotFoot = el('div', 'kfoot');
-    const rotMsg2 = rotMsg;
-    // R11 批 F：[测延迟] 就在折叠里——不换 key 也能随时验通道延迟（M0-7 最小请求，健康徽章同步）
+    const rotMsg2 = el('div', 'kmsg', '');
     const testBtn = el('button', 'cbtn ghost', '测延迟');
     testBtn.type = 'button';
     testBtn.title = '发一个最小请求测本通道延迟（M0-7 同款——结果就地显示，健康徽章同步更新）';
@@ -1462,116 +1460,111 @@ function chanRow(ch) {
     });
     rotFoot.appendChild(rotMsg2);
     rotFoot.appendChild(testBtn);
-    if (!isRef) {
-      const rotBtn = el('button', 'ksave', '保存');
-      rotBtn.type = 'button';
-      const fireRot = () => saveKey(ch.credential, rotIn, rotBtn, null, rotMsg2);
-      rotBtn.addEventListener('click', fireRot);
-      rotIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fireRot(); } });
-      rotFoot.appendChild(rotBtn);
-    } else {
-      // R11 批 F：refs 卡的「保存」= 转本地轮换一步到位（填 key → credentialRef:'' + apiKey →
-      // sanitize 清 ref 落本地）——体验与本地卡的「保存」完全一致，转换是保存的副作用
-      const rotBtn = el('button', 'ksave', '保存');
-      rotBtn.type = 'button';
-      rotBtn.title = '填了新 key 保存 = 转为本地轮换（refs 引用解除、key 落本地 0600）——从此本卡直接轮换 + 备选池';
-      rotBtn.addEventListener('click', async () => {
-        const k = rotIn.value.trim();
-        if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先填新 key（这卡当前走 DSH 同源，留空无操作）。'; return; }
-        rotBtn.disabled = true;
-        rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
-        try {
+    const rotBtn = el('button', 'ksave', '保存');
+    rotBtn.type = 'button';
+    rotBtn.title = isRef
+      ? '填了新 key 保存 = 转为本地轮换（refs 引用解除、key 落本地 0600）——从此本卡直接轮换 + 备选池'
+      : '保存新 key（自动最小请求验证，败则回滚旧 key）';
+    rotBtn.addEventListener('click', async () => {
+      const k = rotIn.value.trim();
+      if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = isRef ? '先填新 key（这卡当前走 DSH 同源，留空无操作）。' : '留空 = 不改。'; return; }
+      rotBtn.disabled = true;
+      rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
+      try {
+        if (isRef) {
           const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), credentialRef: '', apiKey: k } }) });
           let data = null; try { data = await res.json(); } catch { data = null; }
           if (res.status === 401) { expiredHint(chanRows); return; }
           if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没保存成（HTTP ${res.status}）`; rotBtn.disabled = false; return; }
           rotMsg2.textContent = '已转为本地轮换（refs 引用解除，key 落本地 credentials.json 0600）——现在跟 deepseek 卡一样：直接轮换 + 挂备选池。';
-          rotIn.value = '';
-          await loadChannels();
-        } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotBtn.disabled = false; }
-      });
-      rotFoot.appendChild(rotBtn);
-    }
+        } else {
+          await saveKey(ch.credential, rotIn, rotBtn, null, rotMsg2);
+        }
+        rotIn.value = '';
+        await loadChannels();
+      } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotBtn.disabled = false; }
+    });
+    rotFoot.appendChild(rotBtn);
     rot.appendChild(rotIn);
     rot.appendChild(rotFoot);
-      // R11 批 F：refs 卡同样可挂备选池——池 = [主凭证(yaml 同源), ...本地备选]（混合池：
-      // yaml 主 key 挂了自动切本地备选；加备选只落本地 credentials.json，不碰 yaml）
-      // R11 批 F（维护者「备用 api：当前 key 报错自动切备选 1，再挂切备选 2，以此类推」）：
-      // 备选 key 池管理——列表（测/删）+ 加备选（key 落本地 credentials.json，池进 config.json）
-      const pool = Array.isArray(ch.keyPool) ? ch.keyPool : [];
-      if (pool.length) {
-        rot.appendChild(el('div', 'hint', `备选 key 池（${pool.length} 把）：主 key 报错自动切备选 1，再挂切备选 2，级联降级；池尽走通道级故障转移。粘性起点：上次成功的把位记着，死 key 不垫背。`));
-        for (let pi = 0; pi < pool.length; pi++) {
-          const prow = el('div', 'kfoot');
-          prow.style.justifyContent = 'flex-start';
-          prow.style.gap = '6px';
-          prow.appendChild(el('span', 'hint', `备选${pi + 1}·${pool[pi]}`));
-          const ptest = el('button', 'cbtn ghost', '测');
-          ptest.type = 'button';
-          ptest.title = '用这把备选 key 发最小请求测延迟';
-          ptest.addEventListener('click', async () => {
-            ptest.disabled = true; rotMsg2.className = 'kmsg'; rotMsg2.textContent = `测备选${pi + 1}…`;
-            try {
-              const res = await fetch('/web/channels/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ch.name, keyPoolIndex: pi }) });
-              let data = null; try { data = await res.json(); } catch { data = null; }
-              if (res.status === 401) { expiredHint(chanRows); return; }
-              if (data && data.ok) { rotMsg2.textContent = `备选${pi + 1} 延迟 ${data.latencyMs}ms ✓`; rotMsg2.classList.remove('bad'); }
-              else { rotMsg2.textContent = (data && (data.truth || data.code)) || `没测成（HTTP ${res.status}）`; rotMsg2.classList.add('bad'); }
-            } catch (e) { rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotMsg2.classList.add('bad'); } finally { ptest.disabled = false; }
-          });
-          prow.appendChild(ptest);
-          const pdel = el('button', 'cbtn ghost bwarn', '删');
-          pdel.type = 'button';
-          pdel.title = '从备选池移除这把（凭证留在 credentials.json 不删，可再加回）';
-          pdel.addEventListener('click', async () => {
-            pdel.disabled = true;
-            try {
-              const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), keyPool: pool.filter((_, j) => j !== pi) } }) });
-              let data = null; try { data = await res.json(); } catch { data = null; }
-              if (res.status === 401) { expiredHint(chanRows); return; }
-              if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没删成（HTTP ${res.status}）`; pdel.disabled = false; return; }
-              rotMsg2.textContent = `备选${pi + 1} 已移出池（凭证留在本地不删，可再加回）。`;
-              await loadChannels();
-            } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); pdel.disabled = false; }
-          });
-          prow.appendChild(pdel);
-          rot.appendChild(prow);
-        }
+    // R11 批 F（维护者「备用 api：当前 key 报错自动切备选 1，再挂切备选 2，以此类推」）：
+    // 备选 key 池管理——全通道（refs 卡 = 混合池：池 = [主凭证(yaml 同源), ...本地备选]，
+    // yaml 主 key 挂了自动切本地备选；加备选只落本地 credentials.json，不碰 yaml）。
+    const pool = Array.isArray(ch.keyPool) ? ch.keyPool : [];
+    if (pool.length) {
+      rot.appendChild(el('div', 'hint', `备选 key 池（${pool.length} 把）：主 key 报错自动切备选 1，再挂切备选 2，级联降级；池尽走通道级故障转移。粘性起点：上次成功的把位记着，死 key 不垫背。`));
+      for (let pi = 0; pi < pool.length; pi++) {
+        const prow = el('div', 'kfoot');
+        prow.style.justifyContent = 'flex-start';
+        prow.style.gap = '6px';
+        prow.appendChild(el('span', 'hint', `备选${pi + 1}·${pool[pi]}`));
+        const ptest = el('button', 'cbtn ghost', '测');
+        ptest.type = 'button';
+        ptest.title = '用这把备选 key 发最小请求测延迟';
+        ptest.addEventListener('click', async () => {
+          ptest.disabled = true; rotMsg2.className = 'kmsg'; rotMsg2.textContent = `测备选${pi + 1}…`;
+          try {
+            const res = await fetch('/web/channels/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ch.name, keyPoolIndex: pi }) });
+            let data = null; try { data = await res.json(); } catch { data = null; }
+            if (res.status === 401) { expiredHint(chanRows); return; }
+            if (data && data.ok) { rotMsg2.textContent = `备选${pi + 1} 延迟 ${data.latencyMs}ms ✓`; rotMsg2.classList.remove('bad'); }
+            else { rotMsg2.textContent = (data && (data.truth || data.code)) || `没测成（HTTP ${res.status}）`; rotMsg2.classList.add('bad'); }
+          } catch (e) { rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotMsg2.classList.add('bad'); } finally { ptest.disabled = false; }
+        });
+        prow.appendChild(ptest);
+        const pdel = el('button', 'cbtn ghost bwarn', '删');
+        pdel.type = 'button';
+        pdel.title = '从备选池移除这把（凭证留在 credentials.json 不删，可再加回）';
+        pdel.addEventListener('click', async () => {
+          pdel.disabled = true;
+          try {
+            const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), keyPool: pool.filter((_, j) => j !== pi) } }) });
+            let data = null; try { data = await res.json(); } catch { data = null; }
+            if (res.status === 401) { expiredHint(chanRows); return; }
+            if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没删成（HTTP ${res.status}）`; pdel.disabled = false; return; }
+            rotMsg2.textContent = `备选${pi + 1} 已移出池（凭证留在本地不删，可再加回）。`;
+            await loadChannels();
+          } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); pdel.disabled = false; }
+        });
+        prow.appendChild(pdel);
+        rot.appendChild(prow);
       }
-      const addRow = el('div', 'kfoot');
-      addRow.style.justifyContent = 'flex-start';
-      addRow.style.gap = '6px';
-      const addIn = document.createElement('input');
-      addIn.type = 'password'; addIn.className = 'kin'; addIn.autocomplete = 'off'; addIn.setAttribute('autocomplete', 'off'); addIn.spellcheck = false;
-      addIn.placeholder = '加备选 key…（粘贴新 key）';
-      addIn.style.flex = '1';
-      const addBtn = el('button', 'ksave', '加备选');
-      addBtn.type = 'button';
-      addBtn.title = '新 key 落本地 credentials.json（自动起名 主凭证#N），进备选池——主 key 报错自动切它';
-      addBtn.addEventListener('click', async () => {
-        const k = addIn.value.trim();
-        if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先粘贴备选 key。'; return; }
-        addBtn.disabled = true;
-        rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
-        try {
-          const credName = `${ch.credential}#${(Array.isArray(ch.keyPool) ? ch.keyPool.length : 0) + 2}`;
-          // ① key 先落本地（与 add 通道同族：凭证先落，config 才动——引用不存在的凭证键的 config 落盘 = fail-closed）
-          const cr = await fetch('/web/credentials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: credName, apiKey: k }) });
-          let cd = null; try { cd = await cr.json(); } catch { cd = null; }
-          if (cr.status === 401) { expiredHint(chanRows); return; }
-          if (!cd || cd.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (cd && cd.error) || `key 落本地没成（HTTP ${cr.status}）`; addBtn.disabled = false; return; }
-          // ② 通道 keyPool 追加
-          const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), keyPool: [...(Array.isArray(ch.keyPool) ? ch.keyPool : []), credName] } }) });
-          let data = null; try { data = await res.json(); } catch { data = null; }
-          if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `备选没入池（HTTP ${res.status}）`; addBtn.disabled = false; return; }
-          rotMsg2.textContent = `备选已入池（${credName}）——主 key 报错自动切它。`;
-          addIn.value = '';
-          await loadChannels();
-        } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); addBtn.disabled = false; }
-      });
-      addRow.appendChild(addIn);
-      addRow.appendChild(addBtn);
-      rot.appendChild(addRow);
+    }
+    const addRow = el('div', 'kfoot');
+    addRow.style.justifyContent = 'flex-start';
+    addRow.style.gap = '6px';
+    const addIn = document.createElement('input');
+    addIn.type = 'password'; addIn.className = 'kin'; addIn.autocomplete = 'off'; addIn.setAttribute('autocomplete', 'off'); addIn.spellcheck = false;
+    addIn.placeholder = '加备选 key…（粘贴新 key）';
+    addIn.style.flex = '1';
+    const addBtn = el('button', 'ksave', '加备选');
+    addBtn.type = 'button';
+    addBtn.title = '新 key 落本地 credentials.json（自动起名 主凭证#N），进备选池——主 key 报错自动切它';
+    addBtn.addEventListener('click', async () => {
+      const k = addIn.value.trim();
+      if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先粘贴备选 key。'; return; }
+      addBtn.disabled = true;
+      rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
+      try {
+        const credName = `${ch.credential}#${(Array.isArray(ch.keyPool) ? ch.keyPool.length : 0) + 2}`;
+        // ① key 先落本地（与 add 通道同族：凭证先落，config 才动——引用不存在的凭证键的 config 落盘 = fail-closed）
+        const cr = await fetch('/web/credentials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: credName, apiKey: k }) });
+        let cd = null; try { cd = await cr.json(); } catch { cd = null; }
+        if (cr.status === 401) { expiredHint(chanRows); return; }
+        if (!cd || cd.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (cd && cd.error) || `key 落本地没成（HTTP ${cr.status}）`; addBtn.disabled = false; return; }
+        // ② 通道 keyPool 追加
+        const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), keyPool: [...(Array.isArray(ch.keyPool) ? ch.keyPool : []), credName] } }) });
+        let data = null; try { data = await res.json(); } catch { data = null; }
+        if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `备选没入池（HTTP ${res.status}）`; addBtn.disabled = false; return; }
+        rotMsg2.textContent = `备选已入池（${credName}）——主 key 报错自动切它。`;
+        addIn.value = '';
+        await loadChannels();
+      } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); addBtn.disabled = false; }
+    });
+    addRow.appendChild(addIn);
+    addRow.appendChild(addBtn);
+    rot.appendChild(addRow);
+    wrap.appendChild(rot);
   }
   return wrap;
 }
