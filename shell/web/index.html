@@ -264,6 +264,9 @@
     border:1px dashed rgba(108,92,231,.3); border-radius:9px; user-select:none; }
   .proc:hover { border-color:rgba(108,92,231,.6); color:var(--ink); }
   .procbody { padding:0 0 4px 12px; border-left:2px solid rgba(108,92,231,.25); margin:0 0 6px 8px; }
+  /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟 */
+  #statusbar { position:fixed; left:0; right:0; bottom:56px; text-align:center; font-size:10.5px;
+    color:var(--dim); z-index:18; pointer-events:none; padding:2px 0; }
   /* R11 批 F（维护者「模型报错也弹个对应的报错」）：错误系统行红样式——DSH 式红条，问题出在哪一眼看到 */
   .sys.err { border-color:rgba(231,76,60,.55); background:rgba(231,76,60,.10); color:#ffb3ad; }
   /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
@@ -501,6 +504,8 @@
 </div>
 <!-- R9 壳批 D-1 生成中指示（§2.6①）：同步应答制下请求未回 = 生成中——已等待秒数如实走表。 -->
 <div id="thinking"></div>
+<!-- R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力通道延迟 -->
+<div id="statusbar"></div>
 <script>
 'use strict';
 /* R6 壳批 D：聊天页逻辑（原生 JS，零依赖）。数据面 = /web/session（册尾回放）+ /chat（同一循环）。 */
@@ -611,7 +616,10 @@ function renderFlow(rows, meta) {
     const toolNames = [...new Set(procItems.filter((x) => x.type === 'tool').map((x) => x.row.name))];
     const nTools = procItems.filter((x) => x.type === 'tool').length;
     const nNotes = procItems.length - nTools;
-    const head = el('div', 'proc', `▸ 过程 · ${nTools} 个动作${nNotes ? ` · ${nNotes} 段思考` : ''}${toolNames.length ? `（${toolNames.slice(0, 4).join(' · ')}${toolNames.length > 4 ? ' …' : ''}）` : ''}`);
+    // R11 批 F（维护者「默认对话的时候思考那些是展开状态，回答完之后再自动收起」）：
+    // 她正在跑（busy）→ 过程块默认展开实时看；跑完（回话落账）→ 默认收起不刷屏。
+    const openNow = Boolean(meta.busy);
+    const head = el('div', 'proc', (openNow ? '▾ ' : '▸ ') + `过程 · ${nTools} 个动作${nNotes ? ` · ${nNotes} 段思考` : ''}${toolNames.length ? `（${toolNames.slice(0, 4).join(' · ')}${toolNames.length > 4 ? ' …' : ''}）` : ''}`);
     head.title = '点开看这轮干了什么（动作、参数形状、中间思路）——账本行原样在册，这里只是显示收敛';
     const body = el('div', 'procbody');
     for (const item of procItems) {
@@ -636,7 +644,8 @@ function renderFlow(rows, meta) {
       body.style.display = open ? '' : 'none';
       head.textContent = (open ? '▾' : '▸') + head.textContent.slice(1);
     });
-    body.style.display = 'none';
+    body.style.display = openNow ? '' : 'none';
+    if (openNow) head.classList.add('open');
     flow.appendChild(head);
     flow.appendChild(body);
     procItems = [];
@@ -1598,6 +1607,7 @@ async function loadChannels() {
     }
     const rows = data.channels || [];
     dsLinks = data.dsLinks || null; // R11 批 F：deepseek 官方入口（服务端下发——页面零硬编码 URL）
+    lastChannels = rows; updateStatusBar(); // R11 批 F：底部状态条数据源
     if (!rows.length) { chanRows.appendChild(el('div', 'hint', 'config 里还没有通道。')); return; }
     // R11 M-1 轮换折叠（缺口 #10）：同源池归组——credentialRef 相同且 ≥2 条折成一池
     // （「<ref> 池×N（轮换）」行头，点开/收起成员卡）；本地通道与单条同源照旧平铺。
@@ -2443,6 +2453,29 @@ loadSession(true);
 pollHealth();
 setInterval(pollHealth, 15000);
 setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
+
+/* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟。
+ * 数据源全是已有的：lastTotal（loadSession）、channels 的 usage/health（loadChannels）。 */
+let lastChannels = [];
+let primaryInfo = '';
+function updateStatusBar() {
+  const bar = document.getElementById('statusbar');
+  if (!bar) return;
+  const parts = [];
+  if (lastTotal >= 0) parts.push(`册 ${lastTotal} 行`);
+  let calls = 0, toks = 0, lat = null, name = '';
+  for (const ch of lastChannels) {
+    calls += Number(ch.usage?.todayCalls ?? 0);
+    toks += Number(ch.usage?.todayTokens ?? 0);
+    if (ch.isPrimary) {
+      name = ch.alias || ch.name;
+      if (ch.health?.state === 'ok' && ch.latency?.lastLatencyMs != null) lat = ch.latency.lastLatencyMs;
+    }
+  }
+  if (calls || toks) parts.push(`今日 ${calls} 次 · ${toks.toLocaleString()} tok`);
+  if (name) parts.push(`主力 ${name}${lat != null ? ` ${lat}ms` : ''}`);
+  bar.textContent = parts.join(' · ');
+}
 </script>
 </body>
 </html>

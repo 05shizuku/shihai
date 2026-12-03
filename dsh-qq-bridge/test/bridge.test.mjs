@@ -82,7 +82,7 @@ test('extractMedia 收图直链与文件，缺 url 的不收，不认识的段�
   assert.equal(extractText([{ type: 'image', data: { url: 'https://x' } }]), '[图片]')
 })
 
-test('mediaLines 把图直链和文件拼成行，文件带 id 与所在消息 mid（读文档 mid 路数据源，R11 批 F）', () => {
+test('mediaLines 把图直链和文件拼成行，文件带所在消息 mid（读文档 mid 路数据源，R11 批 F；file_id 行已退役）', () => {
   const lines = mediaLines({
     images: [{ url: 'https://m/a?rkey=k', file: 'a.jpg' }],
     files: [
@@ -90,11 +90,12 @@ test('mediaLines 把图直链和文件拼成行，文件带 id 与所在消息 m
       { id: 'F2', name: '没链接.docx', size: 0, url: '' }
     ]
   }, 'msg-123')
-  assert.equal(lines, '\n[图片直链] https://m/a?rkey=k\n[文件] 方案.docx（8KB）\n[文件id] F1\n[文件所在消息mid] msg-123\n[文件直链] https://dl/x\n[文件] 没链接.docx\n[文件id] F2\n[文件所在消息mid] msg-123')
+  assert.equal(lines, '\n[图片直链] https://m/a?rkey=k\n[文件] 方案.docx（8KB）\n[文件所在消息mid] msg-123\n[文件直链] https://dl/x\n[文件] 没链接.docx\n[文件所在消息mid] msg-123')
   assert.equal(mediaLines({ images: [], files: [] }), '')
   assert.equal(mediaLines(null), '')
-  // 不带 mid 时没有 mid 行（旧形状兼容）
-  assert.ok(!mediaLines({ images: [], files: [{ id: 'F1', name: 'a.docx', size: 1, url: '' }] }).includes('[文件所在消息mid]'))
+  const noMid = mediaLines({ images: [], files: [{ id: 'F1', name: 'a.docx', size: 1, url: '' }] })
+  assert.ok(!noMid.includes('[文件所在消息mid]'), '不带 mid 不出 mid 行')
+  assert.ok(!noMid.includes('[文件id]'), 'file_id 行已退役（协议端 100 拒 + 诱惑模型拿错 src）')
 })
 
 test('extractText 把段落压成一行，认识的段给占位', () => {

@@ -93,11 +93,9 @@ export function mediaLines(media, messageMid = '') {
   for (const f of media?.files ?? []) {
     const kb = f.size ? `（${(f.size / 1024).toFixed(0)}KB）` : ''
     lines.push(`\n[文件] ${f.name}${kb}`)
-    // R11 批 F：文件 id 进行——直链绑定发送者会话（机器人拉必 400，她实测），
-    // file_id 走 OneBot get_file 才是机器人自己会话的正经下载路
-    if (f.id) lines.push(`\n[文件id] ${f.id}`)
-    // R11 批 F（读文档定案）：消息 mid 进行——readDoc 的 src 吃这个（get_msg → 重签 url → 下载），
-    // 这是实测通过的唯一通路；文件 id 本身走 get_file 会被协议端 100 拒
+    // R11 批 F（读文档定案）：只给消息 mid——readDoc 的 src 吃这个（get_msg → 重签 url → 下载，
+    // 实测全通）。file_id 不给：走 get_file 会被协议端 100 拒（实测），放上下文里只会诱惑模型
+    // 拿它当 src（她实测：第一发拿 file_id 当 mid 用，Number() 变 NaN 被拒）。
     if (messageMid) lines.push(`\n[文件所在消息mid] ${messageMid}`)
     if (f.url) lines.push(`\n[文件直链] ${f.url}`)
   }
