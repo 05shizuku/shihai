@@ -374,8 +374,9 @@ function readBookFile(file) {
 /** 显示面投影（只挑字段不改一字；回执 note / args 不进同伴显示面——见头注显示面纪律）。 */
 function projectRow(r) {
   if (r.kind === 'user') return { at: r.at, kind: 'user', text: String(r.text ?? ''), from: String(r.event?.from ?? ''), id: String(r.event?.id ?? '') }
-  // R11 批 F：assistant 带 toolCalls（中间轮判定——渲染层据此跳过工具轮的复述文本，F-6 配套）
-  if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? ''), ...(Array.isArray(r.toolCalls) && r.toolCalls.length ? { toolCalls: r.toolCalls } : {}) }
+  // R11 批 F：assistant 带 toolCalls 的**键名形状**（中间轮判定——渲染层据此跳过工具轮的复述文本；
+  // args 值是记忆正文/工具入参，按显示面纪律不进投影——只留 id/name/argKeys 零内容）
+  if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? ''), ...(Array.isArray(r.toolCalls) && r.toolCalls.length ? { toolCalls: r.toolCalls.map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.name ?? ''), argKeys: tc.args && typeof tc.args === 'object' ? Object.keys(tc.args) : [] })) } : {}) }
   if (r.kind === 'tool') {
     const receipt = r.receipt && typeof r.receipt === 'object' ? r.receipt : {}
     // R11 批 F：tool 行带 args 的**键名列表**（F-6 徽章展开看「调了什么形状」——参数值是
