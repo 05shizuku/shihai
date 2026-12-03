@@ -1211,6 +1211,24 @@ function balanceRow(ch) {
   refBtn.type = 'button';
   refBtn.title = '重查余额（DeepSeek 官方 /user/balance，用该通道凭证——凭证零显示）';
   row.appendChild(refBtn);
+  // R11 批 F（维护者「ds 跳转充值页按钮」）：deepseek 卡带充值/登录外跳——新标签开官方页，
+  // 零后端零依赖（纯 <a>），与 M-6 同族（消费侧的入口，不是配置面的一部分）
+  const topBtn = document.createElement('a');
+  topBtn.className = 'cbtn ghost';
+  topBtn.href = 'https://platform.deepseek.com/topup';
+  topBtn.target = '_blank';
+  topBtn.rel = 'noopener';
+  topBtn.textContent = '充值 ↗';
+  topBtn.title = 'DeepSeek 开放平台充值页（新标签打开）——余额不足时从这里进';
+  row.appendChild(topBtn);
+  const loginBtn = document.createElement('a');
+  loginBtn.className = 'cbtn ghost';
+  loginBtn.href = 'https://platform.deepseek.com/login';
+  loginBtn.target = '_blank';
+  loginBtn.rel = 'noopener';
+  loginBtn.textContent = '登录 ↗';
+  loginBtn.title = 'DeepSeek 开放平台登录页（新标签打开）——换 key / 看用量从这里进';
+  row.appendChild(loginBtn);
   return { row, val, refBtn };
 }
 
