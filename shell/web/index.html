@@ -1957,38 +1957,38 @@ async function loadBridge() {
       bridgeBody.appendChild(el('div', 'hint', (data && data.error) || `读不出桥状态（HTTP ${res.status}）。`));
       return;
     }
-    bridgeBody.appendChild(el('div', 'hint', '桥在役（回执原样）：'));
-    // R11 批 F（施工稿 F-11）：桥状态人话化——认得到的字段卡片化，其余折叠原始 JSON
-    const br = data.bridge || data;
-    const cards = [];
-    if (br.transport) cards.push(['transport', br.transport]);
-    if (br.enabled !== undefined) cards.push(['enabled', String(br.enabled)]);
-    if (br.selfUin) cards.push(['selfUin', br.selfUin]);
-    if (Array.isArray(br.allowUsers) && br.allowUsers.length) cards.push(['allowUsers', br.allowUsers.join(', ')]);
-    if (Array.isArray(br.allowGroups) && br.allowGroups.length) cards.push(['allowGroups', br.allowGroups.join(', ')]);
-    if (br.pendingSize !== undefined) cards.push(['pendingSize', String(br.pendingSize)]);
-    if (br.sessionId) cards.push(['sessionId', br.sessionId]);
-    if (br.syncTimeoutMs !== undefined) cards.push(['syncTimeoutMs', String(br.syncTimeoutMs)]);
-    if (br.uptimeMs !== undefined) cards.push(['uptime', Math.round(br.uptimeMs / 60000) + ' min']);
-    if (cards.length) {
-      for (const [k, v] of cards) {
-        const row = el('div', 'kv');
-        row.appendChild(el('span', 'k', k));
-        row.appendChild(el('span', 'v', v));
-        bridgeBody.appendChild(row);
-      }
-    } else {
-      // 认不到的形状——折叠原始 JSON（诊断用）
-      const det = el('details', '', '');
-      det.appendChild(el('summary', '', '原始 JSON（诊断用）'));
-      det.appendChild(el('div', 'hint', JSON.stringify(br, null, 2)));
-      bridgeBody.appendChild(det);
-    }
-    // 原始 JSON 折叠保留（诊断用，F-11 要求）
-    const raw = el('details', '', '');
-    raw.appendChild(el('summary', '', '原始 JSON（诊断用）'));
-    raw.appendChild(el('div', 'hint', JSON.stringify(data, null, 2)));
-    bridgeBody.appendChild(raw);
+    // R11 批 F（桥施工稿 B-a·Amikar 实测 [object Object] 纠偏）：五要素卡片化——
+    // transport 读 cfg.transport（字符串；bridge.transport 是 describe() 对象，B0-1 零对象插值）、
+    // 白名单/会话在 cfg.*（嵌套）、挂起/uptime 扁平、hostedBy 顶层；全部显式取叶子值
+    const brB = data.bridge || {};
+    const bcB = brB.cfg || {};
+    const tdB = (brB.transport && typeof brB.transport === 'object') ? brB.transport : {};
+    const tMode = String(bcB.transport || tdB.mode || '—');
+    const tNote = typeof tdB.note === 'string' ? tdB.note.split('：')[0] : '';
+    const tTimeout = Number.isFinite(Number(tdB.syncTimeoutMs)) ? Number(tdB.syncTimeoutMs) : null;
+    const tLine = `transport: ${tMode}${tNote ? `（${tNote}${tTimeout != null ? ` · 超时 ${Math.round(tTimeout / 1000)}s` : ''}）` : ''}`;
+    const auB = Array.isArray(bcB.allowUsers) ? bcB.allowUsers : [];
+    const agB = Array.isArray(bcB.allowGroups) ? bcB.allowGroups : [];
+    const wlLine = `白名单：私聊 ${auB.length} 人${auB.length ? `（${auB.join(' / ')}）` : ''} · 群 ${agB.length} 个${agB.length ? `（${agB.join(' / ')}）` : ''}`;
+    const sessB = String(bcB.sessionId || '');
+    const sessShort = sessB ? sessB.slice(0, 16) + (sessB.length > 16 ? '…' : '') : '—';
+    const upB = Number(brB.uptimeMs) || 0;
+    const upText = upB ? `${Math.round(upB / 60000)} min` : '—';
+    const pendLine = `挂起：${Number(brB.pendingSize) || 0} · 会话：${sessShort}${sessB.length > 16 ? '（截断 16 位）' : ''}`;
+    const hostLine = `管家：${data.hostedBy || '—'} · uptime ${upText}`;
+    const running = brB.running !== false;
+    const title = el('div', 'hint', `桥状态：${running ? '在役' : '停机'}${tMode === 'dsh' ? '（回退态）' : ''}`);
+    title.style.color = running ? (tMode === 'dsh' ? '#f39c12' : '#2ecc71') : '#e74c3c';
+    bridgeBody.appendChild(title);
+    bridgeBody.appendChild(el('div', 'hint', tLine));
+    bridgeBody.appendChild(el('div', 'hint', wlLine));
+    bridgeBody.appendChild(el('div', 'hint', pendLine));
+    bridgeBody.appendChild(el('div', 'hint', hostLine));
+    // B0-3：原始回执折叠保留（诊断用）——「回执原样」语义只属于折叠区（B-3）
+    const rawB = el('details', '', '');
+    rawB.appendChild(el('summary', '', '▼ 原始回执（诊断用）'));
+    rawB.appendChild(el('div', 'hint', JSON.stringify(data, null, 2)));
+    bridgeBody.appendChild(rawB);
   } catch (e) {
     bridgeBody.textContent = '';
     bridgeBody.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
