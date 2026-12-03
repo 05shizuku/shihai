@@ -632,6 +632,9 @@ function renderFlow(rows, meta) {
       flow.appendChild(row);
     } else if (r.kind === 'assistant') {
       if (!String(r.text ?? '').trim()) continue; // 调工具的中间行：动作由工具行交代，不渲染空话
+      // R11 批 F（她实测「同一句回话显示两遍」）：带工具调用的中间轮也不渲染文本——模型在
+      // 工具轮后常复述同文，中间轮文本跳过、只留工具徽章与最终回话（与 QQ 侧只发最终回话对齐）
+      if (Array.isArray(r.toolCalls) && r.toolCalls.length) continue;
       const row = el('div', 'row her');
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `她 · ${fmtAt(r.at)}`));
