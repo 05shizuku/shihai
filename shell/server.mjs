@@ -158,8 +158,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   const serviceUrl = String(opts.serviceUrl ?? 'http://127.0.0.1:12741').replace(/\/+$/, '')
   // R11 批 F（读文档/file_id 路）：OneBot HTTP 面——群文件的 ftn 直链绑发送者会话（机器人拉必
   // 400，她实测），正经下载路 = OneBot get_file（机器人自己会话服务端下载）。凭证读桥家 config。
+  const bridgeHome0 = String(opts.bridgeHome ?? process.env.SHIHAI_BRIDGE_HOME ?? '').trim() || null
   const bridgeCfg0 = (() => {
-    const bh = String(opts.bridgeHome ?? process.env.SHIHAI_BRIDGE_HOME ?? '').trim()
+    const bh = bridgeHome0 ?? ''
     if (!bh) return null
     const cf = join(bh, 'config.json')
     if (!existsSync(cf)) return null
@@ -173,6 +174,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
     onebot: bridgeCfg0?.onebotHttp ? { http: String(bridgeCfg0.onebotHttp).replace(/\/+$/, ''), token: String(bridgeCfg0.httpToken ?? '') } : null,
+    bridgeHome: bridgeHome0, // R11 批 F 锁屏批：群记录工具的落账文件家
     // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘
     //（actEnabled 缺省开=维护者点名的能力；config actEnabled:false 关）。审计经 appendAudit。
     localTools: {

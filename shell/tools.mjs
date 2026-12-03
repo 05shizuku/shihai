@@ -20,7 +20,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toolSpecs, toJsonSchema } from './tools-specs.mjs'
@@ -81,6 +81,61 @@ const LOCAL_SPECS = [
         src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },
       },
       required: ['src'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'winRead',
+    description: '锁屏可用的文字眼（UIA 控件树）：action=list 枚举窗口（标题+pid）；action=tree 读指定窗口里的控件文字（按钮/输入框/标签）。屏幕锁着照常用（走应用自己暴露的控件树，不经过可见桌面）。整屏截图锁屏下不可用——要看内容先用这个。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'tree'], description: 'list=枚举窗口；tree=读窗口控件树' },
+        title: { type: 'string', description: 'tree 的窗口标题片段（模糊匹配）' },
+        max: { type: 'integer', description: 'tree 最多读多少个带名控件（缺省 60）' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'winAct',
+    description: '锁屏可用的控件手（UIA 模式）：在指定窗口里按控件名操作——不需要鼠标真移动，锁屏下有效。action=invoke 点按钮；toggle 勾选/取消；select 选列表项；setvalue 往输入框填文本（value 带文本）。控件名先用 winRead tree 看。',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '窗口标题片段（模糊匹配）' },
+        action: { type: 'string', enum: ['invoke', 'toggle', 'select', 'setvalue'], description: '操作类型' },
+        name: { type: 'string', description: '控件名（按钮文字/输入框可达名——精确或前缀）' },
+        value: { type: 'string', description: 'setvalue 的填入文本' },
+      },
+      required: ['title', 'action', 'name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'winShot',
+    description: '按窗口截图（PrintWindow）：对指定窗口拍一张图进上下文。锁屏下部分应用可用；GPU 全自绘的应用（Chrome 系）可能黑屏/旧帧——黑了就退回 winRead 文字眼。',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '窗口标题片段（模糊匹配）' },
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: '群记录',
+    description: '翻群消息的落账文件（进程级读盘，锁屏可用）：按群号过滤、按关键词搜、翻最近 N 条——不用滚动屏幕找。群号从册名/消息里拿（如 781084960）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        group: { type: 'string', description: '群号（如 781084960；缺省全部落账）' },
+        q: { type: 'string', description: '关键词过滤（消息文本包含即中）' },
+        limit: { type: 'integer', description: '条数（缺省 20，上限 100）' },
+      },
+      required: [],
       additionalProperties: false,
     },
   },
@@ -183,7 +238,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, onebot = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, onebot = null, bridgeHome = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const executes = {
     async remember(args, ctx) {
@@ -324,6 +379,132 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     }
   }
 
+  /* ---------------- R11 批 F 锁屏批：文字眼/控件手/窗口图/群记录 ----------------
+   * 锁屏架构（Windows）：锁屏切到安全桌面——整屏截取与合成键鼠全失效；但应用进程活着，
+   * UIA 控件树（应用自己暴露的可达性面）照常可读可控，PrintWindow 按窗口渲染部分可用，
+   * 桥落账文件本来就是盘上的。四件全是显示/进程层，锁屏不盲。 */
+  const UIA_HEAD = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName UIAutomationClient;Add-Type -AssemblyName UIAutomationTypes;$r=[Windows.Automation.AutomationElement]::RootElement;$wc=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Window);"
+
+  /** 文字眼：list 枚举窗口；tree 读控件树（带名控件，cap max）。 */
+  async function winRead(args = {}) {
+    const action = String(args.action ?? 'list')
+    if (action === 'list') {
+      const out = await psExec(UIA_HEAD + "$ws=$r.FindAll([Windows.Automation.TreeScope]::Children,$wc);$i=0;foreach($w in $ws){$n=$w.Current.Name;if($n){$i++;Write-Output ($i.ToString() + '. pid=' + $w.Current.ProcessId + ' | ' + $n)}};if($i -eq 0){Write-Output '（没有带标题的顶层窗口）'}")
+      return { ok: true, text: String(out ?? '').slice(0, 3000), note: '窗口列表（锁屏可读——UIA 走控件树不经过桌面）。挑一个标题给 winRead tree 看内容。' }
+    }
+    const title = String(args.title ?? '').trim()
+    if (!title) return { ok: false, note: 'tree 需要 title（窗口标题片段——先用 action=list 看有哪些窗口）。' }
+    const max = Math.min(200, Math.max(5, Number(args.max) || 60))
+    const tEsc = escPs(title)
+    const script = UIA_HEAD +
+      `$ws=$r.FindAll([Windows.Automation.TreeScope]::Children,$wc);$tw=$null;foreach($w in $ws){if($w.Current.Name -like '*${tEsc}*'){$tw=$w;break}};` +
+      `if(-not $tw){Write-Output '（找不到标题含「${tEsc}」的窗口——用 action=list 核对标题）'}else{` +
+      `Write-Output ('窗口: ' + $tw.Current.Name);` +
+      `$els=$tw.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition);` +
+      `$i=0;foreach($e in $els){$nm=$e.Current.Name;if($nm){$i++;if($i -gt ${max}){Write-Output '…（截断——max 调大再看）';break};` +
+      `$dis=$(if($e.Current.IsEnabled){''}else{' [禁用]'});Write-Output ($e.Current.ControlType.ProgrammaticName + ' | ' + $nm + $dis)}};` +
+      `if($i -eq 0){Write-Output '（树里没有带名字的控件——GPU 自绘应用 UIA 读不到，试 winShot）'}}`
+    try {
+      const out = await psExec(script)
+      return { ok: true, text: String(out ?? '').slice(0, 6000), note: '控件树（带名控件）——winAct 的 name 从这里挑。' }
+    } catch (err) {
+      return { ok: false, note: `UIA 读取失败：${String(err?.message ?? err).slice(0, 120)}` }
+    }
+  }
+
+  /** 控件手：按控件名 invoke/toggle/select/setvalue（UIA 模式——不经鼠标，锁屏有效）。 */
+  async function winActUia(args = {}) {
+    const title = String(args.title ?? '').trim()
+    const action = String(args.action ?? '')
+    const name = String(args.name ?? '').trim()
+    const value = String(args.value ?? '')
+    if (!title || !name) return { ok: false, note: 'title 和 name 必带（控件名先用 winRead tree 查）。' }
+    if (!['invoke', 'toggle', 'select', 'setvalue'].includes(action)) return { ok: false, note: 'action 要 invoke/toggle/select/setvalue。' }
+    if (action === 'setvalue' && !value) return { ok: false, note: 'setvalue 需要 value（要填的文本）。' }
+    const pat = action === 'invoke' ? 'InvokePattern' : action === 'toggle' ? 'TogglePattern' : action === 'select' ? 'SelectionItemPattern' : 'ValuePattern'
+    const vEsc = escPs(value)
+    const script = UIA_HEAD +
+      `$ws=$r.FindAll([Windows.Automation.TreeScope]::Children,$wc);$tw=$null;foreach($w in $ws){if($w.Current.Name -like '*${escPs(title)}*'){$tw=$w;break}};` +
+      `if(-not $tw){Write-Output 'ERR:窗口没找到'}else{` +
+      `$els=$tw.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition);$hit=$null;` +
+      `foreach($e in $els){$nm=$e.Current.Name;if($nm -and ($nm -eq '${escPs(name)}' -or $nm.StartsWith('${escPs(name)}'))){$hit=$e;break}};` +
+      `if(-not $hit){Write-Output 'ERR:控件没找到（name 用 winRead tree 核对）'}else{` +
+      action === 'setvalue'
+        ? `try{$hit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('${vEsc}');Write-Output ('OK setvalue → ' + $hit.Current.Name)}catch{Write-Output ('ERR:该控件不支持 Value（' + $_.Exception.Message.Substring(0,60) + '）')}`
+        : `try{$hit.GetCurrentPattern([Windows.Automation.${pat}Pattern]::Pattern).${action === 'invoke' ? 'Invoke()' : action === 'toggle' ? 'Toggle()' : 'Select()'};Write-Output ('OK ${action} → ' + $hit.Current.Name)}catch{Write-Output ('ERR:该控件不支持 ${pat}（' + $_.Exception.Message.Substring(0,60) + '）')}` +
+      '}}'
+    try {
+      const out = await psExec(script)
+      const text = String(out ?? '')
+      if (text.startsWith('OK')) {
+        localTools?.audit?.({ action: `winAct.${action}`, title, control: name.slice(0, 40) }) // 值不进账（隐私）
+        return { ok: true, note: `${text.slice(0, 120)}（锁屏可用——UIA 直调控件）` }
+      }
+      return { ok: false, note: text.slice(0, 160) }
+    } catch (err) {
+      return { ok: false, note: `UIA 操作失败：${String(err?.message ?? err).slice(0, 120)}` }
+    }
+  }
+
+  /** 窗口图：PrintWindow 按窗口抓（锁屏部分可用；GPU 应用可能黑——回执指路 winRead）。 */
+  async function winShot(args = {}) {
+    const looksDir = localTools?.looksDir
+    if (!looksDir) return { ok: false, note: 'winShot 未配置（looksDir 缺）。' }
+    const title = String(args.title ?? '').trim()
+    if (!title) return { ok: false, note: 'title 必带（窗口标题片段——先用 winRead list 看有哪些窗口）。' }
+    try { mkdirSync(looksDir, { recursive: true }) } catch { /* 已有 */ }
+    const name = `win-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+    const file = join(looksDir, name)
+    const csPath = fileURLToPath(new URL('./lib/window-capture.cs', import.meta.url))
+    const script = [
+      `[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -TypeDefinition '${escPs(ACT_TYPEDEF)}';`,
+      `Add-Type -Path '${csPath.replace(/'/g, "''")}' -ReferencedAssemblies System.Drawing`,
+      `$p = Get-Process | Where-Object { $_.MainWindowTitle -like '*${escPs(title)}*' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1`,
+      `if (-not $p) { Write-Output 'ERR:窗口没找到' } else { Write-Output ([WindowCapture]::Shot($p.MainWindowHandle,'${file.replace(/'/g, "''")}')) }`,
+    ].join('; ')
+    try {
+      const out = await psExec(script)
+      if (!/OK/.test(String(out))) return { ok: false, note: `窗口抓图没成（${String(out).slice(0, 80)}）——GPU 自绘应用锁屏下常黑：退回 winRead tree 文字眼。` }
+      if (!existsSync(file)) return { ok: false, note: 'Shot 说 OK 但文件不在盘上——真话如实。' }
+      localTools?.audit?.({ action: 'winShot', title })
+      return { ok: true, image: `looks/${name}`, note: `窗口「${title}」的图带回（PrintWindow——锁屏下部分应用可用）。黑的/旧帧的话退回 winRead tree。` }
+    } catch (err) {
+      return { ok: false, note: `窗口抓图失败：${String(err?.message ?? err).slice(0, 140)}` }
+    }
+  }
+
+  /** 群记录：翻桥落账文件（进程级读盘——锁屏可用；本来就是文件，不用屏幕）。 */
+  async function groupLogRead(args = {}) {
+    const bh = bridgeHome
+    if (!bh) return { ok: false, note: '桥家没配（SHIHAI_BRIDGE_HOME 不在）——群记录读不了。' }
+    const group = String(args.group ?? '').trim()
+    const q = String(args.q ?? '').trim()
+    const limit = Math.min(100, Math.max(1, Number(args.limit) || 20))
+    let files = []
+    try {
+      files = readdirSync(bh).filter((f) => /^messages-.*\.jsonl$/.test(f))
+    } catch { return { ok: false, note: '桥家目录读不出。' } }
+    if (group) files = files.filter((f) => f.includes(group))
+    if (!files.length) return { ok: false, note: `没有匹配的落账文件（${group ? '群 ' + group : '任意'}）——群号从册名/消息里拿。` }
+    const out = []
+    for (const f of files) {
+      let lines = []
+      try { lines = readFileSync(join(bh, f), 'utf8').split('\n').filter(Boolean) } catch { continue }
+      const tail = lines.slice(-400)
+      for (let i = tail.length - 1; i >= 0 && out.length < limit; i--) {
+        try {
+          const r = JSON.parse(tail[i])
+          const text = String(r.text ?? '')
+          if (q && !text.includes(q)) continue
+          const at = r.at ? String(new Date(r.at).toISOString()).slice(5, 16).replace('T', ' ') : '??'
+          out.push(`${at} [${r.nickname ?? r.userId ?? '?'}] ${text.slice(0, 100).replace(/\n/g, ' ⏎ ')}`)
+        } catch { /* 坏行跳过 */ }
+      }
+    }
+    if (!out.length) return { ok: true, text: '（最近的消息里没有匹配的——q 放宽或 limit 加大再试。）', note: `翻了 ${files.length} 个落账文件的最近 400 行。` }
+    return { ok: true, text: out.join('\n'), note: `最近 ${out.length} 条（新→旧；翻更多加 limit）。` }
+  }
+
   async function localLook(args = {}) {
     const looksDir = localTools?.looksDir
     if (!looksDir) return { ok: false, note: 'look 未配置（looksDir 缺）——壳侧才有眼睛。' }
@@ -449,6 +630,10 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     if (name === 'look') return clampReceipt('look', await localLook(args ?? {}))
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
+  if (name === 'winRead') return clampReceipt('winRead', await winRead(args ?? {}))
+  if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
+  if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))
+  if (name === '群记录') return clampReceipt('群记录', await groupLogRead(args ?? {}))
     const spec = byName.get(String(name ?? ''))
     if (!spec) {
       log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)

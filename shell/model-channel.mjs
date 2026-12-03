@@ -476,7 +476,13 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
    * 记在 keyCursor（内存，重启归位）——死 key 不再每次垫背。 */
   const keyCursor = new Map() // channel → 上次成功的 key 位
 
-  /** 同模型重试 + key 池切换。返回 {ok:true,result} 或 {ok:false,failure}。 */
+  /** 同模型重试 + key 池切换。返回 {ok:true,result} 或 {ok:false,failure}。
+   *  R11 批 F 三修（22:56 实测 + 维护者点破「key 也不可能故障，200 都回来了」）：
+   *  key 池只对 key 级故障轮换（AUTH/QUOTA/RATE_LIMIT——换把 key 真有用的）；
+   *  端点/模型级故障（EMPTY_RESPONSE/SERVER/TIMEOUT/TRANSPORT——200 都回来了，
+   *  认证通过，key 是好的）**立即跳出池循环**走通道级 failover——换端点才是对症药，
+   *  对着病端点烧完 6 把好 key 只会把游标推歪。 */
+  const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT'])
   async function attemptWithRetry(ch, input) {
     const pool = [ch.credential, ...(Array.isArray(ch.keyPool) ? ch.keyPool.filter((k) => typeof k === 'string' && k) : [])]
     const start = Math.min(keyCursor.get(ch.name) || 0, pool.length - 1)
@@ -494,9 +500,13 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         return r
       }
       lastFailure = r.failure
+      if (!KEY_LEVEL_CODES.has(String(r.failure?.code ?? ''))) {
+        log(`key 池跳过（${ch.name}）：${r.failure?.code} 是端点/模型级故障（key 无责，HTTP 200 都回来了）——不烧好 key，直接通道级 failover`)
+        break
+      }
       if (off < pool.length - 1) log(`key 切换（${ch.name}）：第 ${ki + 1} 把失败（${r.failure.code}）——切同通道下一把（共 ${pool.length} 把）`)
     }
-    keyCursor.delete(ch.name)
+    if (lastFailure && KEY_LEVEL_CODES.has(String(lastFailure.code ?? ''))) keyCursor.delete(ch.name)
     return { ok: false, failure: lastFailure ?? { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` } }
   }
 
