@@ -1874,7 +1874,36 @@ async function loadUrge() {
     const L = data.lamp || {};
     urgeBody.appendChild(el('div', 'hint', `配置：${L.configured ? 'urgeStatePath 已配' : '未配置（无挂起面）'} · 灯文件：${L.exists ? '在' : '不在'}`));
     urgeBody.appendChild(el('div', 'hint', `灯态：${L.lit ? '● 亮' : '○ 不亮'}（${L.why || '—'}）`));
-    urgeBody.appendChild(el('div', 'hint', `最近点亮：${L.at ? fmtAt(L.at) : '—'} · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'} · 今日已消费：${data.consumedToday}`));
+    // R11 批 F（施工稿 U-a）：攒劲进度条——进度+百分比同显，≥80% 变黄（临近提醒），满格绿
+    if (L.impulse != null && L.threshold > 0) {
+      const pct = Math.min(100, Math.round(L.impulse / L.threshold * 100));
+      const near = pct >= 80;
+      const full = L.lit;
+      const barColor = full ? '#2ecc71' : near ? '#f39c12' : 'var(--accent, #6c5ce7)';
+      const rail = el('div', 'hint', '');
+      rail.innerHTML = `当前攒劲 <span style="display:inline-block;width:140px;height:8px;background:rgba(255,255,255,.08);border-radius:4px;vertical-align:middle;margin:0 6px;"><span style="display:inline-block;height:8px;width:${pct}%;background:${barColor};border-radius:4px;"></span></span> ${L.impulse} / ${L.threshold}（${pct}%）${full ? ' · 亮灯' : near ? ' · 临近提醒' : ''}`;
+      urgeBody.appendChild(rail);
+    }
+    // R11 批 F（U-a）：攒劲构成 hover（U-3 降级为 title 提示——构成字段 urge.json 现成）
+    const parts = [];
+    if (data.raw) {
+      if (data.raw.planPart != null) parts.push(`计划 ${data.raw.planPart}`);
+      if (data.raw.missPart != null) parts.push(`漏接 ${data.raw.missPart}`);
+      if (data.raw.lonelyAll != null) parts.push(`孤独 ${data.raw.lonelyAll}`);
+      if (data.raw.bodyCoef != null) parts.push(`身体系数 ${data.raw.bodyCoef}`);
+    }
+    urgeBody.appendChild(el('div', 'hint', `最近点亮：${L.at ? fmtAt(L.at) : '—'} · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'}${parts.length ? '（' + parts.join(' + ') + '）' : ''} · 今日已消费：${data.consumedToday}`));
+    // R11 批 F（U-a）：安静段状态行——解释「为什么半夜不亮」（U-5）
+    urgeBody.appendChild(el('div', 'hint', `安静段：${data.quietWindow ? `${data.quietWindow.start}–${data.quietWindow.end}（${data.quietWindow.inQuiet ? '现在在内' : '现在不在'}）` : '未配置'}`));
+    // R11 批 F（U-a + U-2）：点亮/消费三态诚实显示——「亮了但没消费」给语义而不是空白
+    if (L.lit && data.consumedToday === 0) {
+      urgeBody.appendChild(el('div', 'hint', 'ⓘ 灯亮着但今日还没有消费记录——可能是安静回合（她检视后决定不说话）或漏接（未检视）。三态判定需要 urge 侧「已检视」字段支持，当前显示「未定义」。'));
+    }
+    // R11 批 F（U-b）：点亮历史统计——今日/本周/日均（壳侧只读累计）
+    if (data.history) {
+      const h = data.history;
+      urgeBody.appendChild(el('div', 'hint', `点亮历史：今日 ${h.today ?? 0} 次 · 本周 ${h.week ?? 0} 次 · 日均 ${(h.dailyAvg ?? 0).toFixed(1)} 次（壳侧累计，权威账在 urge 侧）`));
+    }
     urgeBody.appendChild(el('div', 'hint', String(data.note || '')));
   } catch (e) {
     urgeBody.textContent = '';

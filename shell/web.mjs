@@ -1103,7 +1103,35 @@ function ensureGroupNames(gids) {
       const midnight = new Date()
       midnight.setHours(0, 0, 0, 0)
       for (const ts of Object.values(consumed)) { if (Number(ts) >= midnight.getTime()) consumedToday += 1 }
-      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), lamp, consumedToday, note: 'v1 只读——改 urge 配置去 DSH/amikar 侧（D0-4）。' })
+      // R11 批 F（Urge 施工稿 U-a/U-b）：构成字段透传 + 安静段 + 点亮历史（壳侧只读累计——读不写）
+      const rawAll = lampPath ? readJsonSafe(lampPath, null) : null
+      const rawParts = rawAll && typeof rawAll === 'object' ? {
+        planPart: Number.isFinite(Number(rawAll.planPart)) ? Number(rawAll.planPart) : null,
+        missPart: Number.isFinite(Number(rawAll.missPart)) ? Number(rawAll.missPart) : null,
+        lonelyAll: Number.isFinite(Number(rawAll.lonelyAll)) ? Number(rawAll.lonelyAll) : null,
+        bodyCoef: Number.isFinite(Number(rawAll.bodyCoef)) ? Number(rawAll.bodyCoef) : null,
+      } : null
+      const quietWindow = (cfg && cfg.lampWindowStart !== undefined && cfg.lampWindowEnd !== undefined) ? {
+        start: String(cfg.lampWindowStart), end: String(cfg.lampWindowEnd),
+        inQuiet: (() => { const h = new Date().getHours(); return h < Number(cfg.lampWindowStart) || h >= Number(cfg.lampWindowEnd) })(),
+      } : null
+      const history = (() => {
+        try {
+          const tokens = JSON.parse(readFileSync(join(shellDir, 'urge-consumed.json'), 'utf8'))?.tokens ?? {}
+          const weekAgo = Date.now() - 7 * 86400e3
+          let today = 0, week = 0; const days = new Set()
+          for (const ts of Object.values(tokens)) {
+            const n = Number(ts)
+            if (!n) continue
+            if (n >= midnight.getTime()) today += 1
+            if (n >= weekAgo) week += 1
+            days.add(new Date(n).toISOString().slice(0, 10))
+          }
+          const dayCount = Math.max(1, days.size)
+          return { today, week, dailyAvg: week / Math.min(7, dayCount) }
+        } catch { return { today: 0, week: 0, dailyAvg: 0 } }
+      })()
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), lamp, consumedToday, raw: rawParts, quietWindow, history, note: 'v1 只读——改 urge 配置去 DSH/amikar 侧（D0-4）。' })
       return true
     }
 
