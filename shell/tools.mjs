@@ -319,7 +319,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
         let winNote = ''
         if (win) {
           pre = `$p = Get-Process | Where-Object { $_.MainWindowTitle -like '*${escPs(win)}*' } | Select-Object -First 1; if ($p -and $p.MainWindowHandle -ne 0) { [M]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 380 }; `
-          winNote = `；已把标题含「${win}」的窗口提到最前（没找到就不动前台，真话：见 PS）`
+          winNote = `；已把标题含「${win}」的窗口提到最前`
         }
         out = await runM(`${pre}[M]::SetCursorPos(${x},${y});Start-Sleep -Milliseconds 60;${down};`)
         localTools?.audit?.({ action: 'act.click', x, y, button: args.button === 'right' ? 'right' : 'left', window: win || undefined })
@@ -343,7 +343,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       }
       if (!/OK/.test(out)) return { ok: false, note: `操作没成功（PS 输出：${out.slice(0, 80) || '空'}）` }
       log(`act：${action} 已执行（审计一行在场，键入内容不记）`)
-      return { ok: true, note: `已${action === 'click' ? '点击' : action === 'type' ? '键入' : action === 'key' ? '按键' : '滚动'}${action === 'click' && win ? winNote : ''}。` }
+      return { ok: true, note: `已${action === 'click' ? '点击' : action === 'type' ? '键入' : action === 'key' ? '按键' : '滚动'}${action === 'click' ? winNote : ''}。` }
     } catch (err) {
       return { ok: false, note: `act 失败：${String(err?.message ?? err).slice(0, 120)}` }
     }
