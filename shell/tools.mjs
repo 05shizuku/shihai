@@ -278,7 +278,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     // R11 批 F：file_id 形状（纯数字/负数）→ OneBot get_file——ftn 直链绑发送者会话（机器人
     // 拉必 400，她实测），机器人自己会话的服务端下载才是正经路。读到本地临时文件再解包。
     if (/^-?\d+$/.test(src)) {
-      if (!onebot?.http) return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' }
+      if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
       try {
         const res = await fetch(`${onebot.http}/get_file`, {
           method: 'POST',
@@ -287,15 +287,16 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
           signal: AbortSignal.timeout(60000),
         })
         const out = await res.json().catch(() => null)
+        log('readDoc file_id 路：OneBot 响应 ' + res.status + ' ' + JSON.stringify(out ?? {}).slice(0, 200))
         const filePath = String(out?.data?.file ?? '')
-        if (!filePath || !existsSync(filePath)) return { ok: false, note: `OneBot get_file 没落出文件（retcode=${out?.retcode ?? '?'}，路径：${filePath || '空'}）——群文件可能被撤了或过期。` }
+        if (!filePath || !existsSync(filePath)) { log('readDoc file_id 路：文件没落出（路径：' + (filePath || '空') + '，诊断）'); return { ok: false, note: `OneBot get_file 没落出文件（retcode=${out?.retcode ?? '?'}，路径：${filePath || '空'}）——群文件可能被撤了或过期。` } }
         const buf = readFileSync(filePath)
         const full = extractDocxText(buf)
         const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
         log('readDoc：file_id 路提取完成（' + full.length + ' 字）')
         return { ok: true, text: capped, note: 'docx 正文提取完成（经 OneBot get_file，共 ' + full.length + ' 字）。' }
       } catch (err) {
-        return { ok: false, note: 'file_id 路失败：' + String(err?.message ?? err).slice(0, 140) }
+        log('readDoc file_id 路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: 'file_id 路失败：' + String(err?.message ?? err).slice(0, 140) }
       }
     }
     if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链或文件 id（QQ 群文件的 [文件id] 行）——本地任意路径读取未开放。' }
@@ -308,7 +309,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       log('读文档：docx 正文提取完成（' + full.length + ' 字）')
       return { ok: true, text: capped, note: 'docx 正文提取完成（共 ' + full.length + ' 字）。' }
     } catch (err) {
-      return { ok: false, note: '读文档失败：' + String(err?.message ?? err).slice(0, 140) }
+      log('readDoc 直链路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: '读文档失败：' + String(err?.message ?? err).slice(0, 140) }
     }
   }
 
