@@ -149,6 +149,7 @@
   <div class="panel" style="left:14px; top:264px; width:216px;" id="p-ledger">
     <div class="kicker">账本</div>
     <div class="statrow" id="ledger-chips"></div>
+    <div class="statrow" id="ledger-chips2"></div>
     <div style="margin-top:8px;">
       <button class="btn" id="reveal" style="font-size:11.5px; padding:4px 10px;">深观层：隐</button>
       <div class="hint" id="reveal-note" style="margin-top:6px; display:none;">同伴的钥匙——她的那一层此刻对你可见</div>
@@ -156,6 +157,8 @@
   </div>
   <div class="panel" id="p-star">
     <div class="kicker">星档案<button class="btn kbtn" id="resetview" title="镜头退回全景（Esc）">重置视角</button></div>
+    <div style="margin-bottom:6px;"><input id="star-search" placeholder="搜星星（人名/正文关键词…）" autocomplete="off" spellcheck="false"
+      style="width:100%; font-size:11.5px; padding:4px 8px; border-radius:8px; border:1px solid rgba(108,92,231,.35); background:rgba(7,11,24,.7); color:var(--ink); outline:none;"></div>
     <div id="star-detail"></div>
     <hr style="border:none; border-top:1px solid rgba(108,92,231,.3); margin:8px 0;">
     <div class="meta" id="four-mech"></div>
@@ -224,7 +227,8 @@
       thought: false, refs: [], prev: '', moodAt: null, touches: [], echoes: 0 }
   }
 
-  var S = { st: null, body: null, bridge: null, selected: '', reveal: false }
+  var S = { st: null, body: null, bridge: null, selected: '', reveal: false, q: '', kindFilter: '' }
+  var legendWired = false // 图例点击接线旗（模块级——假 DOM 的 dataset 不可靠）
   var cam = { rotY: 0.7, rotX: DEFAULT_CAM.rotX, zoom: 1, dist: DEFAULT_CAM.dist }
   var anim = null       // 镜头动画 { t0, dur, p, from, to, onDone }
   var locked = false    // 镜头停在选中的星上：自转让位，一拖就松手
@@ -672,6 +676,14 @@
       p.size = (dead ? 1.3 : 1.8 + clamp01(st.weight) * 3.2) * Math.max(0.45, Math.min(isSel ? 2.6 : 1.7, p.scale)) * (isSel ? 1.35 : 1) * (st.id === SELF_ID ? 1.5 : 1)
       p.alpha = (dead ? 0.2 : Math.min(1, 0.42 + act * 0.58) * tw) * Math.max(0.25, Math.min(1.15, p.scale))
       if (hasSel && !isSel && !nbrRel[st.id]) p.alpha *= 0.38
+      // R11 批 F（施工稿 F-9/F-10）：搜索与类别过滤——命中的亮、其余暗（与选中取交集；person
+      // 命中加成微亮）。过滤激活时未命中 = *0.2；无过滤 = 原样。
+      var hasFilter = !!(S.q || S.kindFilter)
+      if (hasFilter) {
+        var qOk = !S.q || String(st.text ?? '').toLowerCase().indexOf(S.q.toLowerCase()) >= 0
+        var kOk = !S.kindFilter || st.kind === S.kindFilter
+        if (!(qOk && kOk)) p.alpha *= 0.2
+      }
       p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st)
       p.r = Math.max(12, p.size + 9)
     }
@@ -1048,6 +1060,14 @@
       '<span class="chip">总 ' + (s.total || 0) + '</span><span class="chip">活着 ' + (s.alive || 0) + '</span>' +
       '<span class="chip">按住 ' + (s.sealed || 0) + '</span><span class="chip">原话 ' + (S.st ? S.st.rawLines || 0 : 0) + ' 行</span>' +
       '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
+    // R11 批 F（施工稿 F-14）：违熏一行——「说了没做到」的账可视化（vikarma.total 由 /status 直供）
+    var vik = (S.st && S.st.vikarma) || {}
+    var privCount = (S.st && S.st.privacy && S.st.privacy.count) || 0
+    $('ledger-chips2').innerHTML =
+      '<span class="chip" title="违熏=说了没做到的校正账（vikarma.jsonl），按原因可分">违熏 ' + (vik.total || 0) + '</span>' +
+      '<span class="chip" title="深观层=私密记忆条数（仅本鱼 deep 召回可见）">深观 ' + privCount + '</span>'
+    // R11 批 F（施工稿 F-15）：深观层按钮悬停语义——「隐」成为有内容的承诺
+    $('reveal').title = '私密记忆 ' + privCount + ' 条，仅本鱼 deep 召回可见'
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective ? S.st.config.effective.enabled : false)
   }
   function meter(label, value, color, note) {
@@ -1212,6 +1232,11 @@
     h += '<div class="hint" style="margin-top:8px">四周的星是' + (selfName === '我' ? '我' : '她') + '记下的——越靠' + (selfName === '我' ? '我' : '她') + '越重要。Esc 或点空白处退回。</div>'
     return h
   }
+  // R11 批 F（施工稿 F-9）：星图搜索——输入即过滤（S.q），drawNodes 每帧读旗：命中的亮、其余暗
+  document.getElementById('star-search')?.addEventListener('input', function (e) {
+    S.q = String(e.target.value ?? '').trim()
+  })
+
   function renderStar() {
     var list = starList()
     var isSelf = S.selected === SELF_ID
@@ -1222,8 +1247,22 @@
     var spr = (S.st && S.st.sprout) || {}
     $('four-mech').textContent = '思量 ' + (nar.count || 0) + ' 条 · 智 ' + (wis.count || 0) + ' 条 · 执受今日 ' + (spr.today || 0) + ' 次'
     var lg = ''
-    for (var k in KIND_COLOR) lg += '<span><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px' + (k === 'person' ? ';border-radius:0;transform:rotate(45deg)' : '') + '"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
+    for (var k in KIND_COLOR) {
+      // R11 批 F（施工稿 F-10）：图例可点——点击 = 该类星高亮其余暗（再点恢复；与搜索取交集）
+      var activeK = S.kindFilter === k
+      lg += '<span data-kind="' + esc(k) + '" style="cursor:pointer;' + (activeK ? 'background:rgba(108,92,231,.22);border-radius:6px;' : '') + '"><span class="dot" style="background:' + KIND_COLOR[k] + ';width:6px;height:6px' + (k === 'person' ? ';border-radius:0;transform:rotate(45deg)' : '') + '"></span>' + esc(KIND_LABEL[k] || k) + '</span>'
+    }
     $('legend').innerHTML = lg
+    if (!legendWired) {
+      legendWired = true
+      $('legend').addEventListener('click', function (e) {
+        var sp = e.target && e.target.closest ? e.target.closest('[data-kind]') : null
+        if (!sp) return
+        var k = sp.getAttribute('data-kind')
+        S.kindFilter = S.kindFilter === k ? '' : k
+        renderStar()
+      })
+    }
     // P0-4 软提醒（记忆人物类施工稿 §2.4）：挂锚的 person 画像 ≥5 时亮一行——不硬限，纯显示。
     // 在位口径 = anchor 且未被顶下/化智（退下的旧画像不算在位锚）。
     var anchoredPersons = 0
