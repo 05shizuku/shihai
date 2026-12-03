@@ -162,6 +162,13 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolTimeoutMs: cfg.toolTimeoutMs,
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
+    // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘
+    //（actEnabled 缺省开=维护者点名的能力；config actEnabled:false 关）。审计经 appendAudit。
+    localTools: {
+      actEnabled: cfg.actEnabled !== false,
+      looksDir: join(shellDir, 'looks'),
+      audit: (row) => appendAudit(shellDir, row),
+    },
   })
   const prompt = createPrompt({ serviceUrl, token: serviceToken, fetchImpl: opts.fetchImpl })
   // R11 册级模型：册架元数据里的绑定（books-meta.json 的 model 字段）→ 每轮模型调用的偏好通道
@@ -176,7 +183,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   }
   // R11 批 F：图片入上下文——图源解析（[图:…] 占位 → 文件 → base64）：壳 photos（网页发图）+
   // 桥 photos（QQ 图片——桥家在 <home>\.dsh-qq-bridge\photos，DSH 侧桥与壳侧桥同位）；读不出 = null 如实。
-  const imageRoots = [join(shellDir, 'photos'), join(home, '.dsh-qq-bridge', 'photos')]
+  const imageRoots = [join(shellDir, 'photos'), join(shellDir, 'looks'), join(home, '.dsh-qq-bridge', 'photos')]
   const imageOf = (ref) => {
     try {
       const clean = String(ref ?? '').replace(/\\/g, '/').replace(/\.\./g, '').replace(/^\/+/, '')

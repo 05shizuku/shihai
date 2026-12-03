@@ -89,7 +89,7 @@ function defaultChannels() {
 export function sanitizeConfig(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const notes = []
-  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches']
+  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'actEnabled', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches']
   const ignored = Object.keys(src).filter((k) => !known.includes(k))
   if (ignored.length) notes.push(`config 未认得的键（忽略）：${ignored.join('、')}`)
   const comp = src.compaction && typeof src.compaction === 'object' ? src.compaction : {}
@@ -144,6 +144,8 @@ export function sanitizeConfig(raw) {
     // R11 批 F：图片入上下文（维护者拍板「一两张可以」）——上下文最多携带的图片张数（1~4，缺省 2；
     // 预算按 1100 tok/张计入水位）。图源：QQ 桥 photos + 壳 photos（[图:…] 占位解析，server 接线）。
     images: { maxInContext: Math.max(1, Math.min(4, Math.floor(num(src.images && typeof src.images === 'object' ? src.images.maxInContext : 2, 2)))) },
+    // R11 批 F 二批：act 工具总闸（她的手——鼠标键盘；缺省开，维护者点名的能力；false=她只能看不能动）
+    actEnabled: src.actEnabled !== false,
     toolTimeoutMs: Math.max(1000, num(src.toolTimeoutMs, TOOL_TIMEOUT_MS)),
     toolReceiptMaxBytes: Math.max(1024, num(src.toolReceiptMaxBytes, TOOL_RECEIPT_MAX_BYTES)),
     syncTimeoutMs: Math.max(1000, num(src.syncTimeoutMs, SYNC_TIMEOUT_MS)),

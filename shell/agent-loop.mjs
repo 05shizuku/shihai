@@ -83,11 +83,21 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
         ...(Array.isArray(row.toolCalls) && row.toolCalls.length ? { toolCalls: row.toolCalls } : {}),
       })
     } else if (row.kind === 'tool') {
+      let content = typeof row.receipt === 'string' ? row.receipt : JSON.stringify(row.receipt ?? {})
+      let image = null
+      if (handling && row.image && keep.has(i)) {
+        const resolved = imageOf(row.image)
+        if (resolved) image = resolved
+        else content += '（图读不出）'
+      } else if (handling && row.image && !keep.has(i)) {
+        content += '（图已省略）'
+      }
       history.push({
         role: 'tool_result',
         toolCallId: String(row.toolCallId ?? ''),
         name: String(row.name ?? ''),
-        content: typeof row.receipt === 'string' ? row.receipt : JSON.stringify(row.receipt ?? {}),
+        content,
+        ...(image ? { image } : {}),
       })
     }
     // system 行（收尾/折叠/note）不进模型历史——折叠摘要以 deriveRows 的 fold 合成行进
@@ -237,12 +247,15 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         const toolRows = []
         for (const tc of result.toolCalls) {
           const receipt = await tools.runTool(tc.name, tc.args, { sessionId: sid, audience: asm.audience })
+          // R11 批 F 二批：工具回执可带 image（look 截屏）→ 行带 image → 下一轮模型上下文携带（她看得见）
+          const imgRef = receipt && typeof receipt === 'object' && receipt.image ? String(receipt.image) : null
           const row = sessions.append(sid, {
             kind: 'tool',
             name: tc.name,
             toolCallId: tc.id,
             args: tc.args,
             receipt,
+            ...(imgRef ? { image: imgRef } : {}),
           })
           toolRows.push(row)
         }

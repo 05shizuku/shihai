@@ -193,7 +193,12 @@ function rowToMessagesWire(row) {
     return { role: 'assistant', content }
   }
   if (row.role === 'tool_result') {
-    return { role: 'user', content: [{ type: 'tool_result', tool_use_id: row.toolCallId, content: [{ type: 'text', text: String(row.content ?? '') }] }] }
+    const inner = [{ type: 'text', text: String(row.content ?? '') }]
+    // R11 批 F：工具回执带图（look 截屏）→ tool_result 内容块加 image（Anthropic 形状）
+    if (row.image && row.image.base64) {
+      inner.push({ type: 'image', source: { type: 'base64', media_type: String(row.image.media_type ?? 'image/jpeg'), data: String(row.image.base64) } })
+    }
+    return { role: 'user', content: [{ type: 'tool_result', tool_use_id: row.toolCallId, content: inner }] }
   }
   return { role: 'user', content: [{ type: 'text', text: JSON.stringify(row) }] }
 }
@@ -260,6 +265,10 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
       messages.push(m)
     } else if (row.role === 'tool_result') {
       messages.push({ role: 'tool', tool_call_id: row.toolCallId, content: String(row.content ?? '') })
+      // R11 批 F：工具回执带图（look 截屏）→ OpenAI 的 tool 消息只收文本——图跟一条合成 user 图消息
+      if (row.image && row.image.base64) {
+        messages.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:${String(row.image.media_type ?? 'image/jpeg')};base64,${String(row.image.base64)}` } }] })
+      }
     } else {
       messages.push({ role: 'user', content: JSON.stringify(row) })
     }

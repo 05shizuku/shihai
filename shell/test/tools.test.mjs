@@ -10,7 +10,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
@@ -118,10 +118,11 @@ test('临时识海服务：九工具转译 + 信封剥离 + 对拍钉（HTTP 回
   try {
     const tools = createTools({ serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {} })
     const names = tools.names()
-    assert.deepEqual(names.sort(), [...TOOL_NAMES].sort(), '九件在册')
+    assert.deepEqual(names.sort(), [...TOOL_NAMES].sort(), '九件在册（names 只报九件——本地 look/act 另立规格不进对拍）')
     // schema 面给模型：name/description/parameters 与 toolSpecs 一致（output/schema 不出去）
+    // R11 批 F 二批：本地两件 look/act 追加给模型（眼和手）→ 11 = 9 + 2
     const listed = tools.listTools()
-    assert.equal(listed.length, 9)
+    assert.equal(listed.length, 11, '九件 + 本地 look/act 两件（眼和手）')
     assert.ok(listed.every((t) => t.name && t.description && t.parameters?.type === 'object'))
 
     // 对拍钉：命令层直调（service/server.mjs 同一组装式）vs 壳走 HTTP
@@ -244,5 +245,58 @@ test('挡下钉：九件之外的工具名 → 兜底形状 + 同文案 + 拒绝
   } finally {
     await svc.close()
     cleanup(home)
+  }
+})
+
+test('R11 批 F 二批：本地两件（眼/手）——look 真 PS 截屏落 looks/（JPEG 魔数）；act 假执行器验脚本与审计（键入内容不记）', async () => {
+  const { svc, home, url, token } = await startTestService()
+  const looksDir = join(home, 'looks-test')
+  const audited = []
+  try {
+    const tools = createTools({
+      serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
+      localTools: { actEnabled: true, looksDir, audit: (row) => audited.push(row), psExec: null },
+    })
+    // look：真 PS 截屏（这台机器有屏幕——CopyFromScreen 真跑）
+    const look = await tools.runTool('look', {})
+    assert.equal(look.ok, true, `look 成功（${look.note ?? ''}）`)
+    assert.ok(look.image && look.image.startsWith('looks/'), `回执带 image 相对路径（${look.image}）`)
+    const lookFile = join(looksDir, look.image.replace(/^looks\//, '').replace(/\//g, '\\'))
+    assert.ok(existsSync(lookFile), '截屏文件在场')
+    const head = readFileSync(lookFile).subarray(0, 2)
+    assert.equal(head[0], 0xff, 'JPEG 魔数 FF')
+    assert.equal(head[1], 0xd8, 'JPEG 魔数 D8')
+    // act：假执行器（真注入会动维护者鼠标——测试验脚本与审计，不真动）
+    const scripts = []
+    const tools2 = createTools({
+      serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
+      localTools: {
+        actEnabled: true, looksDir,
+        audit: (row) => audited.push(row),
+        psExec: async (script) => { scripts.push(script); return 'OK' },
+      },
+    })
+    const click = await tools2.runTool('act', { action: 'click', x: 100, y: 200 })
+    assert.equal(click.ok, true, 'click 成功（假执行器）')
+    assert.ok(scripts.some((s) => s.includes('SetCursorPos(100,200)') && s.includes('mouse_event(2,0,0,0,0)'), 'click 脚本含 SetCursorPos+左键按下'))
+    const type = await tools2.runTool('act', { action: 'type', text: '密码abc123^' })
+    assert.equal(type.ok, true, 'type 成功（假执行器）')
+    const typeScript = scripts.find((s) => s.includes('SendKeys'))
+    assert.ok(typeScript.includes('{^}'), 'SendKeys 元字符转义（^ → {^}）')
+    // 审计：动作/坐标/键长在场，键入内容永不记
+    assert.ok(audited.some((a) => a.action === 'act.click' && a.x === 100 && a.y === 200), 'click 审计（动作+坐标）')
+    assert.ok(audited.some((a) => a.action === 'act.type' && a.chars === 9), 'type 审计（键长 9）')
+    assert.ok(!audited.some((a) => JSON.stringify(a).includes('密码abc')), '键入内容永不进审计（隐私纪律）')
+    // 总闸：actEnabled:false → 拒
+    const tools3 = createTools({
+      serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
+      localTools: { actEnabled: false, looksDir, audit: () => {}, psExec: async () => 'OK' },
+    })
+    const refused = await tools3.runTool('act', { action: 'click', x: 1, y: 1 })
+    assert.equal(refused.ok, false, 'actEnabled:false → act 拒（真话点名配置）')
+    assert.match(refused.note, /actEnabled/)
+  } finally {
+    await svc.close()
+    rmSync(home, { recursive: true, force: true })
   }
 })
