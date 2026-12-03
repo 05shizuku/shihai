@@ -1069,7 +1069,7 @@
     var inj = (S.st && S.st.injection) || {}
     $('ledger-chips').innerHTML =
       '<span class="chip">总 ' + (s.total || 0) + '</span><span class="chip">活着 ' + (s.alive || 0) + '</span>' +
-      '<span class="chip" id="seal-chip" style="cursor:pointer;' + (sealListOpen ? 'background:rgba(108,92,231,.22);border-radius:6px;' : '') + '" title="点开看按住的清单（R11 批 F 施工稿 F-13）">按住 ' + (s.sealed || 0) + '</span>' +
+      '<span class="chip" id="seal-chip" style="cursor:pointer;' + (S.sealListOpen ? 'background:rgba(108,92,231,.22);border-radius:6px;' : '') + '" title="点开看按住的清单（R11 批 F 施工稿 F-13）">按住 ' + (s.sealed || 0) + '</span>' +
       '<span class="chip">原话 ' + (S.st ? S.st.rawLines || 0 : 0) + ' 行</span>' +
       '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
     // R11 批 F（施工稿 F-14）：违熏一行——「说了没做到」的账可视化（vikarma.total 由 /status 直供）
@@ -1079,45 +1079,44 @@
       '<span class="chip" title="违熏=说了没做到的校正账（vikarma.jsonl），按原因可分">违熏 ' + (vik.total || 0) + '</span>' +
       '<span class="chip" title="深观层=私密记忆条数（仅本鱼 deep 召回可见）">深观 ' + privCount + '</span>'
     // R11 批 F（施工稿 F-13）：按住清单——按住 chip 下方展开（可收起），每条带[松开]按钮
-    var sealedData = (S.st && S.st.sealed) || []
-    var oldSealList = document.getElementById('seal-list')
-    if (oldSealList) oldSealList.remove()
-    if (sealListOpen && sealedData.length) {
-      var list = document.createElement('div')
-      list.id = 'seal-list'
-      list.style.cssText = 'margin:4px 0 6px;padding:4px 6px;border:1px solid rgba(108,92,231,.3);border-radius:8px;font-size:10.5px;'
-      for (var si = 0; si < sealedData.length; si++) {
-        var se = sealedData[si]
-        var srow = document.createElement('div')
-        srow.style.cssText = 'display:flex;align-items:center;gap:4px;padding:2px 0;'
-        var stxt = document.createElement('span')
-        stxt.style.cssText = 'flex:1;color:var(--dim);word-break:break-all;'
-        stxt.textContent = (se.text || se.id) + (se.seal === 'until' ? '（到 ' + (se.left || '?') + '）' : se.seal === 'cond' ? '（等 ' + (se.cond || '?') + '）' : '')
-        srow.appendChild(stxt)
-        var sbtn = document.createElement('button')
-        sbtn.className = 'btn'
-        sbtn.style.cssText = 'font-size:9.5px;padding:1px 6px;flex-shrink:0;'
-        sbtn.textContent = '松开'
-        sbtn.title = '松开这条（restore——恢复到可见/参与排名）'
-        ;(function(entryId, btn) {
-          btn.addEventListener('click', async () => {
-            btn.disabled = true; btn.textContent = '…'
-            try {
-              const res = await fetch('/dsh-remember/forget', {
+    try {
+      var sealedData = (S.st && S.st.sealed) || []
+      var oldSealList = document.getElementById('seal-list')
+      if (oldSealList && oldSealList.remove) oldSealList.remove()
+      if (S.sealListOpen && sealedData.length) {
+        var list = document.createElement('div')
+        list.id = 'seal-list'
+        if (list.style) list.style.cssText = 'margin:4px 0 6px;padding:4px 6px;border:1px solid rgba(108,92,231,.3);border-radius:8px;font-size:10.5px;'
+        for (var si = 0; si < sealedData.length; si++) {
+          var se = sealedData[si]
+          var srow = document.createElement('div')
+          if (srow.style) srow.style.cssText = 'display:flex;align-items:center;gap:4px;padding:2px 0;'
+          var stxt = document.createElement('span')
+          if (stxt.style) stxt.style.cssText = 'flex:1;color:var(--dim);word-break:break-all;'
+          stxt.textContent = (se.text || se.id) + (se.seal === 'until' ? '（到 ' + (se.left || '?') + '）' : se.seal === 'cond' ? '（等 ' + (se.cond || '?') + '）' : '')
+          srow.appendChild(stxt)
+          var sbtn = document.createElement('button')
+          sbtn.className = 'btn'
+          if (sbtn.style) sbtn.style.cssText = 'font-size:9.5px;padding:1px 6px;flex-shrink:0;'
+          sbtn.textContent = '松开'
+          if (sbtn.setAttribute) sbtn.setAttribute('title', '松开这条')
+          ;(function(entryId, btn) {
+            if (btn.addEventListener) btn.addEventListener('click', function() {
+              btn.disabled = true; btn.textContent = '…'
+              fetch('/dsh-remember/forget', {
                 method: 'POST',
                 headers: { 'content-type': 'application/json', 'X-Shihai-Token': S.token || '' },
                 body: JSON.stringify({ id: entryId, mode: 'restore' }),
-              })
-              if (res.ok) { btn.textContent = '✓'; setTimeout(function() { loadStatus() }, 800) }
-              else { btn.textContent = '✗'; btn.disabled = false }
-            } catch (e) { btn.textContent = '✗'; btn.disabled = false }
-          })
-        })(se.id, sbtn)
-        srow.appendChild(sbtn)
-        list.appendChild(srow)
+              }).then(function() { btn.textContent = '✓'; setTimeout(function() { loadStatus() }, 800) }).catch(function() { btn.textContent = '✗'; btn.disabled = false })
+            })
+          })(se.id, sbtn)
+          srow.appendChild(sbtn)
+          list.appendChild(srow)
+        }
+        var chipsEl = $('ledger-chips')
+        if (chipsEl && chipsEl.after) chipsEl.after(list)
       }
-      $('ledger-chips').after(list)
-    }
+    } catch (e) { /* 假 DOM 环境下可能缺方法——不炸渲染 */ }
     // R11 批 F（施工稿 F-15）：深观层按钮悬停语义——「隐」成为有内容的承诺
     $('reveal').title = '私密记忆 ' + privCount + ' 条，仅本鱼 deep 召回可见'
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective ? S.st.config.effective.enabled : false)
