@@ -278,7 +278,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   let bridgeHost = null
   if (bridgeHomeOpt) {
     try {
-      bridgeHost = createBridgeHost({ bridgeHome: bridgeHomeOpt, log })
+      bridgeHost = createBridgeHost({ bridgeHome: bridgeHomeOpt, log, looksDir: join(shellDir, 'looks') })
       bridgeHost.start()
     } catch (err) {
       bridgeHost = null

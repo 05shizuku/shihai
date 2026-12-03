@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { DEFAULTS, makeSeenFile, makeMessageLog, createBridge } from '../dsh-qq-bridge/index.js'
 import { readJsonSafe } from '../dsh-remember/lib/store.js'
 
-export function createBridgeHost({ bridgeHome, log = () => {} } = {}) {
+export function createBridgeHost({ bridgeHome, log = () => {}, looksDir = null } = {}) {
   if (!bridgeHome || typeof bridgeHome !== 'string') {
     throw new Error('bridge-host：bridgeHome 缺——SHIHAI_BRIDGE_HOME 点名桥家才起拍。')
   }
@@ -56,6 +56,9 @@ export function createBridgeHost({ bridgeHome, log = () => {} } = {}) {
     messageLog: cfg.messageLogEnabled === false ? null : makeMessageLog(bridgeHome, cfg.messageLogMaxLines),
     photosDir: join(bridgeHome, 'photos'),
     photosOk: cfg.photoStoreEnabled !== false,
+    // R11 批 F（发图管线）：壳的截屏目录进发图白名单——她 look 的截图可以随回话发到 QQ
+    //（维护者拍板「图片没有发出来，修一下」；屏幕内容外泄风险由维护者知情接受：自己人场景）
+    looksDir: looksDir ?? null,
     stickerDir: join(bridgeHome, 'stickers'),
     stickersOk: cfg.stickerEnabled !== false,
   })

@@ -10,8 +10,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
 /** 回话里的 [发图:xxx] 标记。半角/全角冒号、半角/全角方括号都认
- * （2026-11-07：表情标记被全角冒号坑过一次，照片的顺手一起修）。 */
-export const PHOTO_MARK_RE = /[［\[]\s*发图\s*[:：]\s*([^\]］\r\n]+?)\s*[］\]]/g
+ * （2026-11-07：表情标记被全角冒号坑过一次，照片的顺手一起修）。
+ * R11 批 F：竖线分隔也认（[发图|路径]——她实测自发用的形状，模型直觉写法，顺手收编）。 */
+export const PHOTO_MARK_RE = /[［\[]\s*发图\s*[:：|｜]\s*([^\]］\r\n]+?)\s*[］\]]/g
 /** 单张图上限（字节）—— 8MB，够看图，不够搬视频。 */
 export const PHOTO_MAX_BYTES = 8 * 1024 * 1024
 /** 一条消息最多存几张。 */

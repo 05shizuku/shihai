@@ -15,7 +15,7 @@
 
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸；R6 顺延（R3A-005）：readdirSync/rmSync 供留证清扫用
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   PendingReplies,
@@ -1004,7 +1004,7 @@ function atomicWriteJson(file, obj) {
   renameSync(tmp, file)
 }
 
-export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, stickerDir = null, stickersOk = false }) {
+export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, stickerDir = null, stickersOk = false, looksDir = null }) {
   const prefix = String(cfg.promptPrefix ?? '【QQ】')
   // 表情库索引（v0.8.0）：启动时读一次 manifest.jsonl；库变了可以 reloadStickers() 重读。
   let stickerIndex = stickersOk ? loadStickers(stickerDir, { log }) : { byName: new Map(), list: [] }
@@ -1797,6 +1797,19 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     } catch { /* 标记读不了不挡发送 */ }
     // 照片三件套（v0.7.0）：[发图:xxx] 拆出来变图片段，文字里不留痕
     const parsed = parsePhotoMarkers(raw)
+    // R11 批 F（key 池批的姊妹修复）：相对路径按目录根解析——她的发图标记用相对路径
+    //（looks/xxx = 壳的截屏目录、photos/xxx = 桥的收图目录），解析成绝对路径白名单才认得。
+    const resolveRel = (p) => {
+      const s = String(p ?? '').trim()
+      if (!s || /^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('/') || /^https?:\/\//i.test(s)) return s
+      const mm = /^([a-zA-Z-]+)[\\/](.+)$/.exec(s)
+      if (mm) {
+        const root = { looks: looksDir, photos: photosDir, stickers: stickerDir }[mm[1].toLowerCase()]
+        if (root) return join(root, mm[2].replace(/[\\/]/g, sep))
+      }
+      return s
+    }
+    parsed.photos = parsed.photos.map(resolveRel)
     // 表情包标记（v0.8.0）：[表情:名字] 按名字查表情库，查得到就变图片段。
     // 库关着（stickersOk=false）就把标记当普通文字发 —— 空索引会把标记全吞了
     // 还倒贴一句「库里没有」（README 本来就这么承诺，2026-11-16 重新接回）
@@ -1809,7 +1822,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     // 掏出去。本地路径只许发收图（photos/）和表情（stickers/）目录里的；网络直链放行。
     const gate = filterImageSources(
       [...parsed.photos, ...stickerParsed.stickers.map((s) => s.path)],
-      [photosDir, stickerDir].filter(Boolean),
+      [photosDir, stickerDir, looksDir].filter(Boolean),
     )
     if (gate.rejected.length) {
       log(
