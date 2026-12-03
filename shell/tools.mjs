@@ -24,6 +24,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toolSpecs, toJsonSchema } from './tools-specs.mjs'
+import { extractDocxText } from './lib/docx.mjs'
 
 /* ---------------- 挡下同文案（index.js:805-838 逐字副本；钉在 test/tools.test.mjs） ---------------- */
 
@@ -68,6 +69,18 @@ const LOCAL_SPECS = [
         delta: { type: 'integer', description: 'scroll 的滚轮量（正上负下）' },
       },
       required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: '读文档',
+    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src 给文件直链（https://…——QQ 群文件的「文件直链」约 15 分钟内有效，过期请对方重发）。返回提取出的正文文本（超长截断）。本地文件暂不支持。',
+    parameters: {
+      type: 'object',
+      properties: {
+        src: { type: 'string', description: 'docx 文件直链（https:// 开头）' },
+      },
+      required: ['src'],
       additionalProperties: false,
     },
   },
@@ -257,6 +270,25 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   const escPs = (s) => String(s).replace(/'/g, "''")
   const ACT_TYPEDEF = "using System;using System.Runtime.InteropServices;using System.Text;public class M{[DllImport(\"user32.dll\")]private static extern bool SetProcessDPIAware();[DllImport(\"user32.dll\")]public static extern bool SetCursorPos(int x,int y);[DllImport(\"user32.dll\")]public static extern void mouse_event(uint f,uint dx,uint dy,uint d,int e);[DllImport(\"user32.dll\")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder t,int c);static M(){SetProcessDPIAware();}public static string ForegroundTitle(){var h=GetForegroundWindow();if(h==IntPtr.Zero)return \"\";var sb=new StringBuilder(256);GetWindowText(h,sb,256);return sb.ToString();}}"
 
+  /** R11 批 F（维护者「给她加个查看 docx 文件的功能」）：读 docx 正文——QQ 群文件直链直进。
+   *  v1 只收 http(s) 直链（群文件的分享形态就是直链）；本地路径等防泄露白名单设计好了再开。
+   *  直链约 15 分钟有效（QQ ftn 的 rkey），过期回执给人话指引。 */
+  async function readDocFromUrl(args = {}) {
+    const src = String(args.src ?? '').trim()
+    if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链（QQ 群文件的「文件直链」形状）。本地文件读取暂未开放——要读哪个说一声加白名单。' }
+    try {
+      const res = await fetch(src, { signal: AbortSignal.timeout(30000) })
+      if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链约 15 分钟有效，过期了请对方重新发一次拿新直链（别拿旧链接硬试）。` }
+      const buf = Buffer.from(await res.arrayBuffer())
+      const full = extractDocxText(buf)
+      const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+      log('读文档：docx 正文提取完成（' + full.length + ' 字）')
+      return { ok: true, text: capped, note: 'docx 正文提取完成（共 ' + full.length + ' 字）。' }
+    } catch (err) {
+      return { ok: false, note: '读文档失败：' + String(err?.message ?? err).slice(0, 140) }
+    }
+  }
+
   async function localLook(args = {}) {
     const looksDir = localTools?.looksDir
     if (!looksDir) return { ok: false, note: 'look 未配置（looksDir 缺）——壳侧才有眼睛。' }
@@ -381,6 +413,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
     if (name === 'look') return clampReceipt('look', await localLook(args ?? {}))
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
+  if (name === '读文档') return clampReceipt('读文档', await readDocFromUrl(args ?? {}))
     const spec = byName.get(String(name ?? ''))
     if (!spec) {
       log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)
