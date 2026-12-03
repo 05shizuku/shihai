@@ -6,7 +6,10 @@
 //
 // 用法（PS 侧）：Add-Type -Path <本文件> -ReferencedAssemblies System.Windows.Forms,System.Drawing
 //              [ScreenCapture]::Shot('<jpg 绝对路径>')
+//              [ScreenCapture]::ShotRegion('<jpg 绝对路径>', x, y, w, h)   ← R11 批 F：区域放大截屏
 // 返回 "OK"；JPEG 质量 80，全屏（VirtualScreen，DPI-aware）。
+// R11 批 F（维护者「她点不准屏幕」）：ShotRegion = 指定区域放大拍——小图标（齿轮 20px）在全屏
+// 缩略图里只有几个像素，视觉估算误差 ±十几像素就脱靶；区域拍把该区域放大到原生分辨率，读得准点得准。
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -27,11 +30,30 @@ public static class ScreenCapture
         using (var g = Graphics.FromImage(bmp))
         {
             g.CopyFromScreen(vs.X, vs.Y, 0, 0, bmp.Size);
-            var enc = ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
-            var ep = new EncoderParameters(1);
-            ep.Param[0] = new EncoderParameter(Encoder.Quality, 80L);
-            bmp.Save(path, enc, ep);
+            SaveJpeg(bmp, path);
         }
         return "OK";
+    }
+
+    // R11 批 F：区域拍——(x,y) 为虚拟屏坐标（与 act.click 同一坐标系），w/h 为区域宽高。
+    public static string ShotRegion(string path, int x, int y, int w, int h)
+    {
+        SetProcessDPIAware();
+        if (w <= 0 || h <= 0) return "ERR:bad-size";
+        using (var bmp = new Bitmap(w, h))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(x, y, 0, 0, bmp.Size);
+            SaveJpeg(bmp, path);
+        }
+        return "OK";
+    }
+
+    private static void SaveJpeg(Bitmap bmp, string path)
+    {
+        var enc = ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
+        var ep = new EncoderParameters(1);
+        ep.Param[0] = new EncoderParameter(Encoder.Quality, 80L);
+        bmp.Save(path, enc, ep);
     }
 }

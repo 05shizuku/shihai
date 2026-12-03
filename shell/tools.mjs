@@ -34,12 +34,27 @@ import { toolSpecs, toJsonSchema } from './tools-specs.mjs'
 const LOCAL_SPECS = [
   {
     name: 'look',
-    description: '看一眼屏幕（主动伸头）。截取当前屏幕为 JPEG 并带回给你（图像直接进你的上下文）。想看维护者在做什么、确认界面状态时调用。每次看都留痕（工具行进账）。',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    description: '看一眼屏幕（主动伸头）。截取当前屏幕为 JPEG 并带回给你（图像直接进你的上下文）。想看维护者在做什么、确认界面状态时调用。每次看都留痕（工具行进账）。回执会告诉你「最前窗口」是哪个——你看到的就是它，要点别的窗口先让 act.click 带 window 提前。可传 region={x,y,w,h} 做区域放大拍：小图标在全屏图里只有几个像素，区域拍按原生分辨率看局部，读得准点得准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        region: {
+          type: 'object',
+          description: '可选：区域放大拍（虚拟屏坐标，与 act.click 同一坐标系）——只截这个区域，按原生分辨率看细节',
+          properties: {
+            x: { type: 'integer', description: '区域左上角 X' },
+            y: { type: 'integer', description: '区域左上角 Y' },
+            w: { type: 'integer', description: '区域宽' },
+            h: { type: 'integer', description: '区域高' },
+          },
+        },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: 'act',
-    description: '操作电脑（鼠标/键盘，真实生效——谨慎使用）。action=click：x/y 像素坐标，button 可选 left/right；action=type：text=要键入的文本（SendKeys 元字符自动转义）；action=key：key=SendKeys 串（如 {ENTER}、{TAB}、^c 复制、^v 粘贴）；action=scroll：delta 滚轮量（正上负下）。',
+    description: '操作电脑（鼠标/键盘，真实生效——谨慎使用）。action=click：x/y 像素坐标，button 可选 left/right，window=目标窗口标题片段（先把该窗口提到最前再点——你的眼和手都只认最前那层，目标在别的窗口后面时必带）；action=type：text=要键入的文本（SendKeys 元字符自动转义）；action=key：key=SendKeys 串（如 {ENTER}、{TAB}、^c 复制、^v 粘贴）；action=scroll：delta 滚轮量（正上负下）。',
     parameters: {
       type: 'object',
       properties: {
@@ -47,6 +62,7 @@ const LOCAL_SPECS = [
         x: { type: 'integer', description: 'click 的屏幕 X 坐标（像素）' },
         y: { type: 'integer', description: 'click 的屏幕 Y 坐标（像素）' },
         button: { type: 'string', enum: ['left', 'right'], description: 'click 的按键（缺省 left）' },
+        window: { type: 'string', description: 'click 可选：目标窗口标题片段——先把该窗口提到最前再点（解决「看着 A 窗点到 B 窗」）' },
         text: { type: 'string', description: 'type 的键入文本' },
         key: { type: 'string', description: 'key 的 SendKeys 串（如 {ENTER}、^c）' },
         delta: { type: 'integer', description: 'scroll 的滚轮量（正上负下）' },
@@ -239,9 +255,9 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       })
     })
   const escPs = (s) => String(s).replace(/'/g, "''")
-  const ACT_TYPEDEF = "using System;using System.Runtime.InteropServices;public class M{[DllImport(\"user32.dll\")]public static extern bool SetCursorPos(int x,int y);[DllImport(\"user32.dll\")]public static extern void mouse_event(uint f,uint dx,uint dy,uint d,int e);}"
+  const ACT_TYPEDEF = "using System;using System.Runtime.InteropServices;using System.Text;public class M{[DllImport(\"user32.dll\")]public static extern bool SetCursorPos(int x,int y);[DllImport(\"user32.dll\")]public static extern void mouse_event(uint f,uint dx,uint dy,uint d,int e);[DllImport(\"user32.dll\")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder t,int c);public static string ForegroundTitle(){var h=GetForegroundWindow();if(h==IntPtr.Zero)return \"\";var sb=new StringBuilder(256);GetWindowText(h,sb,256);return sb.ToString();}}"
 
-  async function localLook() {
+  async function localLook(args = {}) {
     const looksDir = localTools?.looksDir
     if (!looksDir) return { ok: false, note: 'look 未配置（looksDir 缺）——壳侧才有眼睛。' }
     try { mkdirSync(looksDir, { recursive: true }) } catch { /* 已有 */ }
@@ -252,16 +268,33 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     // ②SendKeys '{PRTSC}' 是假阳性——PrintScreen 根本不在 WSH SendKeys 键表（旧测试通过是
     // 剪贴板残影）。Add-Type -Path 编译 .cs 源文件不过 AMSI（源码在仓、运行时编译、零第三方依赖）。
     const csPath = fileURLToPath(new URL('./lib/screen-capture.cs', import.meta.url))
+    // R11 批 F（维护者「她点不准屏幕」）：region = 区域放大拍——小图标在全屏缩略图里只有几个
+    // 像素，视觉估算 ±十几像素就脱靶；区域拍按原生分辨率看局部，读得准点得准。
+    const rg = args && typeof args.region === 'object' && args.region ? args.region : null
+    const rx = Math.max(0, Math.floor(Number(rg?.x) || 0))
+    const ry = Math.max(0, Math.floor(Number(rg?.y) || 0))
+    const rw = Math.min(4000, Math.max(1, Math.floor(Number(rg?.w) || 0)))
+    const rh = Math.min(4000, Math.max(1, Math.floor(Number(rg?.h) || 0)))
+    const useRegion = rg && rw > 0 && rh > 0
     const script = [
+      `Add-Type -TypeDefinition '${escPs(ACT_TYPEDEF)}';`,
       `Add-Type -Path '${csPath.replace(/'/g, "''")}' -ReferencedAssemblies System.Windows.Forms,System.Drawing`,
-      `$r = [ScreenCapture]::Shot('${file.replace(/'/g, "''")}')`,
-      'Write-Output $r',
+      useRegion
+        ? `$r = [ScreenCapture]::ShotRegion('${file.replace(/'/g, "''")}',${rx},${ry},${rw},${rh})`
+        : `$r = [ScreenCapture]::Shot('${file.replace(/'/g, "''")}')`,
+      `$fw = [M]::ForegroundTitle()`,
+      'Write-Output ($r + "|" + $fw)',
     ].join('; ')
     try {
       const out = await psExec(script)
-      if (!/OK/.test(out)) return { ok: false, note: `截屏没成功（PS 输出：${out.slice(0, 80) || '空'}）` }
+      const okPart = String(out ?? '').split('\n').find((l) => /OK/.test(l)) ?? ''
+      const [shotR, ...fwParts] = okPart.split('|')
+      const frontWindow = (fwParts.join('|') || '').trim()
+      if (!/OK/.test(shotR)) return { ok: false, note: `截屏没成功（PS 输出：${String(out).slice(0, 80) || '空'}）` }
       if (!existsSync(file)) return { ok: false, note: 'Shot 说 OK 但文件不在盘上——真话如实。' }
       log('look：屏幕截取落 looks/（主动看，留痕进账）')
+      const regionNote = useRegion ? `；区域拍 (x=${rx},y=${ry},w=${rw},h=${rh})——坐标换算：实际屏幕坐标 = region.x + 图内 x × (region.w ÷ 图宽)` : ''
+      return { ok: true, image: `looks/${name}`, note: `截屏带回（图像已进你的上下文）${regionNote}。最前窗口：${frontWindow || '（读不到）'}——你看到的就是它；要点的目标在别的窗口时，act.click 带 window 参数先把它提到最前。` }
       return { ok: true, image: `looks/${name}`, note: '截屏带回（图像已进你的上下文）' }
     } catch (err) {
       return { ok: false, note: `截屏失败：${String(err?.message ?? err).slice(0, 140)}` }
@@ -277,9 +310,18 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       if (action === 'click') {
         const x = Math.max(0, Math.floor(Number(args.x) || 0))
         const y = Math.max(0, Math.floor(Number(args.y) || 0))
+        const win = String(args.window ?? '').trim()
         const down = args.button === 'right' ? '[M]::mouse_event(8,0,0,0,0);[M]::mouse_event(16,0,0,0,0)' : '[M]::mouse_event(2,0,0,0,0);[M]::mouse_event(4,0,0,0,0)'
-        out = await runM(`[M]::SetCursorPos(${x},${y});Start-Sleep -Milliseconds 60;${down};`)
-        localTools?.audit?.({ action: 'act.click', x, y, button: args.button === 'right' ? 'right' : 'left' })
+        // R11 批 F（维护者「她点不准屏幕」）：window = 先把目标窗口提到最前再点——她的眼和手都
+        // 只认最前那层（截屏看的是最前窗口、点击落在最前窗口），目标在后面时看着 A 点到 B。
+        let pre = ''
+        let winNote = ''
+        if (win) {
+          pre = `$p = Get-Process | Where-Object { $_.MainWindowTitle -like '*${escPs(win)}*' } | Select-Object -First 1; if ($p -and $p.MainWindowHandle -ne 0) { [M]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 380 }; `
+          winNote = `；已把标题含「${win}」的窗口提到最前（没找到就不动前台，真话：见 PS）`
+        }
+        out = await runM(`${pre}[M]::SetCursorPos(${x},${y});Start-Sleep -Milliseconds 60;${down};`)
+        localTools?.audit?.({ action: 'act.click', x, y, button: args.button === 'right' ? 'right' : 'left', window: win || undefined })
       } else if (action === 'type') {
         const text = String(args.text ?? '')
         if (!text) return { ok: false, note: 'type 需要 text。' }
@@ -300,7 +342,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       }
       if (!/OK/.test(out)) return { ok: false, note: `操作没成功（PS 输出：${out.slice(0, 80) || '空'}）` }
       log(`act：${action} 已执行（审计一行在场，键入内容不记）`)
-      return { ok: true, note: `已${action === 'click' ? '点击' : action === 'type' ? '键入' : action === 'key' ? '按键' : '滚动'}。` }
+      return { ok: true, note: `已${action === 'click' ? '点击' : action === 'type' ? '键入' : action === 'key' ? '按键' : '滚动'}${action === 'click' && win ? winNote : ''}。` }
     } catch (err) {
       return { ok: false, note: `act 失败：${String(err?.message ?? err).slice(0, 120)}` }
     }
