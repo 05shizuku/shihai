@@ -307,6 +307,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     const runM = (body) => psExec(`Add-Type -TypeDefinition '${escPs(ACT_TYPEDEF)}';${body}Write-Output OK`)
     try {
       let out = ''
+      let winNote = '' // R11 批 F：window 提前的回执注记（click 分支赋值，return 处读——声明提到分支外）
       if (action === 'click') {
         const x = Math.max(0, Math.floor(Number(args.x) || 0))
         const y = Math.max(0, Math.floor(Number(args.y) || 0))
