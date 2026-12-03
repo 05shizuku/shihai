@@ -281,25 +281,32 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
     if (src && !/^https?:\/\//i.test(src)) {
-      if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
+      if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'mid 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
       try {
-        const res = await fetch(`${onebot.http}/get_file`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(onebot.token ? { authorization: `Bearer ${onebot.token}` } : {}) },
-          body: JSON.stringify({ file_id: src }),
-          signal: AbortSignal.timeout(60000),
-        })
-        const out = await res.json().catch(() => null)
-        log('readDoc file_id 路：OneBot 响应 ' + res.status + ' ' + JSON.stringify(out ?? {}).slice(0, 200))
-        const filePath = String(out?.data?.file ?? '')
-        if (!filePath || !existsSync(filePath)) { log('readDoc file_id 路：文件没落出（路径：' + (filePath || '空') + '，诊断）'); return { ok: false, note: `OneBot get_file 没落出文件（retcode=${out?.retcode ?? '?'}，路径：${filePath || '空'}）——群文件可能被撤了或过期。` } }
-        const buf = readFileSync(filePath)
-        const full = extractDocxText(buf)
-        const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
-        log('readDoc：file_id 路提取完成（' + full.length + ' 字）')
-        return { ok: true, text: capped, note: 'docx 正文提取完成（经 OneBot get_file，共 ' + full.length + ' 字）。' }
-      } catch (err) {
-        log('readDoc file_id 路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: 'file_id 路失败：' + String(err?.message ?? err).slice(0, 140) }
+      // R11 批 F 实测定案：src = 消息 mid → get_msg 拿文件段里 NapCat 重签的 url（机器人可拉，
+      // 实测 200 + 32856 字节 + 提取成功）；get_file 对群文件返回 100（协议端不支持，实测），不走。
+      if (!onebot?.http) { log('readDoc mid 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'mid 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
+      const mres = await fetch(`${onebot.http}/get_msg`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(onebot.token ? { authorization: `Bearer ${onebot.token}` } : {}) },
+        body: JSON.stringify({ message_id: Number(src) }),
+        signal: AbortSignal.timeout(30000),
+      })
+      const mj = await mres.json().catch(() => null)
+      log('readDoc mid 路：get_msg 响应 ' + mres.status + ' ' + JSON.stringify(mj ?? {}).slice(0, 150))
+      const fileSeg = (mj?.data?.message ?? []).find((s) => s.type === 'file')
+      const url = String(fileSeg?.data?.url ?? '')
+      if (!url) { log('readDoc mid 路：消息里没有文件段（诊断）'); return { ok: false, note: '这条消息里没有文件段（mid 对不上或文件被撤）。' } }
+      const dl = await fetch(url, { signal: AbortSignal.timeout(60000) })
+      log('readDoc mid 路：文件下载 HTTP ' + dl.status)
+      if (!dl.ok) return { ok: false, note: `文件下载失败 HTTP ${dl.status}——NapCat 重签链接也可能过期，请对方重发。` }
+      const buf = Buffer.from(await dl.arrayBuffer())
+      const full = extractDocxText(buf)
+      const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+      log('readDoc：mid 路提取完成（' + full.length + ' 字）')
+      return { ok: true, text: capped, note: 'docx 正文提取完成（经 get_msg 重签链接下载，共 ' + full.length + ' 字）。' }
+    } catch (err) {
+      log('readDoc mid 路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: 'mid 路失败：' + String(err?.message ?? err).slice(0, 140) }
       }
     }
     if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链或文件 id（QQ 群文件的 [文件id] 行）——本地任意路径读取未开放。' }
