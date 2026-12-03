@@ -273,11 +273,14 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   /** R11 批 F（维护者「给她加个查看 docx 文件的功能」）：读 docx 正文——QQ 群文件直链直进。
    *  v1 只收 http(s) 直链（群文件的分享形态就是直链）；本地路径等防泄露白名单设计好了再开。
    *  直链约 15 分钟有效（QQ ftn 的 rkey），过期回执给人话指引。 */
+  /** R11 批 F（维护者「给她加个查看 docx 文件的功能」）：读 docx 正文。
+   *  两路：① src = [文件id]（QQ 群文件的正经路——OneBot get_file，机器人自己会话服务端下载；
+   *  ftn 直链绑发送者会话，机器人拉必 400，她实测）；② src = https 直链（大概率 400，留作兜底）。
+   *  file_id 真实形状 = 「/UUID」（NapCat 给的）——检测放宽为「非直链非空即当 file_id 试」，
+   *  get_file 失败给人话错误，比形状白名单误拦强。v1 只收这两形；本地任意路径未开放。 */
   async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
-    // R11 批 F：file_id 形状（纯数字/负数）→ OneBot get_file——ftn 直链绑发送者会话（机器人
-    // 拉必 400，她实测），机器人自己会话的服务端下载才是正经路。读到本地临时文件再解包。
-    // R11 批 F 修复：file_id 真实形状 = 「/UUID」（NapCat 给的就是这个，她实测）——检测放宽为\n    // 「不是直链、不是空，就当 file_id 试」：get_file 失败会给人话错误，比形状白名单误拦强。\n    if (src && !/^https?:\\/\\//i.test(src)) {
+    if (src && !/^https?:\/\//i.test(src)) {
       if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
       try {
         const res = await fetch(`${onebot.http}/get_file`, {
@@ -307,7 +310,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       const buf = Buffer.from(await res.arrayBuffer())
       const full = extractDocxText(buf)
       const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
-      log('读文档：docx 正文提取完成（' + full.length + ' 字）')
+      log('readDoc：直链路提取完成（' + full.length + ' 字）')
       return { ok: true, text: capped, note: 'docx 正文提取完成（共 ' + full.length + ' 字）。' }
     } catch (err) {
       log('readDoc 直链路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: '读文档失败：' + String(err?.message ?? err).slice(0, 140) }
