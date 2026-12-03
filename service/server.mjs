@@ -868,7 +868,14 @@ export async function startServer(opts = {}) {
       }
       if (path === '/status') {
         // 全内存口径（ADR-0006）：buildStatus 内部带增量拉取（快层/意图/情绪），逐字段同 inline
-        send(res, 200, statusCommands.buildStatus())
+        const statusPayload = statusCommands.buildStatus()
+        // R11 批 F（灾备施工稿 D-c）：备份状态注入——amikar 侧 backup.mjs 写 backup-status.json
+        // （账本家内一个 namespaced 小文件，账本零触碰）；星图账本统计区据此亮「备份 ✓/失败」。
+        // 失败要响（不静默）；字段缺失 = 还没跑过备份 = 不显示（不发明）。
+        try {
+          statusPayload.backup = JSON.parse(readFileSync(join(dataDir, 'backup-status.json'), 'utf8'))
+        } catch { statusPayload.backup = null }
+        send(res, 200, statusPayload)
         return
       }
       if (path === '/events') {

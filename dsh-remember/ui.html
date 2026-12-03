@@ -1072,12 +1072,25 @@
       '<span class="chip" id="seal-chip" style="cursor:pointer;' + (S.sealListOpen ? 'background:rgba(108,92,231,.22);border-radius:6px;' : '') + '" title="点开看按住的清单（R11 批 F 施工稿 F-13）">按住 ' + (s.sealed || 0) + '</span>' +
       '<span class="chip">原话 ' + (S.st ? S.st.rawLines || 0 : 0) + ' 行</span>' +
       '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
-    // R11 批 F（施工稿 F-14）：违熏一行——「说了没做到」的账可视化（vikarma.total 由 /status 直供）
+    // R11 批 F（施工稿 F-14）：违熏一行——「说了没做不到」的账可视化（vikarma.total 由 /status 直供）
     var vik = (S.st && S.st.vikarma) || {}
     var privCount = (S.st && S.st.privacy && S.st.privacy.count) || 0
+    // R11 批 F（灾备施工稿 D-c）：备份状态 chip——失败要响（红），成功亮 ✓（证明机制活着）
+    var bk = (S.st && S.st.backup) || null
+    var bkChip = ''
+    if (bk && bk.day) {
+      if (bk.ok) {
+        var bkTitle = '每日备份正常（' + bk.day + '，' + (bk.files || 0) + ' 件，账本家快照 + 壳会话账 + 小文件）'
+        bkChip = '<span class="chip" style="color:#2ecc71;border-color:rgba(46,204,113,.4);" title="' + bkTitle + '">备份 ✓ ' + bk.day.slice(5) + '</span>'
+      } else {
+        var bkFail = '备份失败：' + (bk.error || '未知原因') + '——账本无新快照，需人工查看 backup.log'
+        bkChip = '<span class="chip" style="color:#e74c3c;border-color:#e74c3c;font-weight:600;" title="' + bkFail + '">备份失败：' + bk.day.slice(5) + '</span>'
+      }
+    }
     $('ledger-chips2').innerHTML =
       '<span class="chip" title="违熏=说了没做到的校正账（vikarma.jsonl），按原因可分">违熏 ' + (vik.total || 0) + '</span>' +
-      '<span class="chip" title="深观层=私密记忆条数（仅本鱼 deep 召回可见）">深观 ' + privCount + '</span>'
+      '<span class="chip" title="深观层=私密记忆条数（仅本鱼 deep 召回可见）">深观 ' + privCount + '</span>' +
+      bkChip
     // R11 批 F（施工稿 F-13）：按住清单——按住 chip 下方展开（可收起），每条带[松开]按钮
     try {
       var sealedData = (S.st && S.st.sealed) || []
