@@ -164,20 +164,18 @@ export function isDue(entry, now = Date.now(), ctx = {}) {
 }
 
 /** 下一次该把自己叫起来问一句的时刻；不该叫就返回 null。
- *  预算共享（2026-11-17）：空手和心事灯共用一个「今日主动唤醒」池（maxWakePerDay），
- *  shift.wakeCount 是两边加起来的总数 —— 三个水桶并成一个，谁也不知道别人倒了多少的日子结束。 */
+ *  R11 批 F（维护者拍板「点亮次数限制直接去掉」）：maxWakePerDay 每日唤醒池拆除——
+ *  空手和心事灯不再共用每日预算。剩下的天然节流：间隔 ≥15 分钟（checkInEveryMinutes）、
+ *  时段窗（lampWindow）、checkInEnabled 总闸——想说话的冲动不被次数帽掐。
+ *  shift.wakeCount 照旧累计（统计面），只是不再当闸用。 */
 export function nextCheckInAt(now = Date.now(), cfg = {}, shift = {}) {
   if (!cfg.checkInEnabled) return null
   const everyMinutes = clamp(cfg.checkInEveryMinutes ?? 360, 15, 1440)
-  const maxPerDay = clamp(cfg.maxWakePerDay ?? 3, 0, 48)
   const startMin = parseHHMM(cfg.checkInWindowStart)
   const endMin = parseHHMM(cfg.checkInWindowEnd)
   if (startMin == null || endMin == null) return null
 
   const lastAt = Number(shift.lastCheckInAt) || 0
-  const todayCount = Number(shift.wakeCount) || 0
-
-  if (todayCount >= maxPerDay) return null
 
   const earliest = Math.max(Number(now), lastAt + everyMinutes * MINUTE)
   if (inWindow(startMin, endMin, new Date(earliest))) return earliest
@@ -487,7 +485,6 @@ export const EDITABLE = {
   lampWindowStart: 'hhmm',
   lampWindowEnd: 'hhmm',
   /** 主动唤醒的共享池：空手 + 心事灯一道上限（2026-11-17 并账，旧的两个上限退役） */
-  maxWakePerDay: [0, 48, 'int'],
   checkInMinQuietMinutes: [0, 1440, 'int'],
   /** 心事灯（amikar urge.mjs，2026-11-16）：认家里的灯、由心事触发叫醒 */
   urgeEnabled: 'bool',

@@ -165,17 +165,16 @@ const cfgBase = {
   checkInEveryMinutes: 240,
   checkInWindowStart: '09:00',
   checkInWindowEnd: '23:00',
-  maxWakePerDay: 2,
 }
 
 test('nextCheckInAt：关了就永远不叫', () => {
   assert.equal(nextCheckInAt(Date.now(), { ...cfgBase, checkInEnabled: false }, {}), null)
 })
 
-test('nextCheckInAt：共享池配额用完了今天就不叫（2026-11-17 并账）', () => {
+test('nextCheckInAt：每日唤醒池拆除（R11 批 F 维护者拍板「点亮次数限制直接去掉」）——wakeCount 再高照叫，只剩间隔+时段窗两道天然节流', () => {
   const now = at(2026, 10, 31, 20, 0)
-  assert.equal(nextCheckInAt(now, cfgBase, { wakeCount: 2 }), null)
-  assert.equal(nextCheckInAt(now, { ...cfgBase, maxWakePerDay: 0 }, { wakeCount: 0 }), null)
+  assert.equal(nextCheckInAt(now, cfgBase, { wakeCount: 2 }), now, 'wakeCount=2 照叫（每日帽已拆）')
+  assert.equal(nextCheckInAt(now, cfgBase, { wakeCount: 99 }), now, 'wakeCount=99 照叫（不再当闸用）')
   assert.equal(nextCheckInAt(now, cfgBase, { wakeCount: 1 }), now)
 })
 
@@ -361,11 +360,11 @@ test('applyConfigPatch：时间和范围会归一化 / 夹死在白名单里', (
   const r = applyConfigPatch({
     overrides: {},
     effective: {},
-    patch: { checkInWindowStart: '7:5', checkInEveryMinutes: 5, maxWakePerDay: 3 },
+    patch: { checkInWindowStart: '7:5', checkInEveryMinutes: 5 },
   })
   assert.equal(r.overrides.checkInWindowStart, '07:05')
   assert.equal(r.rejected.some((x) => x.key === 'checkInEveryMinutes'), true) // 5 分钟太小
-  assert.equal(r.overrides.maxWakePerDay, 3)
+  assert.ok(!('maxWakePerDay' in r.overrides), 'maxWakePerDay 已退役（R11 批 F 拆每日唤醒池）——patch 里喂了也不认')
 })
 
 test('applyConfigPatch：目录列表能吃三种写法，且去重', () => {
@@ -389,11 +388,11 @@ test('applyConfigPatch：denyRoots 也能从设置页改', () => {
 })
 
 test('applyConfigPatch：叠加在旧覆盖层上，不改入参', () => {
-  const overrides = { maxWakePerDay: 1 }
+  const overrides = { checkInEveryMinutes: 240 }
   const r = applyConfigPatch({ overrides, effective: {}, patch: { debug: true } })
-  assert.equal(r.overrides.maxWakePerDay, 1)
+  assert.equal(r.overrides.checkInEveryMinutes, 240)
   assert.equal(r.overrides.debug, true)
-  assert.deepEqual(overrides, { maxWakePerDay: 1 }) // 入参没被改
+  assert.deepEqual(overrides, { checkInEveryMinutes: 240 }) // 入参没被改
 })
 
 test('applyConfigPatch：空补丁不算成功', () => {
