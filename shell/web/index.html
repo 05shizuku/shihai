@@ -1426,14 +1426,12 @@ function chanRow(ch) {
   {
     const isRef = Boolean(ch.credentialRef);
     const rot = el('details', 'rotate');
-    const rotSum = el('summary', '', isRef ? '轮换（DSH 同源）▸' : '轮换密钥 ▸');
-    rotSum.title = isRef
-      ? '这把 key 住 DSH 侧 .credentials.yaml（只读）——轮换在 DSH 侧做；或在此改成「本地 key」（输入即转为本地轮换）'
-      : '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）';
+    const rotSum = el('summary', '', '轮换密钥 ▸');
+    rotSum.title = '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）' + (isRef ? '；当前 key 走 DSH 同源（yaml 只读），在这里填新 key 保存 = 自动转为本地轮换，体验从此与本地卡一致' : '');
     rot.appendChild(rotSum);
     const rotMsg = el('div', 'kmsg', '');
     if (isRef) {
-      rot.appendChild(el('div', 'hint', `key 现走 DSH 同源（${ch.credentialRef}）——.credentials.yaml 只读，壳不写它。要在这里轮换：填新 key 并「转为本地轮换」= refs 引用解除、key 落本地，从此本卡直接轮换。`));
+      rot.appendChild(el('div', 'hint', `当前 key 走 DSH 同源（${ch.credentialRef}，yaml 只读壳不写）。在这里填新 key 点「保存」= 自动转为本地轮换（refs 引用解除、key 落本地 0600），从此跟 deepseek 卡一样直接轮换 + 挂备选池。`));
     }
     const rotIn = document.createElement('input');
     rotIn.type = 'password';
@@ -1441,7 +1439,7 @@ function chanRow(ch) {
     rotIn.autocomplete = 'off';
     rotIn.setAttribute('autocomplete', 'off');
     rotIn.spellcheck = false;
-    rotIn.placeholder = isRef ? '新 key（填了 = 转为本地轮换；留空不改）' : (ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…');
+    rotIn.placeholder = isRef ? '新 key（保存 = 转为本地轮换）' : (ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…');
     const rotFoot = el('div', 'kfoot');
     const rotMsg2 = rotMsg;
     // R11 批 F：[测延迟] 就在折叠里——不换 key 也能随时验通道延迟（M0-7 最小请求，健康徽章同步）
@@ -1472,25 +1470,27 @@ function chanRow(ch) {
       rotIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fireRot(); } });
       rotFoot.appendChild(rotBtn);
     } else {
-      const convBtn = el('button', 'ksave', '转为本地轮换');
-      convBtn.type = 'button';
-      convBtn.title = '填了新 key 才有效：credentialRef 清空 + key 落本地 credentials.json（0600）——从此本卡直接轮换';
-      convBtn.addEventListener('click', async () => {
+      // R11 批 F：refs 卡的「保存」= 转本地轮换一步到位（填 key → credentialRef:'' + apiKey →
+      // sanitize 清 ref 落本地）——体验与本地卡的「保存」完全一致，转换是保存的副作用
+      const rotBtn = el('button', 'ksave', '保存');
+      rotBtn.type = 'button';
+      rotBtn.title = '填了新 key 保存 = 转为本地轮换（refs 引用解除、key 落本地 0600）——从此本卡直接轮换 + 备选池';
+      rotBtn.addEventListener('click', async () => {
         const k = rotIn.value.trim();
-        if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先填新 key（空 = 不转换）。'; return; }
-        convBtn.disabled = true;
+        if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先填新 key（这卡当前走 DSH 同源，留空无操作）。'; return; }
+        rotBtn.disabled = true;
         rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
         try {
           const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), credentialRef: '', apiKey: k } }) });
           let data = null; try { data = await res.json(); } catch { data = null; }
           if (res.status === 401) { expiredHint(chanRows); return; }
-          if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没转成（HTTP ${res.status}）`; convBtn.disabled = false; return; }
-          rotMsg2.textContent = '已转为本地轮换（refs 引用解除，key 落本地 credentials.json 0600）——下次轮换直接在本卡改。';
+          if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没保存成（HTTP ${res.status}）`; rotBtn.disabled = false; return; }
+          rotMsg2.textContent = '已转为本地轮换（refs 引用解除，key 落本地 credentials.json 0600）——现在跟 deepseek 卡一样：直接轮换 + 挂备选池。';
           rotIn.value = '';
           await loadChannels();
-        } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); convBtn.disabled = false; }
+        } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotBtn.disabled = false; }
       });
-      rotFoot.appendChild(convBtn);
+      rotFoot.appendChild(rotBtn);
     }
     rot.appendChild(rotIn);
     rot.appendChild(rotFoot);
