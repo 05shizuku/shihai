@@ -524,6 +524,7 @@ let sessionTail = 0;      // 0 = 服务缺省（200）；滚到顶 +50 递增（
 let allLoaded = false;    // 返回行数 < tail = 已到册头
 let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不跳底）
 let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
+let lastChannels = [];     // R11 批 F：底部状态条数据源（loadChannels 填充）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -2456,8 +2457,6 @@ setInterval(() => { if (document.visibilityState === 'visible') loadSession(fals
 
 /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟。
  * 数据源全是已有的：lastTotal（loadSession）、channels 的 usage/health（loadChannels）。 */
-let lastChannels = [];
-let primaryInfo = '';
 function updateStatusBar() {
   const bar = document.getElementById('statusbar');
   if (!bar) return;
