@@ -82,8 +82,14 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
         content: String(row.text ?? ''),
         ...(Array.isArray(row.toolCalls) && row.toolCalls.length ? { toolCalls: row.toolCalls } : {}),
         // R11 批 F（思考模式契约）：reasoning_content 原样传回——GLM/deepseek 思考模式的
-        // 多轮硬要求，缺失 = INVALID_REQUEST（她实测：本轮报错，上一轮正常回复）
-        ...(row.reasoning ? { reasoning_content: row.reasoning } : {}),
+        // 多轮硬要求，缺失 = INVALID_REQUEST（她实测：本轮报错，上一轮正常回复）。
+        // 历史污染缓解：修复前落账的旧行没存 reasoning——带工具调用的旧行合成空占位，
+        // 让契约形式上满足（真思考内容已不可考，空串是唯一诚实的替代）。
+        ...(row.reasoning
+          ? { reasoning_content: row.reasoning }
+          : Array.isArray(row.toolCalls) && row.toolCalls.length
+            ? { reasoning_content: '' }
+            : {}),
       })
     } else if (row.kind === 'tool') {
       let content = typeof row.receipt === 'string' ? row.receipt : JSON.stringify(row.receipt ?? {})
