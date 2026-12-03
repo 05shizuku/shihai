@@ -1,12 +1,13 @@
 @echo off
+title 识海监督器 - 服务12741 + 壳12742 + 桥
 cd /d %~dp0
-rem R11 family launcher: this script only starts the supervisor (supervisor.mjs), which starts
-rem   (1) shihai service (12741) -> health gate -> (2) shell (12742 + body-host)
-rem and auto-restarts any child that exits (5s delay; 3 consecutive fast-exits escalate to 60s).
-rem Instances already healthy at startup are adopted (monitored, not double-started).
-rem Start method = OVERNIGHT.md 1.1 WMI job-escape (survives host/session death - root fix
-rem for the 13:28 outage). Stop family = stop this supervisor process.
-rem NOTE: keep this file ASCII-only - cmd.exe parses batch files in the ANSI codepage.
+rem R11 family launcher: this console shows the supervisor's live status (start/restart/heartbeat).
+rem The supervisor dual-writes its log to supervisor-stdout.log (post-mortem) AND this console.
+rem Children's verbose logs: service-stdout.log / shell-out.log (same dir family).
+rem Start method = OVERNIGHT.md 1.1 WMI job-escape (survives host/session death).
+rem Stop family = close this window's node (or taskkill the supervisor process).
+rem NOTE: keep this file ASCII-only (cmd.exe parses batch files in the ANSI codepage).
+rem TIP: avoid clicking/selecting text inside this console - QuickEdit pauses output; press Enter to resume.
 set "DSH_HOME="
 set "SHIHAI_HOME="
-node supervisor.mjs > supervisor-stdout.log 2>&1
+node supervisor.mjs

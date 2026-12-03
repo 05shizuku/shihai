@@ -1,5 +1,5 @@
 ﻿# migrate-and-restart.ps1 —— 数据家迁移 + 家族重启（R11 批 F：维护者「数据放 E:\大肥鱼\数据，别堆系统盘」）。
-# 流程：停家族（监督器+子进程）→ robocopy 五套数据（C:\Users\10113\.dsh → E:\大肥鱼\数据\home）
+# 流程：停家族（监督器+子进程）→ robocopy 五套数据（C:\<home>\.dsh → E:\大肥鱼\数据\home）
 # → 校验（关键文件在场+大小一致）→ WMI 重启家族（新环境变量：SHIHAI_HOME 指数据家）。
 # 纪律：**拷贝后切换**——旧家原样留作回滚（环境变量改回去+重启即回旧家，数据零丢失）。
 # 前置：先关闭 DSH（否则 DSH 侧桥与壳侧桥双开抢 WS）。
@@ -7,7 +7,7 @@
 $ErrorActionPreference = 'Continue'
 $dataHome = 'E:\大肥鱼\数据'
 $shihaiHome = Join-Path $dataHome 'home'
-$srcRoot = 'C:\Users\10113\.dsh'
+$srcRoot$srcRoot = Join-Path $env:USERPROFILE '.dsh'
 
 Write-Host '=== 1. 停家族（监督器 + 12741/12742 子进程）==='
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
@@ -60,4 +60,4 @@ Write-Host '=== 5. 验证（端口 + 监督器日志）==='
 Get-NetTCPConnection -LocalPort 12741,12742 -State Listen -ErrorAction SilentlyContinue |
   ForEach-Object { Write-Host ("  LISTENING {0} (pid {1})" -f $_.LocalPort, $_.OwningProcess) }
 Get-Content 'E:\大肥鱼\shihai\service\supervisor-stdout.log' -Tail 4
-Write-Host '=== 迁移完成。旧家（C:\Users\10113\.dsh 的四套）原样保留 = 回滚点；稳定一周后可手动清。==='
+Write-Host '=== 迁移完成。旧家（C:\<home>\.dsh 的四套）原样保留 = 回滚点；稳定一周后可手动清。==='

@@ -19,7 +19,8 @@
  */
 
 import { spawn } from 'node:child_process'
-import { openSync, readFileSync, existsSync } from 'node:fs'
+import { openSync, readFileSync, existsSync, appendFileSync } from 'node:fs'
+import { atomicWriteJson } from '../dsh-remember/lib/store.js'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -171,7 +172,9 @@ export function createSupervisor({
   function status() {
     const out = []
     for (const [name, r] of st) {
-      out.push({ name, mode: r.mode, alive: Boolean(r.child && r.child.exitCode == null && r.child.killed !== true), pid: r.child?.pid ?? null, fastRestarts: r.fastRestarts ?? 0 })
+      // R11：adopted（接管监视）没有子进程句柄——alive=null（健康由轮询说了算，不算死）
+      const alive = r.mode === 'adopted' ? null : Boolean(r.child && r.child.exitCode == null && r.child.killed !== true)
+      out.push({ name, mode: r.mode, alive, pid: r.child?.pid ?? null, fastRestarts: r.fastRestarts ?? 0 })
     }
     return out
   }
@@ -195,8 +198,30 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   const svcOut = openSync(join(here, 'service-stdout.log'), 'a')
   const svcErr = openSync(join(here, 'service-stderr.log'), 'a')
   const shellOut = openSync(join(shellDir, 'shell-out.log'), 'a')
-  const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`)
+  // R11：日志双写——控制台实时可见（维护者「黑框框里什么都没有，不知道服务有没有起来」）
+  // + supervisor-stdout.log 留档（post-mortem 用）。文件写不动就只走控制台，不挡监督。
+  const supLog = join(here, 'supervisor-stdout.log')
+  const log = (m) => {
+    const line = `[${new Date().toISOString()}] ${m}`
+    console.log(line)
+    try { appendFileSync(supLog, line + '\n') } catch { /* 控制台在场就行 */ }
+  }
   log(`数据家：${dataHome}（账本/册子/身体/桥全在数据盘；C 盘 .dsh 只留 DSH 自己的）`)
+  // R11：30 秒心跳——状态行（控制台+日志双写）+ family-status.json（/web/family 面板数据源：
+  // 控制台 ^C/关窗杀不死数据，状态在浏览器永远看得到——02:22 控制台 ^C 团灭事件的教训）
+  const famStatus = join(dataHome, 'family-status.json')
+  const hb = setInterval(() => {
+    try {
+      const parts = sup.status().map((s) => (s.mode === 'adopted' ? `${s.name} 接管监视` : `${s.name} ${s.alive ? '✓' : '✗'}`))
+      log(`监督器心跳：${parts.join(' · ')}`)
+      atomicWriteJson(famStatus, {
+        v: 1, at: new Date().toISOString(), dataHome,
+        children: sup.status(),
+        note: '识海家族心跳（监督器每 30s 写；/web/family 面板数据源）',
+      })
+    } catch { /* 心跳失败不打扰 */ }
+  }, 30_000)
+  hb.unref?.()
   const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: shihaiHome } // 服务家 = 数据家（账本随迁）
   // 壳 child：家 = 数据家（册子/photos/looks/spill 随迁）+ v2 身体托管 + QQ 桥托管（三点名全在数据家）
   const shellEnv = { ...process.env, SHIHAI_HOME: shihaiHome, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: bridgeHome }
@@ -211,7 +236,9 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
           return (await res.json()).ok === true
         } catch { return false }
       },
-      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: here, env: svcEnv, stdio: ['ignore', svcOut, svcErr] }),
+      // R11：detached 挂防——子进程脱离监督器控制台（独立进程组）：控制台 Ctrl+C/关窗只杀监督器
+      // 不连坐子进程（02:22 实爆：控制台 ^C 全家团灭——两 child 同收 STATUS_CONTROL_C_EXIT 阵亡）
+      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: here, env: svcEnv, stdio: ['ignore', svcOut, svcErr], detached: true }),
     },
     {
       name: '壳(12742+身体托管)',
@@ -221,7 +248,7 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
           return (await res.json()).ok === true
         } catch { return false }
       },
-      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: shellDir, env: shellEnv, stdio: ['ignore', shellOut, shellOut] }),
+      spawn: () => spawn(process.execPath, ['server.mjs'], { cwd: shellDir, env: shellEnv, stdio: ['ignore', shellOut, shellOut], detached: true }),
     },
   ]
   const sup = createSupervisor({ children, log })

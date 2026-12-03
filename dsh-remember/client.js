@@ -1506,6 +1506,7 @@ window.__ModuleLoader__.load({
       { key: 'remember', label: '识海记忆', api: '/dsh-remember' },
       { key: 'bridge', label: 'QQ 桥', api: '/dsh-qq-bridge' },
       { key: 'body', label: '身体', api: '/dsh-body' },
+      { key: 'family', label: '家族', api: '/web/family' },
     ]
     const HUB_SENSITIVE = /token|secret|password/i
     const HUB_REDACTED = '已配置（不回显）'
@@ -1544,6 +1545,16 @@ window.__ModuleLoader__.load({
           else note = `没起来（${String(r?.diag ?? '无响应详情').slice(0, 48)}）`
         } else if (t.key === 'bridge') note = j.running ? '桥接着' : '桥没起'
         else if (t.key === 'body') note = '心跳在'
+        else if (t.key === 'family') {
+          // R11 批 F：家族心跳（监督器 30s 一拍——/web/family 读 family-status.json）
+          const fam = j?.family
+          if (!fam) note = '监督器不在役（数据家未迁移或已停）'
+          else if (fam.supervisorDown) note = `监督器心跳超龄（${Math.round((Date.now() - Date.parse(fam.at)) / 1000)}s 前最后报）——监督器可能已停`
+          else {
+            const parts = (fam.children || []).map((c) => (c.mode === 'adopted' ? `${c.name} 接管` : `${c.name} ${c.alive ? '✓' : '✗'}`))
+            note = parts.join(' · ') || '全家在役'
+          }
+        }
         else note = `账本 ${j?.summary?.total ?? 0} 条`
         return { key: t.key, label: t.label, ok, version, note, staleMs: r?.staleMs ?? null }
       })

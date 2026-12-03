@@ -5,6 +5,6 @@ rem shell-side bridge would fight over the OneBot WS).
 rem The real logic lives in migrate-and-restart.ps1 (Unicode-safe; this wrapper stays ASCII
 rem because cmd.exe parses batch files in the ANSI codepage).
 rem Rollback: set SHIHAI_DATA_HOME to any other path (or edit supervisor.mjs default) and
-rem re-run this script - the old home under C:\Users\10113\.dsh is left untouched.
+rem re-run this script - the old home under the user profile .dsh dir is left untouched.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0migrate-and-restart.ps1"
 pause

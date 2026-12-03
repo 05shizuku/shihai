@@ -436,12 +436,14 @@ const hubStatuses = {
   remember: { j: { ok: true, plugin: { version: '0.24.0' }, summary: { total: 42 } } },
   bridge: { j: { ok: true, plugin: { version: '0.9.1' }, running: true } },
   body: { error: 'HTTP 503' },
+  family: { j: { ok: true, family: { at: new Date().toISOString(), children: [{ name: 'S1', mode: 'owned', alive: true }, { name: 'S2', mode: 'owned', alive: true }] } } },
 }
 const pills = mod.hubPills(hubStatuses)
-ok(pills.length === 3, 'hubPills: 三盏灯')
+ok(pills.length === 4, 'hubPills: 四盏灯（R11 批 F 二批：家族心跳徽章入列）')
 ok(pills[0].ok === true && pills[0].note === '账本 42 条', 'hubPills: 记忆灯看账本条数')
 ok(pills[1].ok === true && pills[1].note === '桥接着', 'hubPills: 桥灯看 running')
 ok(pills[2].ok === false && pills[2].note === '在 DSH 侧跑（状态面过渡期 503）', 'hubPills: 503 过渡期=器官在宿主侧跑（R11 换轴注记），不连坐')
+ok(pills[3].ok === true && pills[3].note.includes('S1 ✓') && pills[3].note.includes('S2 ✓'), 'hubPills: 家族灯看监督器心跳（children 逐件）')
 // R1D-03 重钉（2026-11-29）：空结果口径诚实化——没读到过这一路（面板刚挂载、首拍未回）
 // 说「正在读…」，不再冤枉成「没起来」（client.js:1510-1512）。原「diag 三分支」回归钉
 // 保留并补全：error（超时→在跑响应慢 / 其余→没起来，client.js:1517-1521）、
@@ -476,6 +478,7 @@ ok(Object.keys(mod.hubPatch(hubR, hubForm)).length === 0, 'hubPatch: 原样表�
 //     5=status 6=error 7=form 8=busy 9=note 10=selectedId 11=showPrivate
 //     12=folds（缺省=初始全收）13=test 14=testBusy。
 // skyOpen 钉 false：全屏 iframe 覆盖层不进冒烟树；folds 缺省 → 记得段按初始全收渲染。
+hubStatuses.family = { j: { ok: true, family: { at: new Date().toISOString(), children: [{ name: '识海服务(12741)', mode: 'owned', alive: true }, { name: '壳(12742+身体托管)', mode: 'owned', alive: true }] } } }
 const fullSeed = [hubStatuses, false, {}, {}, {}, status, '', form, false, '', '', false]
 hookSeed = fullSeed
 hookCalls = 0

@@ -1061,6 +1061,37 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       return true
     }
 
+    // ---- R11 批 F：家族状态（GET /web/family）——监督器心跳写 <数据家>/family-status.json，
+    // 面板/徽章据此显示「全家在役」。控制台 ^C/关窗杀不死数据；心跳一停（30s×2）= 监督器不在，真话说。
+    if (method === 'GET' && path === '/web/family') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const shihaiHomeEnv = String(process.env.SHIHAI_HOME ?? '').trim()
+      const dataHome = shihaiHomeEnv ? dirname(dirname(shihaiHomeEnv)) : ''
+      const famFile = dataHome ? join(dataHome, 'family-status.json') : ''
+      let fam = null
+      if (famFile && existsSync(famFile)) {
+        try {
+          fam = readJsonSafe(famFile, null)
+          const ageMs = fam?.at ? Date.now() - Date.parse(fam.at) : null
+          // 心跳新鲜度：30s 心跳 ×2 = 60s 内算「监督器在岗」；超龄 = 监督器不在（真话）
+          if (fam && ageMs != null && ageMs > 120_000) fam.supervisorDown = true
+        } catch { fam = null }
+      }
+      if (!fam) {
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), family: null, note: '家族心跳读不到——监督器不在役（数据家未迁移或监督器已停）。' })
+        return true
+      }
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), family: fam })
+      return true
+    }
+
     if (method === 'GET' && path === '/web/bridge') {
       // R11 批 F：桥壳侧托管在役时直读本进程桥的状态（零代理零跳转）；未托管照旧代理服务侧
       // （过渡期 503=「该器官在 DSH 侧」真话原样转交——DSH 侧桥在役时的形状）。
