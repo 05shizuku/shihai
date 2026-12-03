@@ -264,6 +264,8 @@
     border:1px dashed rgba(108,92,231,.3); border-radius:9px; user-select:none; }
   .proc:hover { border-color:rgba(108,92,231,.6); color:var(--ink); }
   .procbody { padding:0 0 4px 12px; border-left:2px solid rgba(108,92,231,.25); margin:0 0 6px 8px; }
+  /* R11 批 F（维护者「模型报错也弹个对应的报错」）：错误系统行红样式——DSH 式红条，问题出在哪一眼看到 */
+  .sys.err { border-color:rgba(231,76,60,.55); background:rgba(231,76,60,.10); color:#ffb3ad; }
   /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
   #bodypane { position:absolute; top:calc(100% + 8px); right:0; width:min(94vw, 432px);
     max-height:min(70vh, 640px); overflow-y:auto; padding:12px; border:1px solid var(--line);
@@ -705,7 +707,9 @@ function renderFlow(rows, meta) {
       const old = (Number(r.at) || 0) < Date.now() - 24 * 3600 * 1000;
       if (old && r.sub !== 'compaction' && !systemExpanded) continue;
       flushProc();
-      flow.appendChild(el('div', 'sys', text)); // system 行逐字回放——真话面（打断收尾/没回上的话）
+      // R11 批 F（维护者「报错要看得见问题出在哪里」）：错误类系统行红样式（DSH 式红条）
+      const isErr = /没回上|失败|错误|异常|THREW|TIMEOUT|超时/.test(text);
+      flow.appendChild(el('div', 'sys' + (isErr ? ' err' : ''), text)); // system 行逐字回放——真话面（打断收尾/没回上的话）
     }
   }
   flushProc();
@@ -853,14 +857,11 @@ async function sendFlow() {
     });
     const json = await res.json();
     if (!json || json.ok !== true) {
-      // R8 复审四修（R8E-02）：模型通道的工程诊断串（「模型调用失败（…）…」）择要——不进同伴对话流，
-      // 只显「这一轮没回上（code）」头段；全串真话在会话账 note 行（system 行逐字回放，刷新即见，不丢）。
-      // 其余 note（事件校验/幂等等同伴可读真话）照旧直显。
+      // R11 批 F（维护者「模型报错也这样弹个对应的报错，这样才知道问题出在哪里」）：完整诊断直显——
+      // 报错是工程事实不是护甲包裹（§0.8 管的是工具入参/回执正文，不是错误串），维护者面板红条带全文
       const rawNote = String(json?.note || '');
-      const shown = rawNote.startsWith('模型调用失败')
-        ? `这一轮没回上（${json?.code || '不知何故'}）——真话记在账里。`
-        : (rawNote || json?.error || '这轮没回上（真话在响应里）。');
-      flow.appendChild(el('div', 'sys', shown));
+      const shown = rawNote || json?.error || `这轮没回上（${json?.code || 'HTTP ' + res.status}）。`;
+      flow.appendChild(el('div', 'sys err', shown));
       toBottom(true);
     }
   } catch (e) {
