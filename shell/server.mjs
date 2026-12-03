@@ -38,6 +38,7 @@ import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
 import { createBridgeHost } from './bridge-host.mjs' // R11 批 F 第一批：QQ 桥壳侧托管（桥本体出 DSH 宿主）
+import { appendAudit } from './lib/channel-test.mjs' // R11 批 F 修复：眼/手的审计写面（localTools.audit 闭包引用——漏 import 实爆「appendAudit is not defined」）
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
 import { createHealthCache } from './lib/channel-test.mjs' // R9 A线续作：M0-7 健康缓存（两 mount 共享一份）
