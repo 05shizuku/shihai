@@ -610,7 +610,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, busyOf = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -823,6 +823,9 @@ function ensureGroupNames(gids) {
         sid,
         scene: WEB_SCENE,
         title: bookTitle(rows, sid, readGroupNames()),
+        // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑旗——
+        // QQ 册只读视图的「她正在回应…」指示的数据源（QQ 轮不走 /chat 的 thinking 流程）
+        busy: typeof busyOf === 'function' ? busyOf() : false,
         total: rows.length,
         bad,
         // R9 壳批 D-1：乱码诚实提示——册尾（本次回放的尾窗）乱码行计数（判定见 isGarbledText）；

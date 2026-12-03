@@ -714,6 +714,22 @@ async function loadSession(force) {
   if (sessionTail > 0) allLoaded = (data.rows || []).length < sessionTail;
   renderHeader(data);
   renderFlow(data.rows || [], data);
+  // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑旗——
+  // QQ 册只读视图亮「她正在回应…」（QQ 轮不走 /chat 的 thinking 流程，看册的人此前零反馈；
+  // /chat 发送路径的 thinkingStart/Stop 独立工作，互不干扰）
+  const thinkBox = document.getElementById('thinking');
+  if (thinkBox && !sending) {
+    if (data.busy) {
+      thinkBox.textContent = '';
+      const sp = el('span', '', '她正在回应…（QQ 册实时跟随，回话落账即见）');
+      sp.style.pointerEvents = 'none';
+      thinkBox.appendChild(sp);
+      thinkBox.style.display = 'block';
+    } else {
+      thinkBox.style.display = 'none';
+      thinkBox.textContent = '';
+    }
+  }
 }
 /* R11 批 F 三批（F-4）：滚到顶触发加载更早（tail +50，服务上限 500）——滚动锚定不跳底；
  * 三道防误触闸：内容不足一屏不触发（短册没有“更早”）· 250ms 防抖（滚动事件连发）·

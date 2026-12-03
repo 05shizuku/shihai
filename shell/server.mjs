@@ -204,11 +204,18 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   }
   const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf })
 
+  // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑计数——
+  // /web/session 带出 busy 旗，看册的人（尤其 QQ 册只读视图）实时知道她这轮有没有在跑。
+  const activeTurns = { value: 0 }
+
   // 主乘客：message 事件 → 对话循环（同步应答制——任务对象经 bus.publish 的 value 交回 HTTP 面）。
   bus.register({
     name: 'shell:main-reply',
     type: 'message',
-    action: (event) => loop.handleEvent(event),
+    action: (event) => {
+      activeTurns.value += 1
+      return loop.handleEvent(event).finally(() => { activeTurns.value -= 1 })
+    },
   })
 
   /* ---------------- R6 壳批 C 追加：主动回话 + urge 灯钩子 + 身体托管挂载位（#30 / #37 甲案） ----------------
@@ -280,7 +287,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   } else {
     log('桥托管挂载位在、未接：SHIHAI_BRIDGE_HOME / opts.bridgeHome 点名桥家才起拍——DSH 侧桥在役时不设（不双开）。')
   }
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null })
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, busyOf: () => activeTurns.value > 0 })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**
