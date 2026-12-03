@@ -93,6 +93,9 @@ export function mediaLines(media) {
   for (const f of media?.files ?? []) {
     const kb = f.size ? `（${(f.size / 1024).toFixed(0)}KB）` : ''
     lines.push(`\n[文件] ${f.name}${kb}`)
+    // R11 批 F：文件 id 进行——直链绑定发送者会话（机器人拉必 400，她实测），
+    // file_id 走 OneBot get_file 才是机器人自己会话的正经下载路
+    if (f.id) lines.push(`\n[文件id] ${f.id}`)
     if (f.url) lines.push(`\n[文件直链] ${f.url}`)
   }
   return lines.join('')

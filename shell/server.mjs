@@ -156,6 +156,15 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   const channel = createChannel({ cfg, credentials, log, onOutage: writeOutage, onRecover: clearOutage, fetchImpl: opts.fetchImpl })
   // 识海服务地址：缺省 12741（在役面）；测试经 opts.serviceUrl 指临时实例（startServer({home: 临时目录})）。
   const serviceUrl = String(opts.serviceUrl ?? 'http://127.0.0.1:12741').replace(/\/+$/, '')
+  // R11 批 F（读文档/file_id 路）：OneBot HTTP 面——群文件的 ftn 直链绑发送者会话（机器人拉必
+  // 400，她实测），正经下载路 = OneBot get_file（机器人自己会话服务端下载）。凭证读桥家 config。
+  const bridgeCfg0 = (() => {
+    const bh = String(opts.bridgeHome ?? process.env.SHIHAI_BRIDGE_HOME ?? '').trim()
+    if (!bh) return null
+    const cf = join(bh, 'config.json')
+    if (!existsSync(cf)) return null
+    return readJsonSafe(cf, null)
+  })()
   const tools = createTools({
     serviceUrl,
     token: serviceToken,
@@ -163,6 +172,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolTimeoutMs: cfg.toolTimeoutMs,
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
+    onebot: bridgeCfg0?.onebotHttp ? { http: String(bridgeCfg0.onebotHttp).replace(/\/+$/, ''), token: String(bridgeCfg0.httpToken ?? '') } : null,
     // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘
     //（actEnabled 缺省开=维护者点名的能力；config actEnabled:false 关）。审计经 appendAudit。
     localTools: {

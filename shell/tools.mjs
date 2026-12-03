@@ -183,7 +183,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, onebot = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const executes = {
     async remember(args, ctx) {
@@ -275,7 +275,30 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
    *  直链约 15 分钟有效（QQ ftn 的 rkey），过期回执给人话指引。 */
   async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
-    if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链（QQ 群文件的「文件直链」形状）。本地文件读取暂未开放——要读哪个说一声加白名单。' }
+    // R11 批 F：file_id 形状（纯数字/负数）→ OneBot get_file——ftn 直链绑发送者会话（机器人
+    // 拉必 400，她实测），机器人自己会话的服务端下载才是正经路。读到本地临时文件再解包。
+    if (/^-?\d+$/.test(src)) {
+      if (!onebot?.http) return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' }
+      try {
+        const res = await fetch(`${onebot.http}/get_file`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(onebot.token ? { authorization: `Bearer ${onebot.token}` } : {}) },
+          body: JSON.stringify({ file_id: src }),
+          signal: AbortSignal.timeout(60000),
+        })
+        const out = await res.json().catch(() => null)
+        const filePath = String(out?.data?.file ?? '')
+        if (!filePath || !existsSync(filePath)) return { ok: false, note: `OneBot get_file 没落出文件（retcode=${out?.retcode ?? '?'}，路径：${filePath || '空'}）——群文件可能被撤了或过期。` }
+        const buf = readFileSync(filePath)
+        const full = extractDocxText(buf)
+        const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+        log('readDoc：file_id 路提取完成（' + full.length + ' 字）')
+        return { ok: true, text: capped, note: 'docx 正文提取完成（经 OneBot get_file，共 ' + full.length + ' 字）。' }
+      } catch (err) {
+        return { ok: false, note: 'file_id 路失败：' + String(err?.message ?? err).slice(0, 140) }
+      }
+    }
+    if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链或文件 id（QQ 群文件的 [文件id] 行）——本地任意路径读取未开放。' }
     try {
       const res = await fetch(src, { signal: AbortSignal.timeout(30000) })
       if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链约 15 分钟有效，过期了请对方重新发一次拿新直链（别拿旧链接硬试）。` }
