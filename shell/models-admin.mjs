@@ -176,6 +176,8 @@ function channelRow(ch, credentials, idx, obs = null, aliasOf = (c) => String(c?
     maxTokens: ch.maxTokens ?? 0,
     credential: String(ch.credential ?? ''),
     credentialRef: String(ch.credentialRef ?? ''),
+    // R11 批 F：keyPool 投影（备选凭证名数组——轮换折叠的备选池管理数据源；写盘/读回同形）
+    keyPool: Array.isArray(ch.keyPool) ? ch.keyPool.map(String) : [],
     source: credentials.sourceOf(ch.credential), // 'dsh-refs:<NAME>' | '本地' | '缺'
     status: credentials.describe(ch.credential), // '配了' | '缺'
     isPrimary: idx === 0, // ★主力 = 显式链链首（model-channel candidateOrder 的主路由）
