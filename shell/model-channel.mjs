@@ -33,6 +33,7 @@
  */
 
 import { RETRY_DEFAULTS } from './config.mjs'
+import { parseDsmlToolCalls, stripDsml } from './lib/dsml.mjs'
 
 const REQUEST_TIMEOUT_MS = 120_000 // R8 实测：GLM 推理型模型对长 prompt（七段+OS+工具纪律）可超 60s——与 syncTimeoutMs 120s 对齐，避免「同步等得及、通道先掐」的错位（2026-12-01 壳首跑实测 60.1s 恰撞旧值）
 const IGNORE_CODES = new Set(['ABORTED', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED'])
@@ -334,9 +335,17 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
     return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答不是 JSON' }
   }
   const msg = json?.choices?.[0]?.message
-  const content = typeof msg?.content === 'string' ? msg.content : ''
+  let content = typeof msg?.content === 'string' ? msg.content : ''
   const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content : ''
-  const toolCalls = (msg?.tool_calls ?? []).map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.function?.name ?? ''), args: safeJson(tc.function?.arguments) }))
+  let toolCalls = (msg?.tool_calls ?? []).map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.function?.name ?? ''), args: safeJson(tc.function?.arguments) }))
+  // R11 批 F（GLM 工具格式兜底）：flash 模型偶发把工具调用写成 <|DSML|> 私有标记文本而不是
+  // tool_calls 字段（她实测两次：act/look 意图漏成正文）——检测到就解析成真工具调用执行，
+  // 正文剥离标记。模型想干活，壳别让格式问题把意图吞了。
+  const dsml = parseDsmlToolCalls(content)
+  if (dsml?.length) {
+    toolCalls = [...toolCalls, ...dsml]
+    content = stripDsml(content)
+  }
   if (!content && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答没有内容' }
   return {
     ok: true,
