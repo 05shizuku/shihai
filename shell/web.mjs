@@ -195,7 +195,7 @@ import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
-import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, sweepLooks, sweepSpill, bumpBalance } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面+looks/spill TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
+import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, sweepLooks, sweepSpill, bumpBalance, readGroupNames as readGroupNamesStore, updateGroupName } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面+looks/spill TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -384,13 +384,18 @@ function projectRow(r) {
 }
 
 /** 册名 = 首句截断（§2.1 #5：壳聊天面用首句截断当册名——标题是 GUI 装饰，省一次模型调用）。 */
-function bookTitle(rows, sid = '') {
-  // R11 批 F（维护者拍板「群册【QQ】群：群号、个人册名字加QQ号——更明了」）：QQ 家族册结构化命名——
-  // 群册【QQ】群：<群号>（sid 自带，零查找）；私聊册【QQ】<昵称>（<号>）（昵称取册内最新一条
-  // QQ 递话的模式匹配——昵称会变取最新）；壳/web 册维持首行截断原样。
+function bookTitle(rows, sid = '', groupNames = null) {
+  // R11 批 F（维护者拍板「群册【QQ】群：群号、个人册名字加QQ号——更明了」+「QQ 群名也弄上」）：
+  // QQ 家族册结构化命名——群册【QQ】<群名>（<群号>）（群名来自 group-names.json 缓存，OneBot
+  // get_group_info 背景刷新；无群名回落【QQ】群：<群号>）；私聊册【QQ】<昵称>（<号>）（昵称取
+  // 册内最新一条 QQ 递话的模式匹配——昵称会变取最新）；壳/web 册维持首行截断原样。
   const sidStr = String(sid ?? '')
   const gm = /^qq-group-(\d+)$/.exec(sidStr)
-  if (gm) return `【QQ】群：${gm[1]}`
+  if (gm) {
+    const gid = gm[1]
+    const gn = groupNames && groupNames[gid] ? String(groupNames[gid].name ?? '').trim() : ''
+    return gn ? `【QQ】${gn}（${gid}）` : `【QQ】群：${gid}`
+  }
   const pm = /^qq-private-(\d+)$/.exec(sidStr)
   if (pm) {
     const uid = pm[1]
@@ -608,6 +613,44 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
 
   const defaultSid = () => sidFor({ channel: 'web', scene: WEB_SCENE })
 
+/* ---------------- R11 批 F（维护者「QQ 群名也弄上」）：群名缓存 + OneBot 背景刷新 ----------------
+ * group-names.json（<shellDir>）缓存 { <gid>: { name, at } }；bookTitle 群册分支：缓存有名 →
+ * 【QQ】<群名>（<群号>），无/过期 → 【QQ】群：<群号>（下次面板刷新即有名——背景刷新不阻塞路由）。
+ * OneBot 凭证读桥家 config（onebotHttp/httpToken——只读，DSH 侧轮换同源）；查不到就算了不挡路由。 */
+const bridgeCfg = (() => {
+  const bh = String(process.env.SHIHAI_BRIDGE_HOME ?? '').trim()
+  if (!bh) return null
+  const cf = join(bh, 'config.json')
+  if (!existsSync(cf)) return null
+  return readJsonSafe(cf, null)
+})()
+function readGroupNames() {
+  return readGroupNamesStore(shellDir)
+}
+async function refreshGroupName(gid) {
+  try {
+    if (!bridgeCfg || !bridgeCfg.onebotHttp) return
+    const res = await fetch(`${String(bridgeCfg.onebotHttp).replace(/\/+$/, '')}/get_group_info`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(bridgeCfg.httpToken ? { authorization: `Bearer ${bridgeCfg.httpToken}` } : {}) },
+      body: JSON.stringify({ group_id: Number(gid) }),
+      signal: AbortSignal.timeout(8000),
+    })
+    const out = await res.json()
+    const name = String(out?.data?.group_name ?? '').trim()
+    if (!name) return
+    updateGroupName(shellDir, gid, name)
+  } catch { /* 查不到就算了——下次面板刷新再试 */ }
+}
+function ensureGroupNames(gids) {
+  if (!bridgeCfg || !bridgeCfg.onebotHttp) return
+  for (const gid of gids) {
+    const e = readGroupNames()[String(gid)]
+    if (e && e.name && e.at && Date.now() - Number(e.at) < 24 * 3600_000) continue // 24h 内新鲜
+    refreshGroupName(String(gid)).catch(() => {})
+  }
+}
+
   /** 密钥面可用？（cfg + credentials.set 都在）；不可用 = 503 fail-closed，页面其余照役。 */
   const credFaceReady = () => Boolean(cfg && credentials && typeof credentials.set === 'function' && typeof credentials.describe === 'function')
 
@@ -775,7 +818,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         at: new Date().toISOString(),
         sid,
         scene: WEB_SCENE,
-        title: bookTitle(rows, sid),
+        title: bookTitle(rows, sid, readGroupNames()),
         total: rows.length,
         bad,
         // R9 壳批 D-1：乱码诚实提示——册尾（本次回放的尾窗）乱码行计数（判定见 isGarbledText）；
@@ -850,7 +893,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         if (qlc) for (const r of rows) if (rowTextOf(r).toLowerCase().includes(qlc)) hits += 1
         books.push({
           sid,
-          title: bookTitle(rows, sid),
+          title: bookTitle(rows, sid, readGroupNames()),
           total: rows.length,
           bad,
           garbled: garbledCountOf(rows.map(projectRow).filter(Boolean)),
@@ -864,6 +907,8 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
       // 默认册置顶，其余按最后活跃新→旧；上限 50（聊天页的列表够用，全量导出是 D-4 的事）
       const def = defaultSid()
       books.sort((a, b) => (a.sid === def ? -1 : b.sid === def ? 1 : (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0)))
+      // R11 批 F：QQ 群名背景刷新（不阻塞路由——首拍可能显示群号，下一拍刷新即有名）
+      ensureGroupNames(books.filter((b) => /^qq-group-\d+$/.test(b.sid)).map((b) => b.sid.replace(/^qq-group-/, '')))
       sendJson(res, 200, {
         v: 1,
         ok: true,
@@ -1202,7 +1247,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         res.statusCode = 200
         res.setHeader('content-type', 'text/plain; charset=utf-8')
         res.setHeader('cache-control', 'no-store')
-        res.setHeader('content-disposition', contentDispositionOf(exportFilename(bookTitle(expRows, expSid), expSid)))
+        res.setHeader('content-disposition', contentDispositionOf(exportFilename(bookTitle(expRows, expSid, readGroupNames()), expSid)))
         res.setHeader('x-book-lines', String(expRows.length)) // 行数对账口径（判官「行数对」随手可核）
         res.end(expBody)
       } catch {
@@ -1402,7 +1447,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         let exportName = ''
         if (doExport) {
           try {
-            const dest = writeExportTxt({ shellDir, content: formatBookTxt(rows), baseName: exportFilename(bookTitle(rows, sid), sid) })
+            const dest = writeExportTxt({ shellDir, content: formatBookTxt(rows), baseName: exportFilename(bookTitle(rows, sid, readGroupNames()), sid) })
             exportName = basename(dest)
           } catch (err) {
             log(`测试册一键清：${sid} 导出失败（${String(err?.message ?? err).slice(0, 120)}）——本册跳过（真话：没删，先保账）。`)

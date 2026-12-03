@@ -169,6 +169,26 @@ export function sweepSpill(shellDir, ttlMs, isExpired) {
 }
 
 /**
+ * readGroupNames(shellDir) / updateGroupName(shellDir, gid, name) —— QQ 群名缓存
+ * （R11 批 F：维护者「QQ 群名也弄上」——群册标题【QQ】<群名>（<群号>））。
+ * 缓存文件 <shellDir>/group-names.json 0600 形状：{ v:1, names: { <gid>: { name, at } } }；
+ * 刷新（OneBot get_group_info）由 web.mjs 背景触发，写面经本件（web.mjs 零裸写形状照旧）。
+ */
+export function readGroupNames(shellDir) {
+  const j = readJsonSafe(join(shellDir, 'group-names.json'), null)
+  return j && typeof j === 'object' && j.names && typeof j.names === 'object' ? j.names : {}
+}
+
+export function updateGroupName(shellDir, gid, name) {
+  const f = join(shellDir, 'group-names.json')
+  const cur = readJsonSafe(f, null) || { v: 1, names: {} }
+  cur.v = 1
+  cur.names = cur.names && typeof cur.names === 'object' ? cur.names : {}
+  cur.names[String(gid)] = { name: String(name), at: Date.now() }
+  atomicWriteJson(f, cur)
+}
+
+/**
  * bumpBalance(balanceFile, amount) —— 加饭写面（R11 批 F：维护者「关 DSH 后加饭不好加」）。
  * 钱包账（.dshw-usage.json 的 lastBalance）+amount，原子写 0600；身体托管下一拍 readBalance
  * 认出涨额 → topup 事件喂核（档位按涨额——一大勺/一勺/半勺/一点，核内整条链现成）。
