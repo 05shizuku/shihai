@@ -1670,7 +1670,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       }
       const sid = await targetSessionId()
       if (!sid) return
-      const line = formatPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, text }) + mediaLines(media0) + photoLines(saved0)
+      const line = formatPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, text: resolveQuoteText(text, '', String(ev.user_id ?? '')) }) + mediaLines(media0) + photoLines(saved0)
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——私聊递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样：forward 内先挂起再递话（meta.requestId 跟着挂起走——宿主把
       //   prompt 的 requestId 当 source.rpcId 回显，回话靠它精确认主），失败 pending.fail +
@@ -1744,7 +1744,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       if (!sid) return
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
       // @ 那句没说清目的，会话那边自己拿 OneBot HTTP get_group_msg_history 拉（README「群话带上下文」节）。
-      const line = formatGroupPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text }) + mediaLines(mediaG) + photoLines(savedG)
+      const line = formatGroupPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? '')) }) + mediaLines(mediaG) + photoLines(savedG)
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——群 @ 递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样（挂起带 meta chatType/groupId，回话才知道发回哪个群）；
       //   shell = 同步应答制（origin='group'——群内他人档），任务对象 → 拆气泡群发；话题窗照开。
@@ -1767,6 +1767,39 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         openTopicWindow(ev.group_id)
       }
     }
+  }
+
+  /** R11 批 F：引用原文回填——[引用:<mid>] 只带 id 太干（bridge.js v0.10.1 设计注释说的
+   * 「拿 id 去消息流册子翻」，这批补实现）：拿 mid 去本群消息册从尾往前翻原文，翻到就带
+   * 昵称+原文（截 200 字）挂进递话；翻不到保持原样（不编）。私聊同款（log 文件名换 private）。 */
+  function resolveQuoteText(text, groupId, userId = '') {
+    const qm = /\[引用[:：]([^\]］]+)\]/.exec(String(text ?? ''))
+    if (!qm) return text
+    try {
+      const qmid = String(qm[1]).trim()
+      const candidates = groupId ? [join(homeDir, `messages-group-${groupId}.jsonl`)] : []
+      if (userId) candidates.push(join(homeDir, `messages-private-${userId}.jsonl`))
+      candidates.push(join(homeDir, 'messages-misc.jsonl'), join(homeDir, 'messages.jsonl'))
+      for (const logFile of candidates) {
+        if (!existsSync(logFile)) continue
+        const rows = readFileSync(logFile, 'utf8').split('\n').filter(Boolean)
+        for (let i = rows.length - 1; i >= 0; i--) {
+          try {
+            const row = JSON.parse(rows[i])
+            if (String(row.mid ?? '') !== qmid) continue
+            const who = String(row.nickname ?? row.userId ?? '某人')
+            const what = String(row.text ?? '')
+              .replace(/\[图片直链\][^\n]*/g, '')
+              .replace(/\[图片已存\][^\n]*/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 200)
+            return String(text).replace(qm[0], `${qm[0]}（引用的原文：${who} 说：「${what || '（无正文/仅媒体）'}」）`)
+          } catch { /* 坏行跳过 */ }
+        }
+      }
+    } catch { /* 翻册失败不影响递话——引用保持 id 原样（不编造原文） */ }
+    return text
   }
 
   /** 公共发送路（v0.9.1 从 turn/end 收尾块里抽出来）：[发图:…]/[表情:…] 拆成图片段，
