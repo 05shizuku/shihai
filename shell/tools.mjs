@@ -262,8 +262,19 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       'Write-Output OK',
     ].join('; ')
     try {
-      const out = await psExec(script)
-      if (/EMPTY/.test(out)) return { ok: false, note: '剪贴板里没有图（PRTSC 没落上）——再试一次或检查剪贴板历史。' }
+      // PRTSC→剪贴板有落定竞态（负载下 >600ms 实测）——EMPTY 重发整拍至多两次（真话纪律不变：
+      // 三拍都空才报「没落上」）
+      let out = ''
+      for (let attempt = 0; attempt < 3; attempt++) {
+        out = await psExec(script)
+        if (/OK/.test(out)) break
+        if (/EMPTY/.test(out) && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 400))
+          continue
+        }
+        break
+      }
+      if (/EMPTY/.test(out)) return { ok: false, note: '剪贴板里没有图（PRTSC 三拍都没落上）——稍后再试或检查剪贴板历史。' }
       if (!/OK/.test(out)) return { ok: false, note: `截屏没成功（PS 输出：${out.slice(0, 80) || '空'}）` }
       log('look：屏幕截取落 looks/（主动看，留痕进账；剪贴板被覆盖——代价已注记）')
       return { ok: true, image: `looks/${name}`, note: '截屏带回（图像已进你的上下文；注意：剪贴板已被本次截屏覆盖）' }

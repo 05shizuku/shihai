@@ -181,9 +181,10 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       return null
     }
   }
-  // R11 批 F：图片入上下文——图源解析（[图:…] 占位 → 文件 → base64）：壳 photos（网页发图）+
-  // 桥 photos（QQ 图片——桥家在 <home>\.dsh-qq-bridge\photos，DSH 侧桥与壳侧桥同位）；读不出 = null 如实。
-  const imageRoots = [join(shellDir, 'photos'), join(shellDir, 'looks'), join(home, '.dsh-qq-bridge', 'photos')]
+  // R11 批 F：图片入上下文——图源解析（[图:…] 占位 → 文件 → base64）。根 = shellDir + 桥家：
+  // 占位路径是「家相对」的（photos/x = 壳 photos 或桥 photos；looks/x = 壳 looks）——根上再拼
+  // photos/looks 会双层（生产实爆：她 look 的两张图「读不出」）。读不出 = null 如实。
+  const imageRoots = [shellDir, join(home, '.dsh-qq-bridge')]
   const imageOf = (ref) => {
     try {
       const clean = String(ref ?? '').replace(/\\/g, '/').replace(/\.\./g, '').replace(/^\/+/, '')

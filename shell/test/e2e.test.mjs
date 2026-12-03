@@ -7,7 +7,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import http from 'node:http'
 import { startShell } from '../server.mjs'
@@ -204,6 +204,37 @@ test('坏事件真话：缺 v:1 / kind 出值域 → 400 面打真话（壳不�
     const res2 = await post(stack.shell.port, '/hook/qq', { v: 1, id: 'y', kind: 'poke', channel: 'qq', scene: 'solo', text: '?' })
     assert.equal(res2.json.code, 'INVALID_EVENT')
     assert.match(res2.json.note, /kind 不在壳 v1 值域/)
+  } finally {
+    await stack.shell.close()
+    await stack.svc.close()
+    stack.model.server.close()
+    cleanup(stack.home)
+  }
+})
+
+test('R11 批 F：真图源 e2e——[图:photos/x] 占位 → 真 imageOf（shellDir 根）→ 模型收到 base64 图像（双层路径回归钉：生产实爆她 look 两图「读不出」）', async () => {
+  const stack = await startFullStack()
+  try {
+    // 真·图片落壳 photos 根（网页发图/look 截屏同款落位）
+    const photosDir = join(stack.shellDir, 'photos')
+    mkdirSync(photosDir, { recursive: true })
+    // 最小合法 JPEG：FF D8 FF E0 + JFIF 头 + SOI/EOI 骨架（解析方只看字节不解码）
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9])
+    writeFileSync(join(photosDir, 'probe.jpg'), jpeg)
+    const event = {
+      v: 1, id: 'qq-img-beta', at: Date.now(), kind: 'message', channel: 'qq',
+      scene: 'private:u0001', from: 'u0001',
+      text: '[图:photos/probe.jpg] 这是什么', origin: 'companion',
+    }
+    const res = await post(stack.shell.port, '/hook/qq', event)
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true, JSON.stringify(res.json))
+    // Messages 适配器：图像以 Anthropic base64 块进载荷（source.data = 图片字节）——双层路径已修
+    const expectB64 = jpeg.toString('base64')
+    const allBodies = stack.model.hits.map((h) => JSON.stringify(h.body)).join('\n')
+    assert.match(allBodies, /"type":"image"/, '真图源：image 块进模型载荷')
+    assert.ok(allBodies.includes(expectB64), 'base64 与盘上图片逐字节一致（双层路径已修）')
+    assert.match(allBodies, /这是什么/, '原话同轮在场')
   } finally {
     await stack.shell.close()
     await stack.svc.close()
