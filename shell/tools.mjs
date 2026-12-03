@@ -126,8 +126,8 @@ const LOCAL_SPECS = [
     },
   },
   {
-    name: '群记录',
-    description: '翻群消息的落账文件（进程级读盘，锁屏可用）：按群号过滤、按关键词搜、翻最近 N 条——不用滚动屏幕找。群号从册名/消息里拿（如 781084960）。',
+    name: 'groupLog',
+    description: 'groupLog——翻群消息的落账文件（进程级读盘，锁屏可用）：按群号过滤、按关键词搜、翻最近 N 条——不用滚动屏幕找。群号从册名/消息里拿（如 781084960）。',
     parameters: {
       type: 'object',
       properties: {
@@ -633,7 +633,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   if (name === 'winRead') return clampReceipt('winRead', await winRead(args ?? {}))
   if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
   if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))
-  if (name === '群记录') return clampReceipt('群记录', await groupLogRead(args ?? {}))
+  if (name === 'groupLog') return clampReceipt('groupLog', await groupLogRead(args ?? {}))
     const spec = byName.get(String(name ?? ''))
     if (!spec) {
       log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)
