@@ -259,6 +259,11 @@
   .act { cursor:pointer; }
   .act:hover { opacity:.75; }
   .actdetail { font-size:10.5px; color:var(--dim); padding:2px 0 4px 18px; word-break:break-all; white-space:normal; }
+  /* R11 批 F（维护者「像 dsh 一样做成过程可展开的模式」）：过程块——默认收起一行，点开展开 */
+  .proc { cursor:pointer; font-size:11px; color:var(--dim); padding:5px 10px; margin:6px 0;
+    border:1px dashed rgba(108,92,231,.3); border-radius:9px; user-select:none; }
+  .proc:hover { border-color:rgba(108,92,231,.6); color:var(--ink); }
+  .procbody { padding:0 0 4px 12px; border-left:2px solid rgba(108,92,231,.25); margin:0 0 6px 8px; }
   /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
   #bodypane { position:absolute; top:calc(100% + 8px); right:0; width:min(94vw, 432px);
     max-height:min(70vh, 640px); overflow-y:auto; padding:12px; border:1px solid var(--line);
@@ -595,14 +600,55 @@ function renderFlow(rows, meta) {
     flow.appendChild(fold);
   }
   let prevDate = ''; // R11 批 F 三批（施工稿 F-3）：相邻日期不同 → 插日期分隔行（跨天册分得清昨天今天）
+  // R11 批 F（维护者「像 dsh 一样做成过程可展开的模式」）：连续工具行+中间轮文本收进**一个
+  // 可折叠过程块**（默认收起：一行「▸ 过程 · N 步」；点开看逐个动作与参数形状+中间轮思路）。
+  // 账本行原样在流里（append-only 不动），显示面收敛成 DSH 式过程块。
+  let procItems = [];
+  const flushProc = () => {
+    if (!procItems.length) return;
+    const toolNames = [...new Set(procItems.filter((x) => x.type === 'tool').map((x) => x.row.name))];
+    const nTools = procItems.filter((x) => x.type === 'tool').length;
+    const nNotes = procItems.length - nTools;
+    const head = el('div', 'proc', `▸ 过程 · ${nTools} 个动作${nNotes ? ` · ${nNotes} 段思考` : ''}${toolNames.length ? `（${toolNames.slice(0, 4).join(' · ')}${toolNames.length > 4 ? ' …' : ''}）` : ''}`);
+    head.title = '点开看这轮干了什么（动作、参数形状、中间思路）——账本行原样在册，这里只是显示收敛';
+    const body = el('div', 'procbody');
+    for (const item of procItems) {
+      if (item.type === 'note') {
+        body.appendChild(el('div', 'actdetail', `她当时想：${item.text.slice(0, 160)}${item.text.length > 160 ? '…' : ''}`));
+        continue;
+      }
+      const r = item.row;
+      const act = el('div', 'act', `· ${r.name} · ${r.ok ? 'ok' : (r.code || '没成')} · ${fmtAt(r.at)}`);
+      act.title = '点开看参数形状（参数值=记忆正文/工具入参，按显示面纪律不进面板）';
+      act.addEventListener('click', () => {
+        const det = act.nextElementSibling;
+        if (det && det.classList && det.classList.contains('actdetail')) { det.remove(); return; }
+        const keys = Array.isArray(r.argKeys) ? r.argKeys.join(', ') : '';
+        const d = el('div', 'actdetail', `参数：${keys || '（无）'}`);
+        act.after(d);
+      });
+      body.appendChild(act);
+    }
+    head.addEventListener('click', () => {
+      const open = head.classList.toggle('open');
+      body.style.display = open ? '' : 'none';
+      head.textContent = (open ? '▾' : '▸') + head.textContent.slice(1);
+    });
+    body.style.display = 'none';
+    flow.appendChild(head);
+    flow.appendChild(body);
+    procItems = [];
+  };
   for (const [i, r] of rows.entries()) {
     const rdate = new Date(Number(r.at) || 0);
     const dstr = `${rdate.getFullYear()}年${rdate.getMonth() + 1}月${rdate.getDate()}日`;
     if (dstr !== prevDate) {
+      flushProc();
       flow.appendChild(el('div', 'daysep', `—— ${dstr} ——`));
       prevDate = dstr;
     }
     if (r.kind === 'user') {
+      flushProc();
       const row = el('div', 'row me');
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `${meta.companionName || r.from || '同伴'} · ${fmtAt(r.at)}`));
@@ -632,9 +678,13 @@ function renderFlow(rows, meta) {
       flow.appendChild(row);
     } else if (r.kind === 'assistant') {
       if (!String(r.text ?? '').trim()) continue; // 调工具的中间行：动作由工具行交代，不渲染空话
-      // R11 批 F（她实测「同一句回话显示两遍」）：带工具调用的中间轮也不渲染文本——模型在
-      // 工具轮后常复述同文，中间轮文本跳过、只留工具徽章与最终回话（与 QQ 侧只发最终回话对齐）
-      if (Array.isArray(r.toolCalls) && r.toolCalls.length) continue;
+      // R11 批 F（她实测「同一句回话显示两遍」）：带工具调用的中间轮文本**收进过程块**——
+      // 模型在工具轮后常复述同文，中间轮不单独渲染（DSH 式：过程收进可展开块，回话只显最终）
+      if (Array.isArray(r.toolCalls) && r.toolCalls.length) {
+        procItems.push({ type: 'note', text: String(r.text) });
+        continue;
+      }
+      flushProc();
       const row = el('div', 'row her');
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `她 · ${fmtAt(r.at)}`));
@@ -644,18 +694,8 @@ function renderFlow(rows, meta) {
       row.appendChild(wrap);
       flow.appendChild(row);
     } else if (r.kind === 'tool') {
-      // 工具行只显示动作与结果状态——回执 note（含护甲包裹）不进同伴显示面（显示面纪律，见头注）
-      const act = el('div', 'act', `· ${r.name} · ${r.ok ? 'ok' : (r.code || '没成')} · ${fmtAt(r.at)}`);
-      act.title = '点开看调了什么（参数摘要——回执包裹按显示面纪律不展开）';
-      act.addEventListener('click', () => {
-        const det = act.nextElementSibling;
-        if (det && det.classList && det.classList.contains('actdetail')) { det.remove(); return; }
-        // R11 批 F 修：展开=参数键名（形状透明）——参数值是记忆正文/工具入参，按显示面纪律不进面板
-        const keys = Array.isArray(r.argKeys) ? r.argKeys.join(', ') : '';
-        const d = el('div', 'actdetail', `参数：${keys || '（无）'}`);
-        act.after(d);
-      });
-      flow.appendChild(act);
+      // R11 批 F（维护者「像 dsh 一样做成过程可展开的模式」）：工具行收进过程块（见 pendingProc）
+      procItems.push({ type: 'tool', row: r });
     } else if (r.kind === 'system') {
       const text = r.sub === 'compaction'
         ? (r.summary ? `（早先的对话已折叠，摘要：${r.summary}）` : '（早先的对话已折叠。）')
@@ -664,9 +704,11 @@ function renderFlow(rows, meta) {
       // 当日系统行原样显示（审计在账，display 收敛不丢真话）
       const old = (Number(r.at) || 0) < Date.now() - 24 * 3600 * 1000;
       if (old && r.sub !== 'compaction' && !systemExpanded) continue;
+      flushProc();
       flow.appendChild(el('div', 'sys', text)); // system 行逐字回放——真话面（打断收尾/没回上的话）
     }
   }
+  flushProc();
   if (loadEarlierMode) flow.scrollTop = flow.scrollHeight - prevH + prevT;
   else toBottom(stick);
 }
