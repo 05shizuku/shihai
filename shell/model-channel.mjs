@@ -532,6 +532,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
           return {
             text: r.result.text,
             toolCalls: r.result.toolCalls,
+            ...(r.result.reasoning ? { reasoning: r.result.reasoning } : {}),
             usage: r.result.usage,
             stopReason: r.result.stopReason,
             channel: ch.name,
