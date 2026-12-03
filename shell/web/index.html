@@ -2116,11 +2116,13 @@ async function loadBooks() {
       optGlobal.value = '';
       optGlobal.textContent = '跟随全局';
       msel.appendChild(optGlobal);
-      for (const n of data.channelNames || []) {
+      // R11 批 F（维护者「改了配置名字，别的地方还是旧名」）：下拉显示 alias 人话名（NVIDIA），
+      // value 照旧内部名（nvidia-minimax）——绑定语义零变化；无别名的通道显示原名
+      for (const opt of data.channelOptions || (data.channelNames || []).map((n) => ({ name: n, alias: '' }))) {
         const o = document.createElement('option');
-        o.value = n;
-        o.textContent = n;
-        if (b.model === n) o.selected = true;
+        o.value = opt.name;
+        o.textContent = opt.alias || opt.name;
+        if (b.model === opt.name) o.selected = true;
         msel.appendChild(o);
       }
       if (!b.model) optGlobal.selected = true;

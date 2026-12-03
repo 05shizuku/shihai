@@ -923,6 +923,19 @@ function ensureGroupNames(gids) {
         default: def,
         books: books.slice(0, 50),
         channelNames: (cfg?.channels ?? []).map((c) => String(c.name ?? '')).filter(Boolean), // R11 册级模型下拉的数据源（键名零密钥）
+        // R11 批 F（维护者「改了配置名字，别的地方还是旧名」）：册级模型下拉的显示层——
+        // alias 人话名优先（NVIDIA），value 照旧内部名（nvidia-minimax）——绑定语义零变化
+        channelOptions: (() => {
+          const aliasMap = new Map(
+            (readJsonSafe(join(shellDir, 'config.json'), {})?.channels ?? [])
+              .map((c) => [String(c?.name ?? ''), String(c?.alias ?? '').trim()])
+              .filter(([n, a]) => n && a),
+          )
+          return (cfg?.channels ?? [])
+            .map((c) => String(c.name ?? ''))
+            .filter(Boolean)
+            .map((n) => ({ name: n, alias: aliasMap.get(n) || '' }))
+        })(),
       })
       return true
     }
