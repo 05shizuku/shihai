@@ -2185,7 +2185,7 @@ function renderBodyPage(data) {
   }
   const hb = (data && data.heartbeat) || {};
   const foot = [
-    hb.ageMs != null ? `上一拍 ${Math.round(hb.ageMs / 60000)} 分钟前` : '',
+    hb.ageMs != null ? (hb.ageMs < 90000 ? `上一拍 ${Math.max(1, Math.round(hb.ageMs / 1000))} 秒前` : `上一拍 ${Math.round(hb.ageMs / 60000)} 分钟前`) : '',
     v2 && v2.dayKey ? `观察窗 ${String(v2.dayKey).slice(5)}` : '',
   ].filter(Boolean).join(' · ');
   if (foot) html += `<div class="meta" style="margin-top:8px;">${esc(foot)}</div>`;

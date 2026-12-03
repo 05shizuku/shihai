@@ -85,18 +85,20 @@ export function createEmotionCommands({
     return book.emotionRows
   }
 
-  /* 情绪状态缓存（2026-11-29 热修）：emotion.jsonl 已 13MB / 5 万行，foldEmotion +
-   * emotionCoefficients 每拍各扫一遍 5 万行 = 每次 /status 几百毫秒纯 CPU，宿主忙时
-   * 排队就把 client 的 8 秒闸顶爆（状态灯成片「状态响应慢」）。情绪的半衰期最短
-   * 240 分钟——2 秒内折算结果零差异，TTL 缓存完全安全；写路径（note/tune）主动失效。 */
+  /* 情绪状态缓存（2026-11-29 热修，R11 批 F 二次热修）：emotion.jsonl 已 15.5MB / 6 万+行，
+   * foldEmotion + emotionCoefficients 每拍各扫一遍 = 每次 /status ~6 秒纯 CPU——hub 每 5 秒
+   * 拉一次 status，等于服务单线程被打满，星图打开慢、身体面板取数排队超时（掉线 flap）全是它。
+   * 情绪的半衰期最短 240 分钟——60 秒内折算结果零实感差异，TTL 缓存完全安全；
+   * 写路径（note/tune）主动失效（情绪有新事时下一拍即新值）。 */
   let emotionStateCache = { at: 0, value: null }
+  const EMOTION_STATE_TTL_MS = 60 * 1000
   function invalidateEmotionState() {
     emotionStateCache = { at: 0, value: null }
   }
 
   function emotionState(t = now()) {
     const nowMs = Date.now()
-    if (emotionStateCache.value && nowMs - emotionStateCache.at < 2000) return emotionStateCache.value
+    if (emotionStateCache.value && nowMs - emotionStateCache.at < EMOTION_STATE_TTL_MS) return emotionStateCache.value
     const lines = emotionLines()
     const state = foldEmotion(lines, { now: t })
     const value = { ...state, coefficients: emotionCoefficients(lines), lines }

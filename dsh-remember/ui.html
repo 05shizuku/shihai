@@ -229,6 +229,17 @@
 
   var S = { st: null, body: null, bridge: null, selected: '', reveal: false, q: '', kindFilter: '' }
   var legendWired = false // 图例点击接线旗（模块级——假 DOM 的 dataset 不可靠）
+  // R11 批 F（施工稿外·维护者「星图打开慢」）：首拉 /status 期间给加载态——画布先起、星星到了再落
+  window.addEventListener('DOMContentLoaded', function () {
+    var c = document.querySelector('canvas')
+    if (c && c.getContext) {
+      var ctx = c.getContext('2d')
+      ctx.fillStyle = 'rgba(159,179,255,.75)'
+      ctx.font = '13px system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('识海正在展开…（首次构图要几秒）', c.width / 2, c.height / 2)
+    }
+  })
   var cam = { rotY: 0.7, rotX: DEFAULT_CAM.rotX, zoom: 1, dist: DEFAULT_CAM.dist }
   var anim = null       // 镜头动画 { t0, dur, p, from, to, onDone }
   var locked = false    // 镜头停在选中的星上：自转让位，一拖就松手
