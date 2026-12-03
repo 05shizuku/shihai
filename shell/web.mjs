@@ -1113,28 +1113,17 @@ function ensureGroupNames(gids) {
         // R11 批 F（U-c 对齐 Amikar 方案）：state 字段透传（urge.mjs 自己结算：expired=亮超时未消费）——
         // 面板显示已消费/已过期未消费；安静 vs 漏接的区分权在收方本人记账（不发明第二真相源）
         state: typeof rawAll.state === 'string' ? rawAll.state : null,
+        // R11 批 F（施工稿二 V-a）：权威账字段透传——最近点亮读 lastFiredAt（非 mtime）、
+        // 今日次数读 todayCount（day=今日才有效）、本周/日均撤（壳侧累计已证少计，宁少勿错 Q-V1:A）
+        lastFiredAt: Number.isFinite(Number(rawAll.lastFiredAt)) ? Number(rawAll.lastFiredAt) : 0,
+        todayCount: Number.isFinite(Number(rawAll.todayCount)) ? Number(rawAll.todayCount) : 0,
+        day: typeof rawAll.day === 'string' ? rawAll.day : '',
       } : null
       const quietWindow = (cfg && cfg.lampWindowStart !== undefined && cfg.lampWindowEnd !== undefined) ? {
         start: String(cfg.lampWindowStart), end: String(cfg.lampWindowEnd),
         inQuiet: (() => { const h = new Date().getHours(); return h < Number(cfg.lampWindowStart) || h >= Number(cfg.lampWindowEnd) })(),
       } : null
-      const history = (() => {
-        try {
-          const tokens = JSON.parse(readFileSync(join(shellDir, 'urge-consumed.json'), 'utf8'))?.tokens ?? {}
-          const weekAgo = Date.now() - 7 * 86400e3
-          let today = 0, week = 0; const days = new Set()
-          for (const ts of Object.values(tokens)) {
-            const n = Number(ts)
-            if (!n) continue
-            if (n >= midnight.getTime()) today += 1
-            if (n >= weekAgo) week += 1
-            days.add(new Date(n).toISOString().slice(0, 10))
-          }
-          const dayCount = Math.max(1, days.size)
-          return { today, week, dailyAvg: week / Math.min(7, dayCount) }
-        } catch { return { today: 0, week: 0, dailyAvg: 0 } }
-      })()
-      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), lamp, consumedToday, raw: rawParts, quietWindow, history, note: 'v1 只读——改 urge 配置去 DSH/amikar 侧（D0-4）。' })
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), lamp, consumedToday, raw: rawParts, quietWindow, note: 'v1 只读——改 urge 配置去 DSH/amikar 侧（D0-4）。' })
       return true
     }
 

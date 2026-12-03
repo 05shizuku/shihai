@@ -1893,7 +1893,18 @@ async function loadUrge() {
       if (data.raw.lonelyAll != null) parts.push(`孤独 ${data.raw.lonelyAll}`);
       if (data.raw.bodyCoef != null) parts.push(`身体系数 ${data.raw.bodyCoef}`);
     }
-    urgeBody.appendChild(el('div', 'hint', `最近点亮：${L.at ? fmtAt(L.at) : '—'} · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'}${parts.length ? '（' + parts.join(' + ') + '）' : ''} · 今日已消费：${data.consumedToday}`));
+    // R11 批 F（施工稿二 V-a）：最近点亮改读 lastFiredAt（mtime 零信息量，V0-1）+ 相对时间；
+    // 今日点亮读 todayCount（day=今日才有效，V0-2 权威账）；本周/日均撤（Q-V1:A 宁少勿错）
+    const lf = data.raw ? Number(data.raw.lastFiredAt) || 0 : 0;
+    let lfText = '—（还没点亮过）';
+    if (lf > 0) {
+      const agoMs = Date.now() - lf;
+      const agoText = agoMs < 3600e3 ? Math.max(1, Math.round(agoMs / 60e3)) + ' 分钟前' : agoMs < 86400e3 ? Math.round(agoMs / 3600e3) + ' 小时前' : Math.round(agoMs / 86400e3) + ' 天前';
+      lfText = `${fmtAt(lf)}（${agoText}）`;
+    }
+    const tc = data.raw ? Number(data.raw.todayCount) || 0 : 0;
+    const dayOk = data.raw && data.raw.day === new Date().toISOString().slice(0, 10);
+    urgeBody.appendChild(el('div', 'hint', `最近点亮：${lfText} · 今日点亮 ${dayOk ? tc : 0} 次 · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'}${parts.length ? '（' + parts.join(' + ') + '）' : ''} · 今日已消费：${data.consumedToday}`));
     // R11 批 F（U-a）：安静段状态行——解释「为什么半夜不亮」（U-5）
     urgeBody.appendChild(el('div', 'hint', `安静段：${data.quietWindow ? `${data.quietWindow.start}–${data.quietWindow.end}（${data.quietWindow.inQuiet ? '现在在内' : '现在不在'}）` : '未配置'}`));
     // R11 批 F（U-c 对齐 Amikar 方案）：两态显示——urge.mjs 结算 state 字段到了就切；没到维持诚实文本
@@ -1925,7 +1936,6 @@ async function loadUrge() {
     // R11 批 F（U-b）：点亮历史统计——今日/本周/日均（壳侧只读累计）
     if (data.history) {
       const h = data.history;
-      urgeBody.appendChild(el('div', 'hint', `点亮历史：今日 ${h.today ?? 0} 次 · 本周 ${h.week ?? 0} 次 · 日均 ${(h.dailyAvg ?? 0).toFixed(1)} 次（壳侧累计，权威账在 urge 侧）`));
     }
     urgeBody.appendChild(el('div', 'hint', String(data.note || '')));
   } catch (e) {
