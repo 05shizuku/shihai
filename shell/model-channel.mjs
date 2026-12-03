@@ -262,6 +262,9 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
       if (row.toolCalls?.length) {
         m.tool_calls = row.toolCalls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args ?? {}) } }))
       }
+      // R11 批 F（思考模式契约）：reasoning_content 原样回传——GLM/deepseek 思考模式多轮硬要求，
+      // 缺失 = INVALID_REQUEST「must be passed back to the API」（她实测：上轮成功本轮炸）
+      if (row.reasoning_content) m.reasoning_content = String(row.reasoning_content)
       messages.push(m)
     } else if (row.role === 'tool_result') {
       messages.push({ role: 'tool', tool_call_id: row.toolCallId, content: String(row.content ?? '') })
@@ -299,11 +302,15 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
   const ct = String(res.headers?.get?.('content-type') ?? '')
   if (ct.includes('text/event-stream')) {
     let content = ''
+    let reasoning = ''
     const toolCalls = []
     const usage = { input: 0, output: 0 }
     for (const ev of parseSse(text)) {
       const d = ev?.choices?.[0]?.delta
       if (typeof d?.content === 'string') content += d.content
+      // R11 批 F（思考模式契约）：reasoning_content 提取——多轮时必须原样传回（GLM/deepseek 思考模式
+      // 的 API 硬要求：缺失 = INVALID_REQUEST「must be passed back」）
+      if (typeof d?.reasoning_content === 'string') reasoning += d.reasoning_content
       for (const tc of d?.tool_calls ?? []) {
         const i = Number(tc.index ?? 0)
         toolCalls[i] = toolCalls[i] ?? { id: '', name: '', args: '' }
@@ -318,7 +325,7 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
     }
     const norm = toolCalls.filter(Boolean).map((tc) => ({ id: tc.id, name: tc.name, args: safeJson(tc.args) }))
     if (!content && !norm.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '流式应答没有内容' }
-    return { ok: true, text: content, toolCalls: norm, usage, stopReason: 'end_turn' }
+    return { ok: true, text: content, toolCalls: norm, usage, stopReason: 'end_turn', ...(reasoning ? { reasoning } : {}) }
   }
   let json
   try {
@@ -328,12 +335,14 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
   }
   const msg = json?.choices?.[0]?.message
   const content = typeof msg?.content === 'string' ? msg.content : ''
+  const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content : ''
   const toolCalls = (msg?.tool_calls ?? []).map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.function?.name ?? ''), args: safeJson(tc.function?.arguments) }))
   if (!content && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答没有内容' }
   return {
     ok: true,
     text: content,
     toolCalls,
+    ...(reasoning ? { reasoning } : {}),
     usage: { input: Number(json?.usage?.prompt_tokens) || 0, output: Number(json?.usage?.completion_tokens) || 0 },
     stopReason: String(json?.choices?.[0]?.finish_reason ?? ''),
   }

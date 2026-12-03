@@ -81,6 +81,9 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
         role: 'assistant',
         content: String(row.text ?? ''),
         ...(Array.isArray(row.toolCalls) && row.toolCalls.length ? { toolCalls: row.toolCalls } : {}),
+        // R11 批 F（思考模式契约）：reasoning_content 原样传回——GLM/deepseek 思考模式的
+        // 多轮硬要求，缺失 = INVALID_REQUEST（她实测：本轮报错，上一轮正常回复）
+        ...(row.reasoning ? { reasoning_content: row.reasoning } : {}),
       })
     } else if (row.kind === 'tool') {
       let content = typeof row.receipt === 'string' ? row.receipt : JSON.stringify(row.receipt ?? {})
@@ -241,6 +244,9 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
           kind: 'assistant',
           text: result.text,
           toolCalls: result.toolCalls,
+          // R11 批 F（思考模式契约）：reasoning_content 落账——下一轮组历史必须原样传回
+          //（GLM/deepseek 思考模式 API 硬要求：缺失 = INVALID_REQUEST「must be passed back」）
+          ...(result.reasoning ? { reasoning: result.reasoning } : {}),
           channel: result.channel,
           model: result.model,
         })
