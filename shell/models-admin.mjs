@@ -452,6 +452,9 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         at: new Date().toISOString(),
         hot: true, // 原地变异即热生效——页面文案的唯一事实源（照 /web/credentials 先例）
         restartRequired: false,
+        // R11 批 F（维护者「ds 跳转充值页按钮」）：deepseek 官方入口由服务端下发——页面零硬编码
+        // URL（零硬编码 URL 钉：URL 不住页面，服务给什么页面渲染什么）
+        dsLinks: { topup: 'https://platform.deepseek.com/topup', login: 'https://platform.deepseek.com/login' },
         primary: cfg.channels[0]?.name ?? '',
         channels: cfg.channels.map((ch, i) =>
           channelRow(ch, credentials, i, obs.get(String(ch.name ?? '')) ?? null, resolveAlias, resolveRecent, healthCache.view(ch)),
