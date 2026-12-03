@@ -1375,6 +1375,24 @@ function chanRow(ch) {
     }
   });
   ops.appendChild(primaryBtn);
+  // R11 批 F（维护者「模型怎么只有加入没有删除」）：删通道（双确认——热生效，删错要重配）
+  const delBtn = el('button', 'cbtn ghost bwarn', '删除');
+  delBtn.type = 'button';
+  delBtn.title = '删除本通道（热生效——config 移除；链首删除则主力让位下一顺位；双确认）';
+  delBtn.addEventListener('click', async () => {
+    if (!confirm(`删除通道「${ch.name}」？（model：${ch.model}）——config 热生效，删错要重配。${ch.credentialRef ? '\n（它用 DSH refs 同源 key：只摘引用，yaml 不动。）' : ''}`)) return;
+    if (!confirm('再确认一次：删除不可撤销（审计留痕，配置不回滚）。真的删？')) return;
+    delBtn.disabled = true;
+    try {
+      const res = await fetch('/web/channels/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ch.name }) });
+      let data = null; try { data = await res.json(); } catch { data = null; }
+      if (res.status === 401) { expiredHint(chanRows); return; }
+      if (!data || data.ok !== true) { showCardMsg(wrap, (data && data.error) || `没删成（HTTP ${res.status}）`, true); delBtn.disabled = false; return; }
+      showCardMsg(wrap, data.note || `已删除「${ch.name}」。`);
+      await loadChannels();
+    } catch (e) { showCardMsg(wrap, '壳连不上：' + (e && e.message ? e.message : e), true); delBtn.disabled = false; }
+  });
+  ops.appendChild(delBtn);
   top.appendChild(ops);
   wrap.appendChild(top);
   const sub = el('div', 'sub', [
@@ -1402,30 +1420,78 @@ function chanRow(ch) {
     bal.refBtn.addEventListener('click', () => fetchBalance(ch, bal.val, true));
     fetchBalance(ch, bal.val); // 卡片缓存 10 分钟——面板常开也不打扰上游（控频靠缓存 + 手动刷新）
   }
-  // R9 A线续作 §2.1：本地通道的「轮换密钥▸」折叠（点开见 key 输入框，留空 = 不改）——保存走
-  // /web/credentials（M0-3：服务端保存后自动最小测试，败则自动回滚旧 key）；ref 通道无此入口
-  //（换 key 在 DSH 侧——上面 crefs 指路行已说）。
-  if (!ch.credentialRef) {
+  // R11 批 F（维护者「轮换怎么只有 deepseek 有；轮换应该可以点开测试延迟」）：轮换折叠**全通道**——
+  // 本地通道：key 输入（留空不改）+ [测延迟]（M0-7 最小请求，结果就地显）；refs 通道：指路 +
+  // 「换成本地 key」（credentialRef:'' 显式清 + apiKey → sanitize 落本地——refs 通道从此可轮换）。
+  {
+    const isRef = Boolean(ch.credentialRef);
     const rot = el('details', 'rotate');
-    const rotSum = el('summary', '', '轮换密钥 ▸');
-    rotSum.title = '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）';
+    const rotSum = el('summary', '', isRef ? '轮换（DSH 同源）▸' : '轮换密钥 ▸');
+    rotSum.title = isRef
+      ? '这把 key 住 DSH 侧 .credentials.yaml（只读）——轮换在 DSH 侧做；或在此改成「本地 key」（输入即转为本地轮换）'
+      : '换这把 key（保存后自动发一个最小请求验证——败则自动回滚到旧 key）';
     rot.appendChild(rotSum);
+    const rotMsg = el('div', 'kmsg', '');
+    if (isRef) {
+      rot.appendChild(el('div', 'hint', `key 现走 DSH 同源（${ch.credentialRef}）——.credentials.yaml 只读，壳不写它。要在这里轮换：填新 key 并「转为本地轮换」= refs 引用解除、key 落本地，从此本卡直接轮换。`));
+    }
     const rotIn = document.createElement('input');
     rotIn.type = 'password';
     rotIn.className = 'kin';
     rotIn.autocomplete = 'off';
     rotIn.setAttribute('autocomplete', 'off');
     rotIn.spellcheck = false;
-    rotIn.placeholder = ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…';
+    rotIn.placeholder = isRef ? '新 key（填了 = 转为本地轮换；留空不改）' : (ch.status === '配了' ? '新 key（留空 = 不改）' : '填 key…');
     const rotFoot = el('div', 'kfoot');
-    const rotMsg = el('div', 'kmsg', '');
-    const rotBtn = el('button', 'ksave', '保存');
-    rotBtn.type = 'button';
-    const fireRot = () => saveKey(ch.credential, rotIn, rotBtn, null, rotMsg);
-    rotBtn.addEventListener('click', fireRot);
-    rotIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fireRot(); } });
-    rotFoot.appendChild(rotMsg);
-    rotFoot.appendChild(rotBtn);
+    const rotMsg2 = rotMsg;
+    // R11 批 F：[测延迟] 就在折叠里——不换 key 也能随时验通道延迟（M0-7 最小请求，健康徽章同步）
+    const testBtn = el('button', 'cbtn ghost', '测延迟');
+    testBtn.type = 'button';
+    testBtn.title = '发一个最小请求测本通道延迟（M0-7 同款——结果就地显示，健康徽章同步更新）';
+    testBtn.addEventListener('click', async () => {
+      testBtn.disabled = true;
+      rotMsg2.className = 'kmsg';
+      rotMsg2.textContent = '测试中…';
+      try {
+        const res = await fetch('/web/channels/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: ch.name }) });
+        let data = null; try { data = await res.json(); } catch { data = null; }
+        if (res.status === 401) { expiredHint(chanRows); return; }
+        const t = data && data.test;
+        if (t && t.ok) { rotMsg2.textContent = `延迟 ${t.latencyMs}ms ✓（健康徽章已同步）`; rotMsg2.classList.remove('bad'); }
+        else { rotMsg2.textContent = (t && (t.truth || t.code)) || (data && data.error) || `没测成（HTTP ${res.status}）`; rotMsg2.classList.add('bad'); }
+        await loadChannels();
+      } catch (e) { rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); rotMsg2.classList.add('bad'); } finally { testBtn.disabled = false; }
+    });
+    rotFoot.appendChild(rotMsg2);
+    rotFoot.appendChild(testBtn);
+    if (!isRef) {
+      const rotBtn = el('button', 'ksave', '保存');
+      rotBtn.type = 'button';
+      const fireRot = () => saveKey(ch.credential, rotIn, rotBtn, null, rotMsg2);
+      rotBtn.addEventListener('click', fireRot);
+      rotIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fireRot(); } });
+      rotFoot.appendChild(rotBtn);
+    } else {
+      const convBtn = el('button', 'ksave', '转为本地轮换');
+      convBtn.type = 'button';
+      convBtn.title = '填了新 key 才有效：credentialRef 清空 + key 落本地 credentials.json（0600）——从此本卡直接轮换';
+      convBtn.addEventListener('click', async () => {
+        const k = rotIn.value.trim();
+        if (!k) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '先填新 key（空 = 不转换）。'; return; }
+        convBtn.disabled = true;
+        rotMsg2.className = 'kmsg'; rotMsg2.textContent = '';
+        try {
+          const res = await fetch('/web/channels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: { name: ch.name, api: ch.api, model: ch.model, ...(ch.baseURL ? { baseURL: ch.baseURL } : {}), credentialRef: '', apiKey: k } }) });
+          let data = null; try { data = await res.json(); } catch { data = null; }
+          if (res.status === 401) { expiredHint(chanRows); return; }
+          if (!data || data.ok !== true) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = (data && data.error) || `没转成（HTTP ${res.status}）`; convBtn.disabled = false; return; }
+          rotMsg2.textContent = '已转为本地轮换（refs 引用解除，key 落本地 credentials.json 0600）——下次轮换直接在本卡改。';
+          rotIn.value = '';
+          await loadChannels();
+        } catch (e) { rotMsg2.className = 'kmsg bad'; rotMsg2.textContent = '壳连不上：' + (e && e.message ? e.message : e); convBtn.disabled = false; }
+      });
+      rotFoot.appendChild(convBtn);
+    }
     rot.appendChild(rotIn);
     rot.appendChild(rotFoot);
     wrap.appendChild(rot);

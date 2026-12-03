@@ -743,6 +743,36 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
       return true
     }
 
+    // ---- POST /web/channels/delete：删通道（R11 批 F：维护者「模型怎么只有加入没有删除」）----
+    // 热生效（config 副本写回成功才动内存，与 add 同族）；最后一条不删（删了就没模型可用）；链首删除主力让位。
+    if (method === 'POST' && path === '/web/channels/delete') {
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      const name = String(body?.name ?? '').trim()
+      if (!name) { sendJson(res, 400, { ok: false, error: '要 JSON：{name}——删哪条说清楚。' }); return true }
+      const idx = cfg.channels.findIndex((c) => String(c.name ?? '') === name)
+      if (idx < 0) { sendJson(res, 404, { ok: false, error: `通道不在配置里（现有：${cfg.channels.map((c) => c.name).join('、') || '（无）'}）` }); return true }
+      if (cfg.channels.length <= 1) { sendJson(res, 400, { ok: false, error: '最后一条通道不许删——删了就没有模型可用（先加新的再删旧的）。' }); return true }
+      const wasPrimary = idx === 0
+      const victim = cfg.channels[idx]
+      const nextList = cfg.channels.filter((c) => c !== victim)
+      const diskRows = channelsForDisk(nextList, resolveAlias, resolveRecent)
+      try {
+        writeConfig(configPath, diskRows)
+      } catch (err) {
+        log(`模型管理：通道 ${name} 删除的 config 写回失败（${String(err?.message ?? err).slice(0, 120)}）——未删。`)
+        sendJson(res, 500, { ok: false, error: `config 写回失败（${String(err?.code ?? '盘面错误')}），通道未删——详情在壳日志。` })
+        return true
+      }
+      syncAliasFromDiskRows(diskRows)
+      cfg.channels.splice(idx, 1)
+      if (!appendAudit(shellDir, { action: 'channel.delete', channel: name, from: String(victim.model ?? ''), to: '' })) log('模型管理：审计行写失败（channel.delete）——删除已生效，痕迹补在日志。')
+      log(`模型管理：通道 ${name} 已删除${wasPrimary ? `（原链首——主力让位「${cfg.channels[0]?.name ?? '（空）'}」）` : ''}。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), deleted: name, wasPrimary, note: `通道「${name}」已删除（热生效）。${wasPrimary ? `它原是链首——主力让位「${cfg.channels[0]?.name ?? '（空）'}」。` : ''}` })
+      return true
+    }
+
     // ---- POST /web/channels/balance：M-6 余额（deepseek 卡专属；只对接 deepseek 官方端点）----
     if (method === 'POST' && path === '/web/channels/balance') {
       const raw = await readBody(req)
