@@ -564,6 +564,14 @@ export function apply(ctx, baseConfig = {}) {
   }
 
   ctx.effect(() => {
+    // R11 批 F：tick 让位门——身体托管在壳侧（config tickOwner=shell）时宿主不起拍（双写防：
+    // 两处 tick 各写各的 state 会双身分歧——壳 tick E 盘真身、宿主 tick C 盘幻影）。宿主保留
+    // 状态面/设置页/渲染（renderBody 照旧，注入照旧），tick 单一事实源在壳。
+    // 回滚：删 config 的 tickOwner 键（或改非 shell）即恢复宿主 tick。
+    if (String(getCfg().tickOwner ?? '').trim() === 'shell') {
+      log('身体 tick 让位：壳侧托管在役（config tickOwner=shell）——本宿主只保留状态面/设置页，不起拍。')
+      return
+    }
     const timer = setInterval(runTick, tickMs)
     timer.unref?.()
     runTick()
