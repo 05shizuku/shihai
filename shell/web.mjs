@@ -384,7 +384,24 @@ function projectRow(r) {
 }
 
 /** 册名 = 首句截断（§2.1 #5：壳聊天面用首句截断当册名——标题是 GUI 装饰，省一次模型调用）。 */
-function bookTitle(rows) {
+function bookTitle(rows, sid = '') {
+  // R11 批 F（维护者拍板「群册【QQ】群：群号、个人册名字加QQ号——更明了」）：QQ 家族册结构化命名——
+  // 群册【QQ】群：<群号>（sid 自带，零查找）；私聊册【QQ】<昵称>（<号>）（昵称取册内最新一条
+  // QQ 递话的模式匹配——昵称会变取最新）；壳/web 册维持首行截断原样。
+  const sidStr = String(sid ?? '')
+  const gm = /^qq-group-(\d+)$/.exec(sidStr)
+  if (gm) return `【QQ】群：${gm[1]}`
+  const pm = /^qq-private-(\d+)$/.exec(sidStr)
+  if (pm) {
+    const uid = pm[1]
+    let nick = ''
+    for (const r of rows) {
+      if (r.kind !== 'user') continue
+      const m = /^【QQ】(.+?)（\d+）说：/.exec(String(r.text ?? '').split('\n')[0])
+      if (m) nick = m[1] // 昵称会变——取册内最新一条的
+    }
+    return nick ? `【QQ】${nick}（${uid}）` : `【QQ】私聊：${uid}`
+  }
   for (const r of rows) {
     if (r.kind === 'user') {
       const firstLine = String(r.text ?? '').split('\n')[0].trim()
@@ -758,7 +775,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         at: new Date().toISOString(),
         sid,
         scene: WEB_SCENE,
-        title: bookTitle(rows),
+        title: bookTitle(rows, sid),
         total: rows.length,
         bad,
         // R9 壳批 D-1：乱码诚实提示——册尾（本次回放的尾窗）乱码行计数（判定见 isGarbledText）；
@@ -833,7 +850,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         if (qlc) for (const r of rows) if (rowTextOf(r).toLowerCase().includes(qlc)) hits += 1
         books.push({
           sid,
-          title: bookTitle(rows),
+          title: bookTitle(rows, sid),
           total: rows.length,
           bad,
           garbled: garbledCountOf(rows.map(projectRow).filter(Boolean)),
@@ -1185,7 +1202,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         res.statusCode = 200
         res.setHeader('content-type', 'text/plain; charset=utf-8')
         res.setHeader('cache-control', 'no-store')
-        res.setHeader('content-disposition', contentDispositionOf(exportFilename(bookTitle(expRows), expSid)))
+        res.setHeader('content-disposition', contentDispositionOf(exportFilename(bookTitle(expRows, expSid), expSid)))
         res.setHeader('x-book-lines', String(expRows.length)) // 行数对账口径（判官「行数对」随手可核）
         res.end(expBody)
       } catch {
@@ -1385,7 +1402,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         let exportName = ''
         if (doExport) {
           try {
-            const dest = writeExportTxt({ shellDir, content: formatBookTxt(rows), baseName: exportFilename(bookTitle(rows), sid) })
+            const dest = writeExportTxt({ shellDir, content: formatBookTxt(rows), baseName: exportFilename(bookTitle(rows, sid), sid) })
             exportName = basename(dest)
           } catch (err) {
             log(`测试册一键清：${sid} 导出失败（${String(err?.message ?? err).slice(0, 120)}）——本册跳过（真话：没删，先保账）。`)

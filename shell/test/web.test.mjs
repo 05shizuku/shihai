@@ -622,7 +622,7 @@ test('册列表钉（R9 D-1 + R11 换轴追记）：/web/books 全家族列出�
     const sids = list.json.books.map((b) => b.sid)
     assert.deepEqual(sids, ['web-private-companion', 'qq-private-123456', 'web-r9d2-private-companion'], '全家族列出：默认册置顶，其余按 lastAt 新→旧（qq 夹具时间戳最新居中）')
     assert.equal(list.json.books[0].title, '默认册在')
-    assert.equal(list.json.books[1].title, '别家的册')
+    assert.equal(list.json.books[1].title, '【QQ】私聊：123456', 'QQ 册结构化命名（R11 批 F 维护者拍板：私聊册=【QQ】私聊：<号>，有昵称则【QQ】<昵称>（<号>））')
     assert.equal(list.json.books[2].title, '第二册在')
     // 夹具 mock 的行为：首轮 /chat 走 remember 舞步（4 行），后续 /chat 直接收口（2 行）——列表如实回数
     assert.equal(list.json.books[0].total, 4)
