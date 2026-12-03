@@ -232,13 +232,13 @@
   .menuitem { font-size:12.5px; padding:6px 10px; border-radius:8px; border:1px solid var(--line);
     background:transparent; color:var(--ink); cursor:pointer; text-align:left; transition:all .15s; }
   .menuitem:hover { background:rgba(108,92,231,.16); }
-  #bookmenu { left:0; width:min(88vw, 380px); max-height:min(60vh, 480px); overflow-y:auto; }
+  #bookmenu { left:0; width:min(88vw, 480px); max-height:min(60vh, 480px); overflow-y:auto; }
   #gearmenu { right:0; }
   .brow { display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:8px;
     cursor:pointer; border:1px solid transparent; }
   .brow:hover { background:rgba(108,92,231,.12); }
   .brow.cur { border-color:rgba(46,204,113,.5); }
-  .brow .bname { font-size:12.5px; font-weight:600; color:var(--ink); word-break:break-all; flex:1; min-width:0; }
+  .brow .bname { font-size:12.5px; font-weight:600; color:var(--ink); word-break:break-all; white-space:normal; flex:1; min-width:0; }
   .brow .bsub { font-size:10.5px; color:var(--dim); white-space:nowrap; flex:none; }
   /* R9 D-4：册列表工具条与行内小钮（搜索框 / 导出 / 删除 / 标测试 / 清理测试册 / 测试徽章） */
   .bbar { display:flex; gap:6px; align-items:center; padding:0 2px 6px; }
@@ -254,6 +254,11 @@
   #newbook .min { display:none; }
   #thinking { position:fixed; left:0; right:0; bottom:66px; text-align:center; font-size:11.5px;
     color:var(--dim); z-index:19; display:none; pointer-events:none; }
+  /* R11 批 F 三批（施工稿 F-3/F-5/F-6）：日期分隔线 / 系统行折叠 / 工具徽章展开 */
+  .daysep { text-align:center; font-size:10.5px; color:var(--dim); margin:10px 0 6px; }
+  .act { cursor:pointer; }
+  .act:hover { opacity:.75; }
+  .actdetail { font-size:10.5px; color:var(--dim); padding:2px 0 4px 18px; word-break:break-all; white-space:normal; }
   /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
   #bodypane { position:absolute; top:calc(100% + 8px); right:0; width:min(94vw, 432px);
     max-height:min(70vh, 640px); overflow-y:auto; padding:12px; border:1px solid var(--line);
@@ -501,6 +506,11 @@ if (coarse) input.placeholder = '说点什么…（按「送出」发送）';
 let sending = false;
 let lastTotal = -1;
 let sendAbort = null; // R11 §2.6②：当前在途 /chat 的 AbortController（停止生成 v1——只断前端等待）
+// R11 批 F 三批（施工稿 F-4/F-5）：加载更早（tail 分页）+ 系统行折叠 + 加载更早滚动锚定
+let sessionTail = 0;      // 0 = 服务缺省（200）；滚到顶 +50 递增（服务上限 500）
+let allLoaded = false;    // 返回行数 < tail = 已到册头
+let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不跳底）
+let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -553,7 +563,9 @@ function toBottom(force) { if (force || nearBottom()) flow.scrollTop = flow.scro
 function clear(flowNode) { while (flowNode.firstChild) flowNode.removeChild(flowNode.firstChild); }
 
 function renderFlow(rows, meta) {
-  const stick = nearBottom();
+  const stick = loadEarlierMode ? false : nearBottom();
+  const prevH = loadEarlierMode ? flow.scrollHeight : 0;
+  const prevT = loadEarlierMode ? flow.scrollTop : 0;
   clear(flow);
   if (meta.unreadable) flow.appendChild(el('div', 'banner', '会话账读不出（文件在但读不出是事故，〇-B L60）——先修权限再来看。'));
   else if (meta.bad > 0) flow.appendChild(el('div', 'banner', `账里有 ${meta.bad} 行读不出来（显示面如实记着，不假装没看见）。`));
@@ -561,9 +573,27 @@ function renderFlow(rows, meta) {
   // 乱码行本身照常在上面的流里原样回放（不删不遮，账不撒谎）。判定口径在服务端（U+FFFD / 连续 ?）。
   if (Number(meta.garbled) > 0) flow.appendChild(el('div', 'banner', `册尾有 ${meta.garbled} 行乱码（判定：含 U+FFFD 或连续 ?——原样在账上，不删不遮，账不撒谎）。`));
   if (!rows.length) flow.appendChild(el('div', 'sys', '（还没有对话——说第一句吧。）'));
+  // R11 批 F 三批（施工稿 F-4）：加载更早的顶部提示——返回行数少于请求 tail = 已到册头
+  if (loadEarlierMode && !allLoaded) flow.appendChild(el('div', 'sys', '（更早的已全部载入——这就是册的开头。）'));
   let lastUserIdx = -1; // R11 §2.6④：撤回按钮只挂自己刚发的一条（最后一条 user 行）
   rows.forEach((r, idx) => { if (r.kind === 'user') lastUserIdx = idx; });
+  // R11 批 F 三批（施工稿 F-5）：24h 前系统行计数预扫——折叠汇总行置顶（点开才展开明细）
+  const oldSysCount = systemExpanded ? 0 : rows.filter((r) => r.kind === 'system' && r.sub !== 'compaction' && (Number(r.at) || 0) < Date.now() - 24 * 3600 * 1000).length;
+  if (oldSysCount > 0) {
+    const fold = el('div', 'sys', `⋯ 更早的系统事件（${oldSysCount} 条）——点击展开`);
+    fold.style.cursor = 'pointer';
+    fold.title = '24 小时前的系统事件折叠在此（审计都在账上，不丢）';
+    fold.addEventListener('click', () => { systemExpanded = true; loadSession(true); });
+    flow.appendChild(fold);
+  }
+  let prevDate = ''; // R11 批 F 三批（施工稿 F-3）：相邻日期不同 → 插日期分隔行（跨天册分得清昨天今天）
   for (const [i, r] of rows.entries()) {
+    const rdate = new Date(Number(r.at) || 0);
+    const dstr = `${rdate.getFullYear()}年${rdate.getMonth() + 1}月${rdate.getDate()}日`;
+    if (dstr !== prevDate) {
+      flow.appendChild(el('div', 'daysep', `—— ${dstr} ——`));
+      prevDate = dstr;
+    }
     if (r.kind === 'user') {
       const row = el('div', 'row me');
       const wrap = el('div', 'wrap');
@@ -597,20 +627,36 @@ function renderFlow(rows, meta) {
       const row = el('div', 'row her');
       const wrap = el('div', 'wrap');
       wrap.appendChild(el('div', 'lbl', `她 · ${fmtAt(r.at)}`));
-      wrap.appendChild(el('div', 'bubble', r.text));
+      // R11 批 F 三批（施工稿 F-7）：assistant 按 \n\n 拆多气泡——与 QQ 侧 splitBubbles 观感对齐
+      const parts = String(r.text).split(/\n\n+/).filter((p) => p.trim());
+      for (const p of parts) wrap.appendChild(el('div', 'bubble', p));
       row.appendChild(wrap);
       flow.appendChild(row);
     } else if (r.kind === 'tool') {
       // 工具行只显示动作与结果状态——回执 note（含护甲包裹）不进同伴显示面（显示面纪律，见头注）
-      flow.appendChild(el('div', 'act', `· ${r.name} · ${r.ok ? 'ok' : (r.code || '没成')} · ${fmtAt(r.at)}`));
+      const act = el('div', 'act', `· ${r.name} · ${r.ok ? 'ok' : (r.code || '没成')} · ${fmtAt(r.at)}`);
+      act.title = '点开看调了什么（参数摘要——回执包裹按显示面纪律不展开）';
+      act.addEventListener('click', () => {
+        const det = act.nextElementSibling;
+        if (det && det.classList && det.classList.contains('actdetail')) { det.remove(); return; }
+        const args = r.args && typeof r.args === 'object' ? JSON.stringify(r.args) : '';
+        const d = el('div', 'actdetail', `参数：${args ? args.slice(0, 220) : '（无）'}`);
+        act.after(d);
+      });
+      flow.appendChild(act);
     } else if (r.kind === 'system') {
       const text = r.sub === 'compaction'
         ? (r.summary ? `（早先的对话已折叠，摘要：${r.summary}）` : '（早先的对话已折叠。）')
         : (r.text || `（${r.sub || 'system'}）`);
+      // R11 批 F 三批（施工稿 F-5）：24h 前的系统事件行折叠（fold 已置顶汇总，这里只跳过明细）；
+      // 当日系统行原样显示（审计在账，display 收敛不丢真话）
+      const old = (Number(r.at) || 0) < Date.now() - 24 * 3600 * 1000;
+      if (old && r.sub !== 'compaction' && !systemExpanded) continue;
       flow.appendChild(el('div', 'sys', text)); // system 行逐字回放——真话面（打断收尾/没回上的话）
     }
   }
-  toBottom(stick);
+  if (loadEarlierMode) flow.scrollTop = flow.scrollHeight - prevH + prevT;
+  else toBottom(stick);
 }
 
 function renderHeader(data) {
@@ -626,10 +672,14 @@ function renderHeader(data) {
 }
 
 async function loadSession(force) {
+  // R11 批 F 三批：切册重置分页/折叠态（新册从尾部 200 行起读；折叠重新收敛）
+  if (typeof lastSid === 'undefined') lastSid = curSid;
+  if (lastSid !== curSid) { sessionTail = 0; allLoaded = false; systemExpanded = false; loadEarlierMode = false; lastSid = curSid; }
   let res;
   try {
     // R9 壳批 D-1：显式带当前册（+新册/切册后 localStorage 的 nonce → sid；'' = 默认册）
-    res = await fetch(`/web/session?sid=${encodeURIComponent(curSid)}`);
+    // R11 批 F 三批（F-4）：sessionTail 递增 = 加载更早（0 = 服务缺省 200 行）
+    res = await fetch(`/web/session?sid=${encodeURIComponent(curSid)}${sessionTail ? `&tail=${sessionTail}` : ''}`);
   } catch (e) {
     document.getElementById('htext').textContent = '壳连不上';
     return;
@@ -648,9 +698,20 @@ async function loadSession(force) {
   if (!data.ok && !data.unreadable) return;
   if (!force && !data.unreadable && data.total === lastTotal && lastTotal >= 0) { renderHeader(data); return; }
   lastTotal = typeof data.total === 'number' ? data.total : -1;
+  // R11 批 F 三批（F-4）：返回行数 < tail = 已到册头（allLoaded 置位——顶部提示「这就是册的开头」）
+  if (sessionTail > 0) allLoaded = (data.rows || []).length < sessionTail;
   renderHeader(data);
   renderFlow(data.rows || [], data);
 }
+/* R11 批 F 三批（F-4）：滚到顶触发加载更早（tail +50，服务上限 500）——滚动锚定不跳底；
+ * loadEarlierMode 在飞闸防重入；allLoaded 后不再触发 */
+flow.addEventListener('scroll', () => {
+  if (loadEarlierMode || allLoaded || sessionTail >= 500) return;
+  if (flow.scrollTop > 4) return;
+  sessionTail = Math.min(500, (sessionTail || 200) + 50);
+  loadEarlierMode = true;
+  loadSession(true);
+});
 
 /* R9 壳批 D-1 生成中指示（§2.6①）：请求未回 = 生成中——「正在想… Ns」如实走表，回话即收。
  * R11 §2.6② 停止生成 v1：生成中给一颗「停止等待」——abort 前端 fetch（停止等待 ≠ 杀死她：
