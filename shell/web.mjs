@@ -1110,6 +1110,9 @@ function ensureGroupNames(gids) {
         missPart: Number.isFinite(Number(rawAll.missPart)) ? Number(rawAll.missPart) : null,
         lonelyAll: Number.isFinite(Number(rawAll.lonelyAll)) ? Number(rawAll.lonelyAll) : null,
         bodyCoef: Number.isFinite(Number(rawAll.bodyCoef)) ? Number(rawAll.bodyCoef) : null,
+        // R11 批 F（U-c 对齐 Amikar 方案）：state 字段透传（urge.mjs 自己结算：expired=亮超时未消费）——
+        // 面板显示已消费/已过期未消费；安静 vs 漏接的区分权在收方本人记账（不发明第二真相源）
+        state: typeof rawAll.state === 'string' ? rawAll.state : null,
       } : null
       const quietWindow = (cfg && cfg.lampWindowStart !== undefined && cfg.lampWindowEnd !== undefined) ? {
         start: String(cfg.lampWindowStart), end: String(cfg.lampWindowEnd),

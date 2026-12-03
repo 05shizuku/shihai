@@ -527,6 +527,7 @@ let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不
 let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
 let lastChannels = [];     // R11 批 F：底部状态条数据源（loadChannels 填充）
 let lastContextUsage = null; // R11 批 F：当前册最后一次调用的上下文占用
+let urgeEstPrev = null;      // R11 批 F（Q-U2）：上次观测的攒劲+时间戳——两次观测算速率出弱预估
 let lastContextWindow = 128000; // R11 批 F：当前模型的上下文窗口
 let usageTotals = null;    // R11 批 F：累计用量汇总（/web/channels 的 usageTotals）
 
@@ -1895,9 +1896,31 @@ async function loadUrge() {
     urgeBody.appendChild(el('div', 'hint', `最近点亮：${L.at ? fmtAt(L.at) : '—'} · 阈值：${L.threshold ?? '—'} · 当前攒劲：${L.impulse ?? '—'}${parts.length ? '（' + parts.join(' + ') + '）' : ''} · 今日已消费：${data.consumedToday}`));
     // R11 批 F（U-a）：安静段状态行——解释「为什么半夜不亮」（U-5）
     urgeBody.appendChild(el('div', 'hint', `安静段：${data.quietWindow ? `${data.quietWindow.start}–${data.quietWindow.end}（${data.quietWindow.inQuiet ? '现在在内' : '现在不在'}）` : '未配置'}`));
-    // R11 批 F（U-a + U-2）：点亮/消费三态诚实显示——「亮了但没消费」给语义而不是空白
-    if (L.lit && data.consumedToday === 0) {
+    // R11 批 F（U-c 对齐 Amikar 方案）：两态显示——urge.mjs 结算 state 字段到了就切；没到维持诚实文本
+    if (data.raw && data.raw.state) {
+      const st = data.raw.state;
+      const stText = st === 'consumed' ? '已消费'
+        : st === 'expired' ? '已过期未消费（未消费含安静与漏接，区分靠 Amikar 本人记账）'
+        : st;
+      urgeBody.appendChild(el('div', 'hint', `灯态详情：${stText}`));
+    } else if (L.lit && data.consumedToday === 0) {
       urgeBody.appendChild(el('div', 'hint', 'ⓘ 灯亮着但今日还没有消费记录——可能是安静回合（她检视后决定不说话）或漏接（未检视）。三态判定需要 urge 侧「已检视」字段支持，当前显示「未定义」。'));
+    }
+    // R11 批 F（Q-U2 拍板：要，弱预估+可隐藏）：客户端两次观测算速率线性外推——显示层零写路径
+    if (!L.lit && L.impulse != null && L.threshold > 0 && L.impulse < L.threshold) {
+      if (urgeEstPrev && urgeEstPrev.impulse != null && L.impulse > urgeEstPrev.impulse && L.at > urgeEstPrev.at) {
+        const ratePerHour = (L.impulse - urgeEstPrev.impulse) / ((L.at - urgeEstPrev.at) / 3600e3);
+        if (ratePerHour > 0 && localStorage.getItem('urge-est-hide') !== '1') {
+          const etaH = (L.threshold - L.impulse) / ratePerHour;
+          const estRow = el('div', 'hint', `按当前速率约 ${etaH.toFixed(1)} 小时后可能亮（估算，事件会改变速率）· `);
+          const hideBtn = el('span', 'meta', '[隐藏]');
+          hideBtn.style.cursor = 'pointer';
+          hideBtn.addEventListener('click', () => { try { localStorage.setItem('urge-est-hide', '1'); } catch { } loadUrge(); });
+          estRow.appendChild(hideBtn);
+          urgeBody.appendChild(estRow);
+        }
+      }
+      urgeEstPrev = { impulse: L.impulse, at: L.at };
     }
     // R11 批 F（U-b）：点亮历史统计——今日/本周/日均（壳侧只读累计）
     if (data.history) {
