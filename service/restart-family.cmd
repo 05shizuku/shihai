@@ -9,5 +9,5 @@ rem NOTE: keep this file ASCII-only (cmd.exe parses batch files in the ANSI code
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'supervisor\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 12741,12742 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }"
 timeout /t 3 /nobreak >nul
-powershell -NoProfile -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ('cmd /c \"\"' + $PSScriptRoot + '\run-service.cmd\"\"') } | Out-Null"
+powershell -NoProfile -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd /c \"%~dp0run-service.cmd\"' } | Out-Null"
 echo family restart requested - check service\supervisor-stdout.log
