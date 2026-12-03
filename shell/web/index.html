@@ -507,6 +507,7 @@ let sending = false;
 let lastTotal = -1;
 let sendAbort = null; // R11 §2.6②：当前在途 /chat 的 AbortController（停止生成 v1——只断前端等待）
 // R11 批 F 三批（施工稿 F-4/F-5）：加载更早（tail 分页）+ 系统行折叠 + 加载更早滚动锚定
+let lastSid = null;       // 切册重置的对照（loadSession：sid 变了才重置分页/折叠态）
 let sessionTail = 0;      // 0 = 服务缺省（200）；滚到顶 +50 递增（服务上限 500）
 let allLoaded = false;    // 返回行数 < tail = 已到册头
 let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不跳底）
