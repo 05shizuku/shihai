@@ -704,13 +704,20 @@ async function loadSession(force) {
   renderFlow(data.rows || [], data);
 }
 /* R11 批 F 三批（F-4）：滚到顶触发加载更早（tail +50，服务上限 500）——滚动锚定不跳底；
- * loadEarlierMode 在飞闸防重入；allLoaded 后不再触发 */
+ * 三道防误触闸：内容不足一屏不触发（短册没有“更早”）· 250ms 防抖（滚动事件连发）·
+ * loadEarlierMode/allLoaded 在飞与到位闸 */
+let loadMoreTimer = null;
 flow.addEventListener('scroll', () => {
   if (loadEarlierMode || allLoaded || sessionTail >= 500) return;
   if (flow.scrollTop > 4) return;
-  sessionTail = Math.min(500, (sessionTail || 200) + 50);
-  loadEarlierMode = true;
-  loadSession(true);
+  if (flow.scrollHeight <= flow.clientHeight + 40) return; // 内容不足一屏：没有“更早”可加载
+  clearTimeout(loadMoreTimer);
+  loadMoreTimer = setTimeout(() => {
+    if (loadEarlierMode || allLoaded || flow.scrollTop > 4) return;
+    sessionTail = Math.min(500, (sessionTail || 200) + 50);
+    loadEarlierMode = true;
+    loadSession(true);
+  }, 250);
 });
 
 /* R9 壳批 D-1 生成中指示（§2.6①）：请求未回 = 生成中——「正在想… Ns」如实走表，回话即收。
