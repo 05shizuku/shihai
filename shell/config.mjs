@@ -122,6 +122,9 @@ export function sanitizeConfig(raw) {
       // yaml refs）→ name。无 ref 通道形状与旧版逐字节同（零回归）。
       credential: String(c.credential ?? '').trim() || credentialRef || name,
       ...(credentialRef ? { credentialRef } : {}),
+      // R11 批 F（key 池）：备选凭证名数组随盘加载（channelRow 投影 + model-channel 的 key 级
+      // 故障切换都吃它——白名单漏了它 = 盘上有、内存无、投影空的三层断链最后一环）。
+      ...(Array.isArray(c.keyPool) && c.keyPool.length ? { keyPool: c.keyPool.map(String).filter(Boolean) } : {}),
       contextWindow: num(c.contextWindow, api === 'deepseek-account' ? 1_000_000 : 128_000),
       maxTokens: num(c.maxTokens, api === 'deepseek-account' ? 256_000 : 8_192),
     })
