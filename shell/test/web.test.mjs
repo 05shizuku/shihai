@@ -21,7 +21,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, appendFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, appendFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -1462,6 +1462,37 @@ test('R11 批 F 加饭写面钉：POST /web/body/feed → 钱包账 +amount（�
     assert.equal(clear.status, 200, '清除绑定 200')
     const meta3 = JSON.parse(readFileSync(join(stack.shellDir, 'sessions', 'books-meta.json'), 'utf8'))
     assert.ok(!meta3['qq-private-10001'] || !meta3['qq-private-10001'].model, '绑定已清（跟随全局）')
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('R11 批 F 一次性数据 TTL 钉：looks 24h / spill 7d 清扫（旧文件真删+审计一行，新文件不动）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const cookie = cookieOf(await login(stack.shell.port, webTokenOf(stack.shellDir)))
+    const looksDir = join(stack.shellDir, 'looks')
+    mkdirSync(looksDir, { recursive: true })
+    const oldLook = join(looksDir, 'look-old.jpg')
+    const newLook = join(looksDir, 'look-new.jpg')
+    writeFileSync(oldLook, 'old')
+    writeFileSync(newLook, 'new')
+    const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000)
+    utimesSync(oldLook, twoDaysAgo, twoDaysAgo)
+    const spillDir = join(stack.shellDir, 'spill')
+    mkdirSync(spillDir, { recursive: true })
+    const oldSpill = join(spillDir, 'receipt.txt')
+    writeFileSync(oldSpill, 'old-spill')
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 3600 * 1000)
+    utimesSync(oldSpill, eightDaysAgo, eightDaysAgo)
+    const res = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    assert.equal(res.status, 200, '清扫触发路（/web/books 顺手件）')
+    assert.ok(!existsSync(oldLook), '旧 looks 真删（24h TTL——她看过就进上下文了，文件只是留证）')
+    assert.ok(existsSync(newLook), '新 looks 不动')
+    assert.ok(!existsSync(oldSpill), '旧 spill 真删（7d TTL——指针在册，全文只是留证）')
+    const auditRaw = readFileSync(join(stack.shellDir, 'audit.jsonl'), 'utf8')
+    assert.match(auditRaw, /look\.ttl\.purge/, 'looks 清扫审计一行')
+    assert.match(auditRaw, /spill\.ttl\.purge/, 'spill 清扫审计一行')
   } finally {
     await stopStack(stack)
   }

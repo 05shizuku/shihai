@@ -195,7 +195,7 @@ import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
-import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, bumpBalance } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
+import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, sweepLooks, sweepSpill, bumpBalance } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面+looks/spill TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
 
 /** 聊天页的场（§0.3 受众显式传参；§五批 D 钉「受众显式」）：同伴白名单场——页上说话的是同伴。 */
 export const WEB_SCENE = 'private:companion'
@@ -797,6 +797,18 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
             if (!appendAudit(shellDir, { action: 'photo.ttl.purge', file: f, ttlDays: 30 })) log(`photos 清扫：${f} 已真删，审计行写失败（痕迹补在日志）。`)
           }
           if (photoGone.length) log(`photos 30 天清扫：真删 ${photoGone.length} 件（每件审计一行）。`)
+          // R11 批 F：一次性数据 TTL 族补全——looks（截屏，24h）与 spill（回执溢出全文，7 天）。
+          // 截屏是「看一眼」的一次性产物（她看过就进上下文了，文件只是留证）；spill 同理（指针在册）。
+          const looksGone = sweepLooks(shellDir, 24 * 3600_000, (mtime) => mtime < Date.now() - 24 * 3600_000)
+          for (const f of looksGone) {
+            if (!appendAudit(shellDir, { action: 'look.ttl.purge', file: f, ttlHours: 24 })) log(`looks 清扫：${f} 已真删，审计行写失败（痕迹补在日志）。`)
+          }
+          if (looksGone.length) log(`looks 24 小时清扫：真删 ${looksGone.length} 件（每件审计一行）。`)
+          const spillGone = sweepSpill(shellDir, 7 * 24 * 3600_000, (mtime) => mtime < Date.now() - 7 * 24 * 3600_000)
+          for (const f of spillGone) {
+            if (!appendAudit(shellDir, { action: 'spill.ttl.purge', file: f, ttlDays: 7 })) log(`spill 清扫：${f} 已真删，审计行写失败（痕迹补在日志）。`)
+          }
+          if (spillGone.length) log(`spill 7 天清扫：真删 ${spillGone.length} 件（每件审计一行）。`)
         } finally { sweepingTrash = false }
       }
       if (swept > 0) log(`trash 30 天清扫：真删 ${swept} 件（每件审计一行）。`)

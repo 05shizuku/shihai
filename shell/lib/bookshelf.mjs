@@ -120,6 +120,55 @@ export function sweepPhotos(shellDir, ttlMs, isExpired) {
 }
 
 /**
+ * sweepLooks(shellDir, ttlMs, isExpired) —— looks/ 一次性截屏清扫（R11 批 F：维护者「截图什么
+ * 一次性数据自动删除」）。截屏是「看一眼」的一次性产物：她看过就进上下文了，文件只是留证——
+ * 24 小时后真删（每件审计一行，归调用方）。与 sweepPhotos 同族（photos 30 天）。
+ */
+export function sweepLooks(shellDir, ttlMs, isExpired) {
+  const dir = join(shellDir, 'looks')
+  const gone = []
+  try {
+    if (!existsSync(dir)) return gone
+    for (const name of readdirSync(dir)) {
+      if (!/\.jpe?g$/i.test(name)) continue
+      const p = join(dir, name)
+      try {
+        if (!statSync(p).isFile()) continue
+        if (isExpired(statSync(p).mtimeMs)) {
+          rmSync(p, { force: true })
+          gone.push(`looks/${name}`)
+        }
+      } catch { /* 单件读不动就跳过（下拍再算） */ }
+    }
+  } catch { /* 目录读不动就算了 */ }
+  return gone
+}
+
+/**
+ * sweepSpill(shellDir, ttlMs, isExpired) —— spill/ 回执溢出全文清扫（R11 批 F：7 天）。
+ * 上下文里只留指针（#15 截断纪律），全文是留证——7 天后真删（每件审计一行，归调用方）。
+ */
+export function sweepSpill(shellDir, ttlMs, isExpired) {
+  const dir = join(shellDir, 'spill')
+  const gone = []
+  try {
+    if (!existsSync(dir)) return gone
+    for (const name of readdirSync(dir)) {
+      if (!/\.txt$/i.test(name)) continue
+      const p = join(dir, name)
+      try {
+        if (!statSync(p).isFile()) continue
+        if (isExpired(statSync(p).mtimeMs)) {
+          rmSync(p, { force: true })
+          gone.push(`spill/${name}`)
+        }
+      } catch { /* 单件读不动就跳过（下拍再算） */ }
+    }
+  } catch { /* 目录读不动就算了 */ }
+  return gone
+}
+
+/**
  * bumpBalance(balanceFile, amount) —— 加饭写面（R11 批 F：维护者「关 DSH 后加饭不好加」）。
  * 钱包账（.dshw-usage.json 的 lastBalance）+amount，原子写 0600；身体托管下一拍 readBalance
  * 认出涨额 → topup 事件喂核（档位按涨额——一大勺/一勺/半勺/一点，核内整条链现成）。

@@ -183,15 +183,23 @@ export function createSupervisor({
 const argv1 = process.argv[1] ? import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()) && process.argv[1].toLowerCase().endsWith('supervisor.mjs') : false
 if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   const shellDir = join(here, '..', 'shell')
-  const bodyHome = join(dshHome, '.dsh-body')
+  // R11 批 F：数据家（维护者「数据别堆系统盘，放 E:\大肥鱼\数据」）——SHIHAI_DATA_HOME 点名
+  // 数据家（缺省 E:\大肥鱼\数据），全家四件套的家从它级联：账本/册子/身体/桥全落数据盘，
+  // C 盘 .dsh 只留 DSH 自己的。迁移纪律：**拷贝后切换**（旧家原样留作回滚——环境变量改回去
+  // + 重启即回旧家，数据零丢失）。
+  const dataHome = (process.env.SHIHAI_DATA_HOME && process.env.SHIHAI_DATA_HOME.trim()) || 'E:\\大肥鱼\\数据'
+  const shihaiHome = join(dataHome, 'home')
+  const bodyHome = join(shihaiHome, '.dsh-body')
+  const bridgeHome = join(shihaiHome, '.dsh-qq-bridge')
   const tokenFile = join(dshHome, '.dsh-remember', 'service-token.json')
   const svcOut = openSync(join(here, 'service-stdout.log'), 'a')
   const svcErr = openSync(join(here, 'service-stderr.log'), 'a')
   const shellOut = openSync(join(shellDir, 'shell-out.log'), 'a')
   const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`)
-  const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: '' } // 服务家目录恒回落 <home>\.dsh（run-service.cmd 原口径）
-  // 壳 child：v2 身体托管 + QQ 桥壳侧托管（R11 批 F 第一批——桥本体出 DSH 宿主；DSH 侧桥在役时删此键不双开）
-  const shellEnv = { ...process.env, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: join(dshHome, '.dsh-qq-bridge') }
+  log(`数据家：${dataHome}（账本/册子/身体/桥全在数据盘；C 盘 .dsh 只留 DSH 自己的）`)
+  const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: shihaiHome } // 服务家 = 数据家（账本随迁）
+  // 壳 child：家 = 数据家（册子/photos/looks/spill 随迁）+ v2 身体托管 + QQ 桥托管（三点名全在数据家）
+  const shellEnv = { ...process.env, SHIHAI_HOME: shihaiHome, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: bridgeHome }
   const children = [
     {
       name: '识海服务(12741)',
