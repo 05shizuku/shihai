@@ -519,7 +519,14 @@ let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
 const BOOK_LS = 'shihai.shell.book'; // 当前册 nonce（'' = 默认册 web-private-companion）
 const DRAFT_LS = 'shihai.shell.draft'; // 未发送草稿（D0-2：刷新不丢草稿）
 function bookNonce() {
-  try { return String(localStorage.getItem(BOOK_LS) ?? '').trim(); } catch { return ''; }
+  try {
+    const n = String(localStorage.getItem(BOOK_LS) ?? '').trim();
+    // R11 批 F 修复：旧版本把 QQ 册 sid 当 nonce 存过（含冒号，如 qq-private-xxx）——坏 nonce
+    // 每次刷新都解析出不存在的幻影册（生产实爆：维护者刷新后空流+QQ 只读）。形状消毒：nonce
+    // 只认字母数字下划线短横（合法形状 = b<时间36进制> 或空），坏的弃用回默认册。
+    if (n && !/^[A-Za-z0-9_-]+$/.test(n)) { localStorage.removeItem(BOOK_LS); return ''; }
+    return n;
+  } catch { return ''; }
 }
 function setBookNonce(n) {
   try { if (n) localStorage.setItem(BOOK_LS, n); else localStorage.removeItem(BOOK_LS); } catch { /* 隐私模式存不进就算了 */ }
