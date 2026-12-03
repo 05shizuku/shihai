@@ -1614,9 +1614,21 @@ function ensureGroupNames(gids) {
         sendJson(res, 400, { ok: false, error: 'channel 缺（通道的凭证键名）' })
         return true
       }
-      if (!allowed.includes(channel)) {
+      // R11 批 F（key 池）：备选凭证名放行——「主凭证名#N」（N≥2）派生命名称作该通道的备选位。
+      // 不算凭空造凭证：key 池的 key 必须**先落盘**才允许入池（fail-closed 顺序的唯一通路——
+      // 通道 keyPool 引用不存在的凭证键 = 重启拒启，绝不这么写）。池名与通道的绑定在下一步
+      // /web/channels 的 keyPool 落盘时确立。
+      const credAlt = new RegExp(
+        '^(' +
+          (cfg?.channels ?? [])
+            .map((c) => String(c?.credential ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+            .filter(Boolean)
+            .join('|') +
+          ')#\\d+$',
+      )
+      if (!allowed.includes(channel) && !credAlt.test(channel)) {
         // 不认识的键不写：不替人凭空造凭证（键名不是秘密，回显键集不违零值）
-        sendJson(res, 400, { ok: false, error: `通道不在 config.channels 的凭证集内（只认：${allowed.join('、') || '空'}）` })
+        sendJson(res, 400, { ok: false, error: `通道不在 config.channels 的凭证集内（只认：${allowed.join('、') || '空'}，或某通道主凭证名#N 的备选位）` })
         return true
       }
       // R8 壳模型管理：credentialRef 通道的写面 409——yaml（.credentials.yaml）只读永不写；
