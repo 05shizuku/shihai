@@ -74,11 +74,11 @@ const LOCAL_SPECS = [
   },
   {
     name: 'readDoc',
-    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src **优先给文件 id**（消息里 [文件id] 行的值，纯数字或负数——走机器人自己会话下载，稳）；文件直链（https://…）绑发送者会话，机器人拉大概率 400（死路，别用）。返回提取出的正文文本（超长截断）。',
+    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）；文件直链绑发送者会话是死路、[文件id] 走 get_file 会被协议端拒，都别用。返回提取出的正文文本（超长截断）。',
     parameters: {
       type: 'object',
       properties: {
-        src: { type: 'string', description: '优先：[文件id] 行的值（纯数字/负数）；备选：文件直链（大概率 400，不推荐）' },
+        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）' },
       },
       required: ['src'],
       additionalProperties: false,

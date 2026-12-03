@@ -87,7 +87,7 @@ export function extractMedia(message) {
  * 媒体拼成递话/消息流里的行：图直链一行、文件一行（名字+大小），文件带直链再一行。
  * 消息流里也拼它 —— 群里的图和文件大多不 @ 我，拼进消息流我翻得到、下载得了。
  */
-export function mediaLines(media) {
+export function mediaLines(media, messageMid = '') {
   const lines = []
   for (const img of media?.images ?? []) lines.push(`\n[图片直链] ${img.url}`)
   for (const f of media?.files ?? []) {
@@ -96,6 +96,9 @@ export function mediaLines(media) {
     // R11 批 F：文件 id 进行——直链绑定发送者会话（机器人拉必 400，她实测），
     // file_id 走 OneBot get_file 才是机器人自己会话的正经下载路
     if (f.id) lines.push(`\n[文件id] ${f.id}`)
+    // R11 批 F（读文档定案）：消息 mid 进行——readDoc 的 src 吃这个（get_msg → 重签 url → 下载），
+    // 这是实测通过的唯一通路；文件 id 本身走 get_file 会被协议端 100 拒
+    if (messageMid) lines.push(`\n[文件所在消息mid] ${messageMid}`)
     if (f.url) lines.push(`\n[文件直链] ${f.url}`)
   }
   return lines.join('')
