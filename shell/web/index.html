@@ -2453,6 +2453,7 @@ try {
 } catch { /* sessionStorage 不在就算了 */ }
 
 loadSession(true);
+loadChannels(); // R11 批 F：页面加载就拉通道数据（状态条的今日消耗/主力延迟数据源）
 pollHealth();
 setInterval(pollHealth, 15000);
 setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
