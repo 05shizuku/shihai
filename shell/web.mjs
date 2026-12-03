@@ -1073,7 +1073,7 @@ export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127
         return true
       }
       const shihaiHomeEnv = String(process.env.SHIHAI_HOME ?? '').trim()
-      const dataHome = shihaiHomeEnv ? dirname(dirname(shihaiHomeEnv)) : ''
+      const dataHome = shihaiHomeEnv ? dirname(shihaiHomeEnv) : ''
       const famFile = dataHome ? join(dataHome, 'family-status.json') : ''
       let fam = null
       if (famFile && existsSync(famFile)) {
