@@ -76,7 +76,7 @@
  */
 
 import { join } from 'node:path'
-import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 import { minChannelTest, createHealthCache, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3/M0-5/M0-7 单实现
 
@@ -473,6 +473,23 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         // R11 批 F（维护者「ds 跳转充值页按钮」）：deepseek 官方入口由服务端下发——页面零硬编码
         // URL（零硬编码 URL 钉：URL 不住页面，服务给什么页面渲染什么）
         dsLinks: { topup: 'https://platform.deepseek.com/topup', login: 'https://platform.deepseek.com/login' },
+        // R11 批 F（维护者「跟dsh一样做数据信息」）：累计用量汇总（状态条数据源）
+        usageTotals: (() => {
+          try {
+            const lines = readFileSync(join(shellDir, 'usage.jsonl'), 'utf8').split('\n').filter(Boolean)
+            let calls = 0, tokIn = 0, tokOut = 0, lastLat = null
+            for (const l of lines) {
+              try {
+                const u = JSON.parse(l)
+                calls++
+                tokIn += Number(u.usageIn ?? 0)
+                tokOut += Number(u.usageOut ?? 0)
+                if (Number(u.latencyMs) > 0) lastLat = Number(u.latencyMs)
+              } catch { /* 坏行跳过 */ }
+            }
+            return { calls, tokIn, tokOut, lastLat }
+          } catch { return { calls: 0, tokIn: 0, tokOut: 0, lastLat: null } }
+        })(),
         primary: cfg.channels[0]?.name ?? '',
         channels: cfg.channels.map((ch, i) =>
           channelRow(ch, credentials, i, obs.get(String(ch.name ?? '')) ?? null, resolveAlias, resolveRecent, healthCache.view(ch)),

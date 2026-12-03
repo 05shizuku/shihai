@@ -526,6 +526,7 @@ let allLoaded = false;    // 返回行数 < tail = 已到册头
 let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不跳底）
 let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
 let lastChannels = [];     // R11 批 F：底部状态条数据源（loadChannels 填充）
+let usageTotals = null;    // R11 批 F：累计用量汇总（/web/channels 的 usageTotals）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -1610,7 +1611,7 @@ async function loadChannels() {
     }
     const rows = data.channels || [];
     dsLinks = data.dsLinks || null; // R11 批 F：deepseek 官方入口（服务端下发——页面零硬编码 URL）
-    lastChannels = rows; updateStatusBar(); // R11 批 F：底部状态条数据源
+    lastChannels = rows; usageTotals = data.usageTotals ?? null; updateStatusBar(); // R11 批 F：底部状态条数据源
     if (!rows.length) { chanRows.appendChild(el('div', 'hint', 'config 里还没有通道。')); return; }
     // R11 M-1 轮换折叠（缺口 #10）：同源池归组——credentialRef 相同且 ≥2 条折成一池
     // （「<ref> 池×N（轮换）」行头，点开/收起成员卡）；本地通道与单条同源照旧平铺。
@@ -2465,16 +2466,21 @@ function updateStatusBar() {
   if (!bar) return;
   const parts = [];
   if (lastTotal >= 0) parts.push(`册 ${lastTotal} 行`);
-  let calls = 0, toks = 0, lat = null, name = '';
+  // R11 批 F（维护者「跟dsh一样做数据信息」）：DSH 式运行仪表——累计调用/tokens/主力延迟
+  let totalCalls = 0, totalTok = 0, todayCalls = 0, todayToks = 0, lat = null, name = '';
   for (const ch of lastChannels) {
-    calls += Number(ch.usage?.todayCalls ?? 0);
-    toks += Number(ch.usage?.todayTokens ?? 0);
+    todayCalls += Number(ch.usage?.todayCalls ?? 0);
+    todayToks += Number(ch.usage?.todayTokens ?? 0);
     if (ch.isPrimary) {
       name = ch.alias || ch.name;
       if (ch.health?.state === 'ok' && ch.latency?.lastLatencyMs != null) lat = ch.latency.lastLatencyMs;
     }
   }
-  if (calls || toks) parts.push(`今日 ${calls} 次 · ${toks.toLocaleString()} tok`);
+  const ut = usageTotals || {};
+  totalCalls = ut.calls ?? 0;
+  totalTok = (ut.tokIn ?? 0) + (ut.tokOut ?? 0);
+  if (totalCalls) parts.push(`累计 ${totalCalls} 次 · ${totalTok.toLocaleString()} tok`);
+  if (todayCalls || todayToks) parts.push(`今日 ${todayCalls} 次 · ${todayToks.toLocaleString()} tok`);
   if (name) parts.push(`主力 ${name}${lat != null ? ` ${lat}ms` : ''}`);
   bar.textContent = parts.join(' · ');
 }
