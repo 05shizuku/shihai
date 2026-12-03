@@ -277,7 +277,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     const src = String(args.src ?? '').trim()
     // R11 批 F：file_id 形状（纯数字/负数）→ OneBot get_file——ftn 直链绑发送者会话（机器人
     // 拉必 400，她实测），机器人自己会话的服务端下载才是正经路。读到本地临时文件再解包。
-    if (/^-?\d+$/.test(src)) {
+    // R11 批 F 修复：file_id 真实形状 = 「/UUID」（NapCat 给的就是这个，她实测）——检测放宽为\n    // 「不是直链、不是空，就当 file_id 试」：get_file 失败会给人话错误，比形状白名单误拦强。\n    if (src && !/^https?:\\/\\//i.test(src)) {
       if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'file_id 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
       try {
         const res = await fetch(`${onebot.http}/get_file`, {
