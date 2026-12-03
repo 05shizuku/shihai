@@ -106,16 +106,28 @@ export function createEmotionCommands({
     return value
   }
 
+  // R11 批 F 诊断：noteEmotion 聚合计数（pullEmotion 每 call 重置——跳点分布+118 行扫描累计）
+  let noteStats = { calls: 0, seenSkip: 0, scanMs: 0, localSkip: 0, recSkip: 0, deltaSkip: 0, recCacheSkip: 0 }
+  // R11 批 F 修复：recognize 否决缓存——「判过不构成情绪事件」的 ref 不再重判不再扫。
+  // 根因实测：1290 条非情绪事件每拍重新过 118 行的 O(账本行数) 扫描 = 4 秒/status
+  //（hub 每 5 秒拉一次 = 服务单线程永远在算这个——星图慢/身体面板掉线 flap 的总根）。
+  // recognize 是事件自身字段的纯函数（source/ref/kind/intensity/detailKind 都不可变）→ 否决永久有效。
+  const emotionRecSkipCache = new Set()
   function noteEmotion({ source, ref, at, kind, intensity, detailKind, text, dedupeKey, lines, seenKeys }) {
+    noteStats.calls += 1
     if (!cfg().enabled || cfg().emotionEnabled === false) return null
     const t = now()
     const ts = Number(at) || t
     const key = dedupeKey ?? `${source}|${ref}`
-    if (seenKeys?.has(key)) return null
+    if (seenKeys?.has(key)) { noteStats.seenSkip += 1; return null }
+    if (emotionRecSkipCache.has(key)) { noteStats.recCacheSkip += 1; return null }
     // 批量收事件时（pullEmotion）把账本行一次性读好传进来 —— 2026-11-13 抓到过：
     // 这里每件事都重读整本情绪账（4MB），几万件事×4MB=一次 /status 四十多秒。
     const local = Array.isArray(lines) ? lines : emotionLines()
-    if (local.some((l) => l.kind === 'event' && l.key === key)) return null
+    const scanT0 = performance.now()
+    const dupe = local.some((l) => l.kind === 'event' && l.key === key)
+    noteStats.scanMs += performance.now() - scanT0
+    if (dupe) { noteStats.localSkip += 1; return null }
     const hit = recognizeEmotion({
       source,
       ref: String(ref ?? ''),
@@ -124,10 +136,10 @@ export function createEmotionCommands({
       intensity,
       detailKind,
     })
-    if (!hit) return null
+    if (!hit) { noteStats.recSkip += 1; emotionRecSkipCache.add(key); return null }
     const table = emotionCoefficients(local)
     const d = emotionDelta({ source, ref: String(ref ?? ''), kind, intensity: hit.intensity, detailKind, at: ts }, { table, now: t })
-    if (!d || !d.delta) return null
+    if (!d || !d.delta) { noteStats.deltaSkip += 1; return null }
     const line = {
       at: ts,
       kind: 'event',
@@ -184,7 +196,11 @@ export function createEmotionCommands({
   function pullFast(t = now()) {
     const c = cfg()
     if (!c.enabled || c.fastEnabled === false) return 0
-    return protocolPullFast(book, t, c, fastSourcePath(c))
+    const segT = performance.now()
+    const got = protocolPullFast(book, t, c, fastSourcePath(c))
+    const ms = performance.now() - segT
+    if (ms > 200) log(`pullFast 慢：${ms.toFixed(0)}ms（R11 批 F 诊断）`)
+    return got
   }
 
   function intentSourcePaths(c = cfg()) {
@@ -217,7 +233,11 @@ export function createEmotionCommands({
   function pullIntent(t = now()) {
     const c = cfg()
     if (!c.enabled || c.intentEnabled === false) return 0
-    return protocolPullIntent(book, t, c, intentSourcePaths(c), intentSourceLabel)
+    const segT = performance.now()
+    const got = protocolPullIntent(book, t, c, intentSourcePaths(c), intentSourceLabel)
+    const ms = performance.now() - segT
+    if (ms > 200) log(`pullIntent 慢：${ms.toFixed(0)}ms（R11 批 F 诊断）`)
+    return got
   }
 
   /** 副本里全部的快层事件（翻的时候用，不受索引上限管）。
@@ -256,6 +276,10 @@ export function createEmotionCommands({
     const c = cfg()
     if (!c.enabled || c.emotionEnabled === false) return 0
     let added = 0
+    const pullT0 = performance.now()
+    let keysMs = 0
+    let intentMs = 0
+    let fastMs = 0
     try {
       // 整本情绪账只读一次，几十件事共用 —— 每件事重读 4MB 是 43 秒 /status 的根因
       const lines = emotionLines()
@@ -263,6 +287,8 @@ export function createEmotionCommands({
       for (const l of lines) {
         if (l.kind === 'event' && l.key) seenKeys.add(l.key)
       }
+      keysMs = performance.now() - pullT0
+      const intentT = performance.now()
       for (const ev of intentAllEvents(t)) {
         const line = noteEmotion({
           source: 'intent',
@@ -276,6 +302,8 @@ export function createEmotionCommands({
         })
         if (line) added += 1
       }
+      intentMs = performance.now() - intentT
+      const fastT = performance.now()
       for (const ev of fastAllEvents(t)) {
         const line = noteEmotion({
           source: 'fast',
@@ -289,10 +317,14 @@ export function createEmotionCommands({
         })
         if (line) added += 1
       }
+      fastMs = performance.now() - fastT
     } catch (err) {
       log(`情绪流收事件出错：${String(err?.message ?? err).slice(0, 200)}`)
       return added
     }
+    const totalMs = performance.now() - pullT0
+    if (totalMs > 200) log(`pullEmotion 慢：总 ${totalMs.toFixed(0)}ms（索引扫描 ${keysMs.toFixed(0)} · intent 循环 ${intentMs.toFixed(0)} · fast 循环 ${fastMs.toFixed(0)} · added=${added}）\n  noteEmotion 分布：calls=${noteStats.calls} seen跳=${noteStats.seenSkip} 扫描累计=${noteStats.scanMs.toFixed(0)}ms local跳=${noteStats.localSkip} rec跳=${noteStats.recSkip} 否决缓存跳=${noteStats.recCacheSkip} delta跳=${noteStats.deltaSkip}——R11 批 F 诊断`)
+    noteStats = { calls: 0, seenSkip: 0, scanMs: 0, localSkip: 0, recSkip: 0, deltaSkip: 0, recCacheSkip: 0 }
     if (added) log(`情绪流记了 ${added} 笔`)
     return added
   }

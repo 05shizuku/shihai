@@ -177,16 +177,31 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', log 
     return out
   }
 
-  /** 副本里全部的意图事件——吃内存镜像 intentRaw，被撤回的原话在这里盖住（源 index.js intentAllEvents 镜像版）。 */
+  /** 副本里全部的意图事件——吃内存镜像 intentRaw，被撤回的原话在这里盖住（源 index.js intentAllEvents 镜像版）。
+   *  R11 批 F 修复：normIntentEvent **逐行重归一**是 /status 4 秒的根因（hub 每 5 秒拉一次 =
+   *  服务单线程永远在算这个——星图慢/身体面板掉线 flap 的总根）。镜像行 append-only 不可变、
+   *  normIntentEvent 是 raw 的纯函数（now 参数实测未被引用）→ 归一结果按位缓存（同位对齐数组，
+   *  新行追加时才归一新位）；tombstone 判定照旧每 call 现算（撤回面会变）。 */
+  let intentEvCache = []
   function intentAllEvents(now = Date.now()) {
     if (!book) throw new Error('intentAllEvents：createRuntimeInit 没给 book——镜像读面需要账本实例')
+    const t0 = performance.now()
+    let misses = 0
     const out = []
-    for (const raw of book.intentRaw) {
-      const ev = normIntentEvent(raw, { now })
+    const raws = book.intentRaw
+    for (let i = 0; i < raws.length; i++) {
+      let ev = intentEvCache[i]
+      if (ev === undefined) {
+        misses += 1
+        ev = normIntentEvent(raws[i], { now })
+        intentEvCache[i] = ev ?? null
+      }
       if (!ev) continue
       if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
       out.push(ev)
     }
+    const ms = performance.now() - t0
+    if (ms > 200) book.log(`intentAllEvents 慢：${ms.toFixed(0)}ms rows=${raws.length} 归一 ${misses} 次（R11 批 F 诊断）`)
     return out
   }
 

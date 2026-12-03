@@ -303,6 +303,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
   /* ---------------- buildStatus（设置页数据全量；身份/wake/workspaces 由注入面给） ---------------- */
 
   function buildStatus() {
+    const buildT0 = performance.now()
+    let segT = performance.now()
+    const segMs = []
+    const mark = (name) => { segMs.push(`${name}=${(performance.now() - segT).toFixed(0)}ms`); segT = performance.now() }
     const c = cfg()
     const t = now()
     // 设置页每几秒拉一次 status —— 顺手把快层的新事件抄进来，页面上的「快层」才是活的
@@ -321,10 +325,12 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     } catch {
       /* 同上 */
     }
+    mark('pulls')
     // 熏习势力统计：算一次，echoes 与 display 两块共用 —— scanMs 是代价观测点
     const echoStatsT0 = performance.now()
     const eStats = echoStats(t)
     const echoScanMs = Math.round((performance.now() - echoStatsT0) * 100) / 100
+    mark('echo')
     // status 这层拿不到具体的会话（cwd=null），契合这一路按「没有当前目录」算；
     // 排名仍用激活度 —— 跟真机会话里看到的顺序一致（差的那点只是 fit 的目录分量）。
     const scoreOf = activationScorer({ cwd: '' }, t)
@@ -357,6 +363,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         thought: hasThought(h.node),
       }
     })
+    mark('summary-rank')
     // 按住的列出来三种都算：手动按的、按到点的（带还剩多久）、等条件的（带在等谁）
     const dirNow = indexNodes(book.nodes)
     const sealed = book.nodes
@@ -369,7 +376,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         left: n.sealUntil ? relSealLeft(n.sealUntil, t) : '',
         cond: n.sealCond || '',
       }))
-    return {
+    mark('sealed-etc')
+    const ret = {
       ok: true,
       now: new Date(t).toISOString(),
       plugin: { name: identity.name, version: identity.version, startedAt: new Date(book.meta.startedAt).toISOString(), uptimeMs: t - book.meta.startedAt, dataDir: identity.dataDir },
@@ -710,6 +718,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       paths: book.files,
       logs: tailLines(book.files.log, 8),
     }
+    mark('return-obj')
+    const totalMs = performance.now() - buildT0
+    if (totalMs > 500) log(`status 构建慢：总 ${totalMs.toFixed(0)}ms（${segMs.join(' · ')}）——分段计时定位热点（R11 批 F 诊断）`)
+    return ret
   }
 
   return {

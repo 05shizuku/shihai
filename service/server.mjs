@@ -215,7 +215,10 @@ export async function startServer(opts = {}) {
 
   /* ---------------- 命令层组装（照 index.js inline 的注入面，minus DSH 专属概念） ---------------- */
 
-  const emotion = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome: () => home })
+  // R11 批 F 修复：createEmotionCommands 必须注入镜像读面（fastAllEvents/intentAllEvents）——
+  // 不注入时闭包落到自带默认实现（intent 全量重归一 = /status 4 秒的根因），pulls 的运行时覆盖
+  // 到不了 pullEmotion 的闭包。镜像版带逐位归一缓存（runtime-init R11 批 F 修复）。
+  const emotion = createEmotionCommands({ book, log, cfg: getCfg, resolveDshHome: () => home, fastAllEvents, intentAllEvents })
   // 服务读面拉取族：读侧换内存镜像版（R1A-05），其余方法原样透传
   const pulls = { ...emotion, fastAllEvents, intentAllEvents }
   const ledger = createLedgerCommands({ book, log, cfg: getCfg, pulls, emo: emotion })
