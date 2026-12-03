@@ -374,10 +374,12 @@ function readBookFile(file) {
 /** 显示面投影（只挑字段不改一字；回执 note / args 不进同伴显示面——见头注显示面纪律）。 */
 function projectRow(r) {
   if (r.kind === 'user') return { at: r.at, kind: 'user', text: String(r.text ?? ''), from: String(r.event?.from ?? ''), id: String(r.event?.id ?? '') }
-  if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? '') }
+  // R11 批 F：assistant 带 toolCalls（中间轮判定——渲染层据此跳过工具轮的复述文本，F-6 配套）
+  if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? ''), ...(Array.isArray(r.toolCalls) && r.toolCalls.length ? { toolCalls: r.toolCalls } : {}) }
   if (r.kind === 'tool') {
     const receipt = r.receipt && typeof r.receipt === 'object' ? r.receipt : {}
-    return { at: r.at, kind: 'tool', name: String(r.name ?? ''), ok: receipt.ok === true, code: String(receipt.code ?? '') }
+    // R11 批 F：tool 行带 args（F-6 徽章展开看「调了什么」——参数摘要的数据源）
+    return { at: r.at, kind: 'tool', name: String(r.name ?? ''), ok: receipt.ok === true, code: String(receipt.code ?? ''), args: r.args && typeof r.args === 'object' ? r.args : null }
   }
   if (r.kind === 'system') return { at: r.at, kind: 'system', sub: String(r.sub ?? ''), text: String(r.text ?? ''), summary: String(r.summary ?? '') }
   return null
