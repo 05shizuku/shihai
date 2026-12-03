@@ -835,6 +835,20 @@ function ensureGroupNames(gids) {
         starUrl: serviceToken ? `${String(serviceUrl).replace(/\/+$/, '')}/ui?token=${encodeURIComponent(serviceToken)}` : `${String(serviceUrl).replace(/\/+$/, '')}/ui`,
         unreadable: bad === -1,
         rows: tailRows,
+        // R11 批 F（维护者「上下文使用数据也可以加上」）：当前册最后一次模型调用的 usageIn
+        // （即该轮的上下文 token 占用）+ 模型的 contextWindow——状态条算百分比的数据源。
+        contextUsage: (() => {
+          try {
+            const usageLines = readFileSync(join(shellDir, 'usage.jsonl'), 'utf8').split('\n').filter(Boolean)
+            for (let i = usageLines.length - 1; i >= 0; i--) {
+              try {
+                const u = JSON.parse(usageLines[i])
+                if (u.sid === sid && Number(u.usageIn) > 0) return { usageIn: Number(u.usageIn), at: u.at }
+              } catch { /* 坏行跳过 */ }
+            }
+          } catch { /* usage.jsonl 读不出就算了 */ }
+          return null
+        })(),
       })
       return true
     }

@@ -526,6 +526,8 @@ let allLoaded = false;    // 返回行数 < tail = 已到册头
 let loadEarlierMode = false; // 本轮渲染 = 加载更早（滚动锚定：不跳底）
 let systemExpanded = false;  // 24h 前系统事件折叠的展开旗（F-5）
 let lastChannels = [];     // R11 批 F：底部状态条数据源（loadChannels 填充）
+let lastContextUsage = null; // R11 批 F：当前册最后一次调用的上下文占用
+let lastContextWindow = 128000; // R11 批 F：当前模型的上下文窗口
 let usageTotals = null;    // R11 批 F：累计用量汇总（/web/channels 的 usageTotals）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
@@ -2482,6 +2484,13 @@ function updateStatusBar() {
   if (totalCalls) parts.push(`累计 ${totalCalls} 次 · ${totalTok.toLocaleString()} tok`);
   if (todayCalls || todayToks) parts.push(`今日 ${todayCalls} 次 · ${todayToks.toLocaleString()} tok`);
   if (name) parts.push(`主力 ${name}${lat != null ? ` ${lat}ms` : ''}`);
+  // R11 批 F（维护者「上下文使用数据也可以加上」）：当前册的上下文占用百分比
+  const cu = lastContextUsage;
+  if (cu && cu.usageIn > 0) {
+    const cw = lastContextWindow || 128000;
+    const pct = Math.min(100, Math.round(cu.usageIn / cw * 100));
+    parts.push(`上下文 ${pct}%`);
+  }
   bar.textContent = parts.join(' · ');
 }
 </script>
