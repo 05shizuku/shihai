@@ -650,8 +650,9 @@ function renderFlow(rows, meta) {
       act.addEventListener('click', () => {
         const det = act.nextElementSibling;
         if (det && det.classList && det.classList.contains('actdetail')) { det.remove(); return; }
-        const args = r.args && typeof r.args === 'object' ? JSON.stringify(r.args) : '';
-        const d = el('div', 'actdetail', `参数：${args ? args.slice(0, 220) : '（无）'}`);
+        // R11 批 F 修：展开=参数键名（形状透明）——参数值是记忆正文/工具入参，按显示面纪律不进面板
+        const keys = Array.isArray(r.argKeys) ? r.argKeys.join(', ') : '';
+        const d = el('div', 'actdetail', `参数：${keys || '（无）'}`);
         act.after(d);
       });
       flow.appendChild(act);

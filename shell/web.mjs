@@ -378,8 +378,9 @@ function projectRow(r) {
   if (r.kind === 'assistant') return { at: r.at, kind: 'assistant', text: String(r.text ?? ''), ...(Array.isArray(r.toolCalls) && r.toolCalls.length ? { toolCalls: r.toolCalls } : {}) }
   if (r.kind === 'tool') {
     const receipt = r.receipt && typeof r.receipt === 'object' ? r.receipt : {}
-    // R11 批 F：tool 行带 args（F-6 徽章展开看「调了什么」——参数摘要的数据源）
-    return { at: r.at, kind: 'tool', name: String(r.name ?? ''), ok: receipt.ok === true, code: String(receipt.code ?? ''), args: r.args && typeof r.args === 'object' ? r.args : null }
+    // R11 批 F：tool 行带 args 的**键名列表**（F-6 徽章展开看「调了什么形状」——参数值是
+    // 记忆正文/工具入参，按显示面纪律（§0.8）不进投影；键名零内容）
+    return { at: r.at, kind: 'tool', name: String(r.name ?? ''), ok: receipt.ok === true, code: String(receipt.code ?? ''), argKeys: r.args && typeof r.args === 'object' ? Object.keys(r.args) : null }
   }
   if (r.kind === 'system') return { at: r.at, kind: 'system', sub: String(r.sub ?? ''), text: String(r.text ?? ''), summary: String(r.summary ?? '') }
   return null
