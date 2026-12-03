@@ -771,6 +771,7 @@ async function loadSession(force) {
   if (sessionTail > 0) allLoaded = (data.rows || []).length < sessionTail;
   renderHeader(data);
   renderFlow(data.rows || [], data);
+  updateStatusBar(); // R11 批 F：册行数进状态条（这行之前被 PS 替换吞了——状态条空的根因）
   // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑旗——
   // QQ 册只读视图亮「她正在回应…」（QQ 轮不走 /chat 的 thinking 流程，看册的人此前零反馈；
   // /chat 发送路径的 thinkingStart/Stop 独立工作，互不干扰）
