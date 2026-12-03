@@ -73,7 +73,7 @@ const LOCAL_SPECS = [
     },
   },
   {
-    name: '读文档',
+    name: 'readDoc',
     description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src 给文件直链（https://…——QQ 群文件的「文件直链」约 15 分钟内有效，过期请对方重发）。返回提取出的正文文本（超长截断）。本地文件暂不支持。',
     parameters: {
       type: 'object',
@@ -413,7 +413,7 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
     if (name === 'look') return clampReceipt('look', await localLook(args ?? {}))
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
-  if (name === '读文档') return clampReceipt('读文档', await readDocFromUrl(args ?? {}))
+  if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
     const spec = byName.get(String(name ?? ''))
     if (!spec) {
       log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)
