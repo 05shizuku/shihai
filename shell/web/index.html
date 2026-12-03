@@ -1494,7 +1494,8 @@ function chanRow(ch) {
     }
     rot.appendChild(rotIn);
     rot.appendChild(rotFoot);
-    if (!isRef) {
+      // R11 批 F：refs 卡同样可挂备选池——池 = [主凭证(yaml 同源), ...本地备选]（混合池：
+      // yaml 主 key 挂了自动切本地备选；加备选只落本地 credentials.json，不碰 yaml）
       // R11 批 F（维护者「备用 api：当前 key 报错自动切备选 1，再挂切备选 2，以此类推」）：
       // 备选 key 池管理——列表（测/删）+ 加备选（key 落本地 credentials.json，池进 config.json）
       const pool = Array.isArray(ch.keyPool) ? ch.keyPool : [];
@@ -1571,8 +1572,6 @@ function chanRow(ch) {
       addRow.appendChild(addIn);
       addRow.appendChild(addBtn);
       rot.appendChild(addRow);
-    }
-    wrap.appendChild(rot);
   }
   return wrap;
 }
