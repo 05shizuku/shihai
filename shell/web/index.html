@@ -1896,7 +1896,37 @@ async function loadBridge() {
       return;
     }
     bridgeBody.appendChild(el('div', 'hint', '桥在役（回执原样）：'));
-    bridgeBody.appendChild(el('div', 'hint', JSON.stringify(data)));
+    // R11 批 F（施工稿 F-11）：桥状态人话化——认得到的字段卡片化，其余折叠原始 JSON
+    const br = data.bridge || data;
+    const cards = [];
+    if (br.transport) cards.push(['transport', br.transport]);
+    if (br.enabled !== undefined) cards.push(['enabled', String(br.enabled)]);
+    if (br.selfUin) cards.push(['selfUin', br.selfUin]);
+    if (Array.isArray(br.allowUsers) && br.allowUsers.length) cards.push(['allowUsers', br.allowUsers.join(', ')]);
+    if (Array.isArray(br.allowGroups) && br.allowGroups.length) cards.push(['allowGroups', br.allowGroups.join(', ')]);
+    if (br.pendingSize !== undefined) cards.push(['pendingSize', String(br.pendingSize)]);
+    if (br.sessionId) cards.push(['sessionId', br.sessionId]);
+    if (br.syncTimeoutMs !== undefined) cards.push(['syncTimeoutMs', String(br.syncTimeoutMs)]);
+    if (br.uptimeMs !== undefined) cards.push(['uptime', Math.round(br.uptimeMs / 60000) + ' min']);
+    if (cards.length) {
+      for (const [k, v] of cards) {
+        const row = el('div', 'kv');
+        row.appendChild(el('span', 'k', k));
+        row.appendChild(el('span', 'v', v));
+        bridgeBody.appendChild(row);
+      }
+    } else {
+      // 认不到的形状——折叠原始 JSON（诊断用）
+      const det = el('details', '', '');
+      det.appendChild(el('summary', '', '原始 JSON（诊断用）'));
+      det.appendChild(el('div', 'hint', JSON.stringify(br, null, 2)));
+      bridgeBody.appendChild(det);
+    }
+    // 原始 JSON 折叠保留（诊断用，F-11 要求）
+    const raw = el('details', '', '');
+    raw.appendChild(el('summary', '', '原始 JSON（诊断用）'));
+    raw.appendChild(el('div', 'hint', JSON.stringify(data, null, 2)));
+    bridgeBody.appendChild(raw);
   } catch (e) {
     bridgeBody.textContent = '';
     bridgeBody.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
