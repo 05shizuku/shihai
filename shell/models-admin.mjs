@@ -229,6 +229,20 @@ function sanitizeChannelInput(input, existing) {
   // R9 A线续作 §2.4 #3：recentModels 是服务端维护的显示层字段（改 model 成功才 push）——请求体
   // 一律不开写面（给了也忽略），改形状时照旧值沿用（「改形状不洗显示层」同族）。
   const recentModels = Array.isArray(existing?.recentModels) ? existing.recentModels.map(String).filter(Boolean).slice(0, RECENT_MAX) : []
+  // R11 批 F（维护者「备用 api：当前 key 报错自动切备选 1，再挂切备选 2」）：keyPool = 备选凭证名
+  // 数组（credentials.json 里各自落一把 key）——显式给（数组）按给的验；不给沿旧值。删 = 显式给空数组。
+  const keyPoolRaw = src.keyPool
+  let keyPool
+  if (keyPoolRaw === undefined || keyPoolRaw === null) {
+    keyPool = Array.isArray(existing?.keyPool) ? existing.keyPool.map(String).filter(Boolean) : []
+  } else if (!Array.isArray(keyPoolRaw)) {
+    return { error: 'keyPool 不合法（给了就必须是字符串数组——备选凭证名，如 ["nvidia-2","nvidia-3"]）' }
+  } else {
+    keyPool = keyPoolRaw.map((k) => String(k).trim()).filter(Boolean)
+    if (keyPool.includes(name) || keyPool.includes(credential)) {
+      return { error: 'keyPool 里不许放本通道自己的主凭证名（它会重复尝试同一把）' }
+    }
+  }
   return {
     channel: {
       name,
@@ -239,6 +253,7 @@ function sanitizeChannelInput(input, existing) {
       ...(credentialRef ? { credentialRef } : {}),
       ...(alias ? { alias } : {}),
       ...(recentModels.length ? { recentModels } : {}),
+      ...(keyPool.length ? { keyPool } : {}),
       contextWindow,
       maxTokens,
     },
@@ -259,6 +274,7 @@ function channelsForDisk(channels, aliasOf = (c) => String(c?.alias ?? '').trim(
     baseURL: ch.baseURL ?? '',
     credential: ch.credential,
     ...(ch.credentialRef ? { credentialRef: ch.credentialRef } : {}),
+    ...(Array.isArray(ch.keyPool) && ch.keyPool.length ? { keyPool: ch.keyPool } : {}),
     ...(Array.isArray(recentOf(ch)) && recentOf(ch).length ? { recentModels: recentOf(ch).slice(0, RECENT_MAX) } : {}),
     contextWindow: ch.contextWindow,
     maxTokens: ch.maxTokens,
@@ -484,10 +500,24 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
       }
       // M0-7 控频：10 分钟内的手动测试直接回缓存（不重发上游——缓存过期/无记录才真发；M0-3 的
       // 保存前自动测试不吃缓存，每次真发，见 primary/model 分支）。
-      const cached = healthCache.get(ch.name)
-      const r = cached ? cached.result : await minChannelTest({ ch, credentials, fetchImpl })
+      // R11 批 F：keyPoolIndex 可选——指定测哪把 key（备选管理：每把备选一个[测]钮；缺省 = 主 key）。
+      const poolIdxRaw = Number(body?.keyPoolIndex)
+      let testCh = ch
+      let testLabel = ''
+      if (Number.isInteger(poolIdxRaw) && poolIdxRaw >= 0) {
+        const pool = Array.isArray(ch.keyPool) ? ch.keyPool : []
+        const credName = pool[poolIdxRaw]
+        if (!credName || !credentials.channels[credName]) {
+          sendJson(res, 400, { ok: false, error: `keyPool[${poolIdxRaw}] 不在（这把备选的凭证不在 credentials.json——先加再测）。` })
+          return true
+        }
+        testCh = { ...ch, credential: credName }
+        testLabel = `（备选${poolIdxRaw + 1}：${credName}）`
+      }
+      const cached = Number.isInteger(poolIdxRaw) ? null : healthCache.get(ch.name)
+      const r = cached ? cached.result : await minChannelTest({ ch: testCh, credentials, fetchImpl })
       if (!cached) healthCache.set(ch.name, r) // 测试结果进缓存（徽章 = 测试结果缓存，10 分钟有效）
-      log(`模型管理（R9 通道配置面）：通道 ${name} 健康测试${cached ? '（缓存）' : ''}${r.skipped ? '跳过' : r.ok ? '通过' : '失败'}（${r.code ?? ''} 零值真话）。`)
+      log(`模型管理（R9 通道配置面）：通道 ${name}${testLabel} 健康测试${cached ? '（缓存）' : ''}${r.skipped ? '跳过' : r.ok ? '通过' : '失败'}（${r.code ?? ''} 零值真话）。`)
       sendJson(res, 200, {
         v: 1,
         ok: r.ok === true,

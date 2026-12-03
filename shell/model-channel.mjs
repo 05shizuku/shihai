@@ -420,12 +420,8 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
     return [order[0]] // 全都歇着——赌一把链首（端点可能自己好了）
   }
 
-  /** 同模型重试（normal mode 照抄 dsh-llm-retry）。返回 {ok:true,result} 或 {ok:false,failure}。 */
-  async function attemptWithRetry(ch, input) {
-    const cred = credentials.channels[ch.credential]
-    if (!cred) {
-      return { ok: false, failure: { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` } }
-    }
+  /** 同模型重试（normal mode 照抄 dsh-llm-retry）。cred = 本把 key。返回 {ok:true,result} 或 {ok:false,failure}。 */
+  async function attemptWithKey(ch, cred, input) {
     const adapter = adapterOf(ch)
     for (let attempt = 0; attempt <= RETRY_DEFAULTS.maxRetries; attempt++) {
       const ac = new AbortController()
@@ -454,6 +450,36 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
       await sleepImpl(delay)
     }
     return { ok: false, failure: { code: 'EMPTY_RESPONSE', truth: '重试循环意外退出' } }
+  }
+
+  /* ---------------- R11 批 F（维护者「备用 api：当前 key 报错自动切备选 1，再挂切备选 2」）----------------
+   * 通道可带 keyPool（备选凭证名数组，config.json 落盘）——key 级故障切换：这把挂了换同通道下一把
+   *（同 api 同模型，切了接着跑她的回话），池尽才走既有通道级 failover。粘性起点：上次成功的把位
+   * 记在 keyCursor（内存，重启归位）——死 key 不再每次垫背。 */
+  const keyCursor = new Map() // channel → 上次成功的 key 位
+
+  /** 同模型重试 + key 池切换。返回 {ok:true,result} 或 {ok:false,failure}。 */
+  async function attemptWithRetry(ch, input) {
+    const pool = [ch.credential, ...(Array.isArray(ch.keyPool) ? ch.keyPool.filter((k) => typeof k === 'string' && k) : [])]
+    const start = Math.min(keyCursor.get(ch.name) || 0, pool.length - 1)
+    let lastFailure = null
+    for (let off = 0; off < pool.length; off++) {
+      const ki = (start + off) % pool.length
+      const cred = credentials.channels[pool[ki]]
+      if (!cred) {
+        lastFailure = { code: 'AUTH', truth: `通道 ${ch.name} 第 ${ki + 1} 把 key（${pool[ki]}）不在 credentials——跳过。` }
+        continue
+      }
+      const r = await attemptWithKey(ch, cred, input)
+      if (r.ok) {
+        keyCursor.set(ch.name, ki)
+        return r
+      }
+      lastFailure = r.failure
+      if (off < pool.length - 1) log(`key 切换（${ch.name}）：第 ${ki + 1} 把失败（${r.failure.code}）——切同通道下一把（共 ${pool.length} 把）`)
+    }
+    keyCursor.delete(ch.name)
+    return { ok: false, failure: lastFailure ?? { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` } }
   }
 
   /**
