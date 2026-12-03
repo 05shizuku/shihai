@@ -83,12 +83,12 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
         ...(Array.isArray(row.toolCalls) && row.toolCalls.length ? { toolCalls: row.toolCalls } : {}),
         // R11 批 F（思考模式契约）：reasoning_content 原样传回——GLM/deepseek 思考模式的
         // 多轮硬要求，缺失 = INVALID_REQUEST（她实测：本轮报错，上一轮正常回复）。
-        // 历史污染缓解：修复前落账的旧行没存 reasoning——带工具调用的旧行合成空占位，
-        // 让契约形式上满足（真思考内容已不可考，空串是唯一诚实的替代）。
+        // R11 批 F 二修（22:42 实测）：空串占位被 API 拒（空=缺失语义，「must be passed
+        // back」照样触发）——换非空占位文本：契约满足且明确标注「未存档」。
         ...(row.reasoning
           ? { reasoning_content: row.reasoning }
           : Array.isArray(row.toolCalls) && row.toolCalls.length
-            ? { reasoning_content: '' }
+            ? { reasoning_content: '（该轮思考内容未存档——修复前落账的历史行）' }
             : {}),
       })
     } else if (row.kind === 'tool') {
