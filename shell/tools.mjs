@@ -74,11 +74,11 @@ const LOCAL_SPECS = [
   },
   {
     name: 'readDoc',
-    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src 给文件直链（https://…——QQ 群文件的「文件直链」约 15 分钟内有效，过期请对方重发）。返回提取出的正文文本（超长截断）。本地文件暂不支持。',
+    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src **优先给文件 id**（消息里 [文件id] 行的值，纯数字或负数——走机器人自己会话下载，稳）；文件直链（https://…）绑发送者会话，机器人拉大概率 400（死路，别用）。返回提取出的正文文本（超长截断）。',
     parameters: {
       type: 'object',
       properties: {
-        src: { type: 'string', description: 'docx 文件直链（https:// 开头）' },
+        src: { type: 'string', description: '优先：[文件id] 行的值（纯数字/负数）；备选：文件直链（大概率 400，不推荐）' },
       },
       required: ['src'],
       additionalProperties: false,
@@ -302,7 +302,8 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     if (!/^https?:\/\//i.test(src)) return { ok: false, note: 'src 要 http(s) 直链或文件 id（QQ 群文件的 [文件id] 行）——本地任意路径读取未开放。' }
     try {
       const res = await fetch(src, { signal: AbortSignal.timeout(30000) })
-      if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链约 15 分钟有效，过期了请对方重新发一次拿新直链（别拿旧链接硬试）。` }
+      log('readDoc 直链路：HTTP ' + res.status + '（诊断——QQ 文件直链绑发送者会话，400 是预期内死路，走 file_id 才对）')
+      if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链绑发送者会话，机器人拉大概率 400（这条路的死穴）。请让对方重发文件，然后用消息里的 [文件id] 再试（readDoc 的 src 直接填那个 id）。` }
       const buf = Buffer.from(await res.arrayBuffer())
       const full = extractDocxText(buf)
       const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
