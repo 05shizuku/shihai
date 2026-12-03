@@ -664,7 +664,13 @@ export async function startServer(opts = {}) {
             send(res, 500, { ok: false, error: got.error })
             return
           }
-          send(res, 200, { v: 1, ok: true, rules: got.rules, bad: got.bad })
+          // R11 批 F（维护者「启用停用在同一条，不是又生成个新的」）：面板吃**物化视图**——
+          // 同 id 后行顶前行（账本 append-only 原样，显示按现行态收敛）；原始行数照报 raw。
+          const latestById = new Map()
+          for (const r of got.rules) {
+            if (r && r.id) latestById.set(String(r.id), r)
+          }
+          send(res, 200, { v: 1, ok: true, rules: [...latestById.values()], raw: got.rules.length, bad: got.bad })
           return
         }
         if (method === 'POST') {
@@ -777,6 +783,37 @@ export async function startServer(opts = {}) {
           const present = osCompiler.readRules()
           if (present.error) {
             send(res, 500, { ok: false, error: `规则文件读不出，拒写（不带病追加）：${present.error}` })
+            return
+          }
+          // R11 批 F（维护者「意思重复的显示已有不添加；已有停用态的直接启用那一条」）：新增前查重——
+          // 归一化文字（去全部空白）与现行规则（同 id 物化后）逐条比对：
+          //   · 现行启用的同文 → 不添加，如实回执 {exists:true, id}（意思重复显示已有）
+          //   · 现行停用的同文 → 直接顶行启用那一条（append-only 同 id 顶行，内容照抄）
+          const normRule = (s) => String(s ?? '').replace(/\s+/g, '')
+          const ruleKey = normRule(rule)
+          const latestById = new Map()
+          for (const r of present.rules) {
+            if (r && r.id) latestById.set(String(r.id), r)
+          }
+          let dup = null
+          for (const [dupId, r] of latestById) {
+            if (normRule(r.rule) === ruleKey) { dup = r; break }
+          }
+          if (dup) {
+            if (dup.enabled) {
+              send(res, 200, { v: 1, ok: true, exists: true, id: dup.id, note: `已有同样文字的规则（${dup.id}，现行启用中）——未添加新条。` })
+            } else {
+              const row = { id: dup.id, at: Date.now(), source: 'web-panel', kind: dup.kind, scene: dup.scene, topic: dup.topic, rule: dup.rule, enabled: true }
+              try {
+                appendJsonLineFsync(osCompiler.rulesPath, row)
+              } catch (err) {
+                log(`OS 规则查重启用失败 ${dup.id}：${String(err?.stack ?? err?.message ?? err).slice(0, 300)}`)
+                send(res, 500, { ok: false, error: `查重启用失败（${String(err?.code ?? '盘面错误')}）——详情在服务日志。` })
+                return
+              }
+              log(`OS 规则查重启用：${dup.id}（同文停用规则直接启用——append-only 同 id 顶行）`)
+              send(res, 200, { v: 1, ok: true, id: dup.id, reactivated: true, note: '已有同样文字的停用规则——已直接启用。' })
+            }
             return
           }
           let maxN = 0

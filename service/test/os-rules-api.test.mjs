@@ -78,7 +78,8 @@ test('/os/rules POST 顶行（R10A-12/C-05）：{id, enabled} 同 id 顶行—�
   assert.equal(p.code, 200, '顶行成功')
   assert.equal(p.body.superseded, true, '回执标 superseded')
   const g2 = await call(svc, '/os/rules')
-  assert.equal(g2.body.rules.length, seedCount + 1, 'append-only：只加一行不改旧行')
+  assert.equal(g2.body.raw, seedCount + 1, 'append-only：账面只加一行不改旧行（raw 照报）')
+  assert.equal(g2.body.rules.length, seedCount, '面板吃物化视图：同 id 收敛现行态（R11 批 F）')
   const last = g2.body.rules[g2.body.rules.length - 1]
   assert.equal(last.id, target.id, '同 id 顶行在尾')
   assert.equal(last.enabled, false, 'enabled=false 落盘')

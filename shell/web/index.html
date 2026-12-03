@@ -422,8 +422,20 @@
     </details>
     <details class="helpbox">
       <summary>ⓘ 这张面板怎么读（点开说明）</summary>
-      <div class="hint">规则是数据（os-rules.jsonl，append-only——只追记不删改），编译器住服务侧（§4.2 接口唯一），本页只是它的观察与追记面。<b>列表</b> = 全量行回放：kind 徽章 / scene / 摘要（≤80 字）/ 在役状态 / 出处徽章（服务端写死 web-panel 的是「面板追记」，其余是「种子」）+ 日期；旧行被同 id 后行顶替且后行 enabled=false 时标「（已停用）」（顶替判定照 os.mjs「同 id 后行顶前行」）。<b>新增</b> = 追记一条：kind 六枚举（persona/回话纪律/分寸规则/受众规则/工具纪律/话题路由）+ scene 多选（* = 恒选）+ rule ≤500 字——服务端校验 schema，400 人话原样回显；成功即 append-only 落盘（不可删改），列表与编译预览自动刷新。</div>
+      <div class="hint">规则是数据（os-rules.jsonl，append-only——只追记不删改），编译器住服务侧（§4.2 接口唯一），本页只是它的观察与追记面。<b>列表</b> = <b>物化视图</b>（同 id 后行顶前行——启用/停用原地翻转，不生成新条；R11 批 F）：kind 徽章 / scene / 摘要 / 在役状态 + 出处徽章。<b>查重</b>：新增时同文字的现行规则会被认出——启用中的提示「已有」不添加，停用中的<b>直接启用那一条</b>（不生成新条）。<b>搜索/筛选</b>：文字与 id 实时过滤 + 类别下拉。<b>新增</b> = 追记一条：kind 六枚举 + scene 多选（* = 恒选）+ rule ≤500 字——服务端校验 schema，400 人话原样回显；成功即 append-only 落盘（不可删改），列表与编译预览自动刷新。</div>
     </details>
+    <div class="kgrid" style="margin-top:8px;">
+      <input class="kin" id="os-search" placeholder="搜规则文字或 id…（实时过滤）" autocomplete="off" spellcheck="false">
+      <select class="kin" id="os-kindfilter">
+        <option value="">全部类别</option>
+        <option value="persona">persona（她是谁）</option>
+        <option value="回话纪律">回话纪律</option>
+        <option value="分寸规则">分寸规则</option>
+        <option value="受众规则">受众规则</option>
+        <option value="工具纪律">工具纪律</option>
+        <option value="话题路由">话题路由</option>
+      </select>
+    </div>
     <div id="osrulelist"><div class="hint">展开后读规则…</div></div>
     <div class="ksub" style="margin-top:12px; font-size:12px; color:var(--ink);">新增规则（append-only 追记一条——落盘不可删改；source 服务端写死 web-panel）</div>
     <div class="kgrid">
@@ -1465,9 +1477,21 @@ async function loadOsRules() {
       osList.appendChild(el('div', 'hint', (data && data.error) || `读不出规则（HTTP ${res.status}）。`));
       return;
     }
-    const rules = Array.isArray(data.rules) ? data.rules : [];
+    const allRules = Array.isArray(data.rules) ? data.rules : [];
     const bad = Array.isArray(data.bad) ? data.bad : [];
-    osList.appendChild(el('div', 'hint', `共 ${rules.length} 行（append-only 全量回放，含被顶替旧行）${bad.length ? ` · 坏行 ${bad.length}（真话：原样保留，不假装没看见）` : ''}`));
+    // R11 批 F：搜索 + 类别筛（实时）——文字/id 包含 + 类别精确
+    const q = (document.getElementById('os-search')?.value ?? '').trim().toLowerCase();
+    const kindF = (document.getElementById('os-kindfilter')?.value ?? '').trim();
+    const rules = allRules.filter((r) => {
+      if (kindF && String(r.kind ?? '') !== kindF) return false;
+      if (q) {
+        const hay = (String(r.rule ?? '') + ' ' + String(r.id ?? '')).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const filtered = rules.length !== allRules.length ? ` · 过滤后 ${rules.length}` : '';
+    osList.appendChild(el('div', 'hint', `共 ${allRules.length} 条（物化视图：同 id 收敛现行态——启用/停用原地翻转）${filtered}${bad.length ? ` · 坏行 ${bad.length}（真话）` : ''}`));
     const latestIdx = new Map(); // 同 id 最后一行（后行顶前行）——只有它带停用/启用开关（R10A-12）
     rules.forEach((r, i) => latestIdx.set(String(r.id ?? ''), i));
     rules.forEach((r, i) => osList.appendChild(osRow(r, osSuperseded(rules, i), latestIdx.get(String(r.id ?? '')) === i ? () => osToggle(r) : null)));
@@ -1476,6 +1500,8 @@ async function loadOsRules() {
     osList.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
   }
 }
+document.getElementById('os-search')?.addEventListener('input', () => loadOsRules());
+document.getElementById('os-kindfilter')?.addEventListener('change', () => loadOsRules());
 async function loadOsPreview(force) {
   if (!force && osPreview._loaded) return;
   osPreview.textContent = '';
@@ -1597,6 +1623,20 @@ osAddBtn.addEventListener('click', async () => {
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (res.status === 401) { osMsg.textContent = '会话过期：带 ?token= 重开本页。'; osMsg.classList.add('bad'); return; }
+    // R11 批 F：查重回执——同文启用中=已有不添加；同文停用=直接启用那一条（不生成新条）
+    if (data && data.ok === true && data.exists) {
+      osMsg.textContent = data.note || `已有同样文字的规则（${data.id}）——未添加。`;
+      loadOsRules();
+      return;
+    }
+    if (data && data.ok === true && data.reactivated) {
+      osMsg.textContent = data.note || '已有同样文字的停用规则——已直接启用。';
+      osRuleIn.value = '';
+      osPreview._stale = true;
+      loadOsRules();
+      loadOsPreview(true);
+      return;
+    }
     if (!data || data.ok !== true) {
       // 服务侧 schema 人话原样回显（壳侧零校验——400 的裁定权在服务）
       osMsg.textContent = (data && data.error) || `没存上（HTTP ${res.status}）。`;
