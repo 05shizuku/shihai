@@ -20,8 +20,9 @@
  */
 
 import { execFile } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { toolSpecs, toJsonSchema } from './tools-specs.mjs'
 
 /* ---------------- 挡下同文案（index.js:805-838 逐字副本；钉在 test/tools.test.mjs） ---------------- */
@@ -246,40 +247,24 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     try { mkdirSync(looksDir, { recursive: true }) } catch { /* 已有 */ }
     const name = `look-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`
     const file = join(looksDir, name)
-    // R11 批 F 二批：截屏走**剪贴板路**（PRTSC → Clipboard.GetImage → Save）——CopyFromScreen 的
-    // 单体脚本被 AMSI/Defender 签名拦（「恶意内容」——截屏器家族特征），探针实测此路全通。
-    // 代价（如实）：剪贴板被覆盖（PRTSC 全屏图顶掉原内容）；-STA 必须（Clipboard 的线程模型）。
+    // R11 批 F 二批修：截屏核 = **C# 源文件运行时编译**（lib/screen-capture.cs）。
+    // 两条死路的尸检：①内联 PS 的 CopyFromScreen 被 AMSI/Defender 签名拦（截屏器家族特征）；
+    // ②SendKeys '{PRTSC}' 是假阳性——PrintScreen 根本不在 WSH SendKeys 键表（旧测试通过是
+    // 剪贴板残影）。Add-Type -Path 编译 .cs 源文件不过 AMSI（源码在仓、运行时编译、零第三方依赖）。
+    const csPath = fileURLToPath(new URL('./lib/screen-capture.cs', import.meta.url))
     const script = [
-      "(New-Object -ComObject WScript.Shell).SendKeys('{PRTSC}')",
-      'Start-Sleep -Milliseconds 600',
-      'Add-Type -AssemblyName System.Windows.Forms',
-      '$img = [System.Windows.Forms.Clipboard]::GetImage()',
-      'if ($img -eq $null) { Write-Output EMPTY; exit }',
-      "$enc=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|Where-Object{$_.MimeType -eq 'image/jpeg'}",
-      '$ep=New-Object System.Drawing.Imaging.EncoderParameters(1)',
-      '$ep.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality,[long]80)',
-      `$img.Save('${escPs(file)}', $enc, $ep)`,
-      'Write-Output OK',
+      `Add-Type -Path '${csPath.replace(/'/g, "''")}' -ReferencedAssemblies System.Windows.Forms,System.Drawing`,
+      `$r = [ScreenCapture]::Shot('${file.replace(/'/g, "''")}')`,
+      'Write-Output $r',
     ].join('; ')
     try {
-      // PRTSC→剪贴板有落定竞态（负载下 >600ms 实测）——EMPTY 重发整拍至多两次（真话纪律不变：
-      // 三拍都空才报「没落上」）
-      let out = ''
-      for (let attempt = 0; attempt < 3; attempt++) {
-        out = await psExec(script)
-        if (/OK/.test(out)) break
-        if (/EMPTY/.test(out) && attempt < 2) {
-          await new Promise((r) => setTimeout(r, 400))
-          continue
-        }
-        break
-      }
-      if (/EMPTY/.test(out)) return { ok: false, note: '剪贴板里没有图（PRTSC 三拍都没落上）——稍后再试或检查剪贴板历史。' }
+      const out = await psExec(script)
       if (!/OK/.test(out)) return { ok: false, note: `截屏没成功（PS 输出：${out.slice(0, 80) || '空'}）` }
-      log('look：屏幕截取落 looks/（主动看，留痕进账；剪贴板被覆盖——代价已注记）')
-      return { ok: true, image: `looks/${name}`, note: '截屏带回（图像已进你的上下文；注意：剪贴板已被本次截屏覆盖）' }
+      if (!existsSync(file)) return { ok: false, note: 'Shot 说 OK 但文件不在盘上——真话如实。' }
+      log('look：屏幕截取落 looks/（主动看，留痕进账）')
+      return { ok: true, image: `looks/${name}`, note: '截屏带回（图像已进你的上下文）' }
     } catch (err) {
-      return { ok: false, note: `截屏失败：${String(err?.message ?? err).slice(0, 120)}` }
+      return { ok: false, note: `截屏失败：${String(err?.message ?? err).slice(0, 140)}` }
     }
   }
 

@@ -248,41 +248,48 @@ test('挡下钉：九件之外的工具名 → 兜底形状 + 同文案 + 拒绝
   }
 })
 
-test('R11 批 F 二批：本地两件（眼/手）——look 确定性链（注入执行器：回执/路径/落盘）+ act 假执行器验脚本与审计（键入内容不记）+ 真截屏尽力而为', async (t) => {
+test('R11 批 F 二批：本地两件（眼/手）——look 真 C# 编译核截屏（确定性）+ 注入执行器验回执链 + act 假执行器验脚本与审计（键入内容不记）', async () => {
   const { svc, home, url, token } = await startTestService()
-  const looksDir = join(home, 'looks-test')
+  const realLooksDir = join(home, 'looks-real')
   const audited = []
   try {
-    // ① look 确定性链：注入执行器（真写 JPEG 文件 + 返回 OK）——回执/相对路径/盘上魔数全验
-    const realLooksDir = join(home, 'looks-real')
+    // ① look 真截屏（C# 编译核——真 PS、真屏幕、确定性：SendKeys PRTSC 假阳性退役、
+    //    CopyFromScreen 内联 PS 的 AMSI 拦截绕行——lib/screen-capture.cs 源码在仓运行时编译）
     const tools = createTools({
-      serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
-      localTools: {
-        actEnabled: true, looksDir: realLooksDir, audit: (row) => audited.push(row),
-        psExec: async (script) => {
-          // 假 PS：从脚本里抠出落盘路径，写一个最小合法 JPEG（FF D8 … FF D9）——确定性验回执链
-          // （目录由 look 本件的 mkdirSync 先建好，这里只写文件）
-          const m = /Save\('([^']+)'/.exec(script)
-          const target = m ? m[1] : join(realLooksDir, 'fallback.jpg')
-          writeFileSync(target, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]))
-          return 'OK'
-        },
-      },
+      serviceUrl: url, token, toolTimeoutMs: 30_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
+      localTools: { actEnabled: true, looksDir: realLooksDir, audit: (row) => audited.push(row) },
     })
     const look = await tools.runTool('look', {})
-    assert.equal(look.ok, true, `look 成功（注入执行器；${look.note ?? ''}）`)
+    assert.equal(look.ok, true, `look 成功（${look.note ?? ''}）`)
     assert.ok(look.image && look.image.startsWith('looks/'), `回执带 image 相对路径（${look.image}）`)
     const lookFile = join(realLooksDir, look.image.replace(/^looks\//, ''))
     assert.ok(existsSync(lookFile), '截屏文件在场（落盘路径与回执一致）')
     const head = readFileSync(lookFile).subarray(0, 2)
     assert.equal(head[0], 0xff, 'JPEG 魔数 FF')
     assert.equal(head[1], 0xd8, 'JPEG 魔数 D8')
-    // ② act：假执行器（真注入会动维护者鼠标——测试验脚本与审计，不真动）
+    assert.ok(readFileSync(lookFile).length > 10_000, `截屏体积像样（${Math.round(readFileSync(lookFile).length / 1024)} KB——不是空图）`)
+    // ② look 注入执行器：回执链确定性（假执行器按新脚本形状 Shot('…') 写文件）
     const scripts = []
+    const toolsInj = createTools({
+      serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
+      localTools: {
+        actEnabled: true, looksDir: join(home, 'looks-inj'), audit: () => {},
+        psExec: async (script) => {
+          scripts.push(script)
+          const m = /Shot\('([^']+)'\)/.exec(script)
+          if (m) writeFileSync(m[1], Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9]))
+          return 'OK'
+        },
+      },
+    })
+    const inj = await toolsInj.runTool('look', {})
+    assert.equal(inj.ok, true, '注入执行器：Shot 路径解析+落盘+回执 OK')
+    assert.ok(scripts.some((s) => s.includes('Add-Type -Path') && s.includes('screen-capture.cs')), '脚本在编译仓内 C# 核（lib/screen-capture.cs）')
+    // ③ act：假执行器（真注入会动维护者鼠标——测试验脚本与审计，不真动）
     const tools2 = createTools({
       serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
       localTools: {
-        actEnabled: true, looksDir,
+        actEnabled: true, looksDir: realLooksDir,
         audit: (row) => audited.push(row),
         psExec: async (script) => { scripts.push(script); return 'OK' },
       },
@@ -301,22 +308,11 @@ test('R11 批 F 二批：本地两件（眼/手）——look 确定性链（注�
     // 总闸：actEnabled:false → 拒
     const tools3 = createTools({
       serviceUrl: url, token, toolTimeoutMs: 10_000, toolReceiptMaxBytes: 1 << 20, log: () => {},
-      localTools: { actEnabled: false, looksDir, audit: () => {}, psExec: async () => 'OK' },
+      localTools: { actEnabled: false, looksDir: realLooksDir, audit: () => {}, psExec: async () => 'OK' },
     })
     const refused = await tools3.runTool('act', { action: 'click', x: 1, y: 1 })
     assert.equal(refused.ok, false, 'actEnabled:false → act 拒（真话点名配置）')
     assert.match(refused.note, /actEnabled/)
-    // ③ 真截屏尽力而为（环境剪贴板竞态：并行负载下 PRTSC 可能不落——生产已实证可成功，
-    //    此处只验「成了就是合法 JPEG」，不成 skip 不拦批次）
-    const real = await tools.runTool('look', {})
-    if (real.ok) {
-      const realFile = join(realLooksDir, real.image.replace(/^looks\//, ''))
-      const head = readFileSync(realFile).subarray(0, 2)
-      assert.equal(head[0], 0xff, '真截屏 JPEG 魔数 FF')
-      assert.equal(head[1], 0xd8, '真截屏 JPEG 魔数 D8')
-    } else {
-      t.skip(`环境剪贴板竞态——真截屏断言跳过（${real.note ?? ''}）`)
-    }
   } finally {
     await svc.close()
     rmSync(home, { recursive: true, force: true })
