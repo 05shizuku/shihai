@@ -1,5 +1,5 @@
 @echo off
-title 识海监督器 - 服务12741 + 壳12742 + 桥
+title Shihai Supervisor - svc12741 + shell12742 + bridge
 cd /d %~dp0
 rem R11 family launcher: this console shows the supervisor's live status (start/restart/heartbeat).
 rem The supervisor dual-writes its log to supervisor-stdout.log (post-mortem) AND this console.
