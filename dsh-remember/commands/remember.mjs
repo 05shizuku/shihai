@@ -20,6 +20,8 @@
  */
 
 import { appendJsonLine } from '../../core/protocol/io.js'
+import { join } from 'node:path'
+import { conflictHeuristic, createAdjudicationLedger } from '../lib/adjudication.js'
 import {
   KIND_LABEL,
   UNSETTLED_SLOTS,
@@ -79,6 +81,52 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     throw new Error('createRememberCommands：emo 必填注入（emotionState 单实现）')
   }
   const { currentAudience, originOfTurn } = ledger
+  // R13.2：锚点冲突裁决账（独立 append-only 审计账）——dir 从账本家推导
+  const adjudicationDir = book.files && book.files.lines ? join(book.files.lines, '..') : null
+  const adjudicationLedger = adjudicationDir
+    ? createAdjudicationLedger({
+    dir: adjudicationDir,
+    log,
+    now,
+    // 节点变更执行器（幂等）：replace=旧锚 superseded+挑战者挂锚；split=旧锚退位+两条条件化新节点；keep=零节点变更
+    execute: ({ decision, record }) => {
+      const anchor = book.nodes.find((n) => n.id === record.anchorId)
+      const challenger = book.nodes.find((n) => n.id === record.challengerId)
+      if (decision === 'keep_anchor') return true // 零节点变更（挑战者已在旁边）
+      if (!anchor || !challenger) return false
+      if (decision === 'replace_anchor') {
+        anchor.superseded = true
+        anchor.supersededAt = now()
+        anchor.supersededBy = challenger.id
+        challenger.anchor = true
+        challenger.anchorWhy = challenger.anchorWhy || ('替换锚 ' + anchor.id + '：' + (record.anchorText ?? '').slice(0, 60))
+        return true
+      }
+      if (decision === 'split_memory') {
+        // 两条条件化新节点（条件在正文可见；replaces 关联旧锚——历史可追溯）
+        anchor.superseded = true
+        anchor.supersededAt = now()
+        anchor.supersededBy = 'split:' + record.eventId
+        const conds = (record.meta && record.meta.splitConditions) || ['条件A（由裁决者补全）', '条件B（由裁决者补全）']
+        const mkSplit = (cond, srcText, tag) => ({
+          id: 'r_' + now().toString(36) + '_' + tag,
+          at: now(),
+          kind: anchor.kind || 'fact',
+          weight: anchor.weight || 0.5,
+          text: (srcText || '') + '（适用条件：' + cond + '）',
+          tags: (anchor.tags || []).concat(['split']),
+          replaces: [anchor.id],
+          verificationStatus: 'unchecked',
+          origin: 'self',
+        })
+        const na = mkSplit(conds[0], anchor.anchorText || anchor.text || '', 'a')
+        const nb = mkSplit(conds[1], record.challengerText || '', 'b')
+        book.nodes.push(na, nb)
+        return true
+      }
+      return false
+    },
+  }) : null
 
   function findNode(id) {
     const key = String(id ?? '').trim()
@@ -124,6 +172,31 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     }
     log(`验证状态迁移：${target.id} ${from}→${to}（${reason.slice(0, 60)}）`)
     return { ok: true, id: target.id, note: `验证状态 ${from}→${to}（原因已留痕）。` }
+  }
+  // R13.2（裁决执行·双轨）：{adjudication_id, adjudication_decision} 显式裁决——
+  // 约束：replace 只认 verified 挑战者（unchecked/unverified 不得替换锚）；split 需双条件输入。
+  if (args?.adjudication_id && args?.adjudication_decision) {
+    const dec = String(args.adjudication_decision).trim()
+    const rec = adjudicationLedger.get(String(args.adjudication_id))
+    if (!rec) return { ok: false, id: '', note: `裁决事件不存在（${args.adjudication_id}）。` }
+    // 约束 2：挑战者验证状态决定裁决权限
+    if (dec === 'replace_anchor' && (rec.challengerStatus ?? 'unchecked') !== 'verified') {
+      return { ok: false, id: rec.eventId, note: `挑战者状态为 ${rec.challengerStatus ?? 'unchecked'}——不得作为替换依据（约束 2：只有 verified 可进入替换裁决）。` }
+    }
+    if (dec === 'split_memory') {
+      const conds = [String(args.split_condition_a ?? '').trim(), String(args.split_condition_b ?? '').trim()]
+      if (!conds[0] || !conds[1]) return { ok: false, id: rec.eventId, note: 'split_memory 需要两条适用条件（split_condition_a/b）——拆分不留条件等于丢历史。' }
+      rec.meta = { ...(rec.meta ?? {}), splitConditions: conds }
+    }
+    const r = adjudicationLedger.adjudicate(String(args.adjudication_id), {
+      decision: dec,
+      adjudicator: String(args.adjudicator ?? 'amikar'),
+      reason: String(args.reason ?? ''),
+      evidence: Array.isArray(args.evidence_refs) ? args.evidence_refs.map(String) : [],
+      meta: dec === 'split_memory' ? { splitConditions: [String(args.split_condition_a ?? '').trim(), String(args.split_condition_b ?? '').trim()] } : null,
+    })
+    if (!r.ok) return { ok: false, id: rec.eventId, note: '裁决未生效：' + (r.why ?? '') }
+    return { ok: true, id: rec.eventId, note: `裁决 ${dec} 已执行（裁决者 ${args.adjudicator ?? 'amikar'}，节点变更幂等完成）。` }
   }
     // R5 批 P②-B（契约 6/L155「入库前剥掉包裹标签」）：写侧剥标签的总闸口——主路 makeNode、
     // curiosity/habit/skill 重复路与四条原话层留痕行吃的全是这个 text 变量，此处剥一次全覆盖。
@@ -471,6 +544,15 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
           anchorNotes.push('挂锚：三年问答了，这条现在替这个槽说话')
         } else if (existing) {
           anchorNotes.push(`这个槽有锚在位（${existing.id}）：这条没挂锚，记在旁边，不顶锚`)
+      // R13.2：冲突启发——同槽+文本重叠 = 冲突候选 → 入待裁决账（不是替换授权）
+      const heurSelf = conflictHeuristic(existing.text, node.text)
+      if (heurSelf.candidate) {
+        const det = adjudicationLedger.detect({ anchorId: existing.id, challengerId: node.id, anchorText: existing.text, challengerText: node.text, challengerStatus: node.verificationStatus ?? 'unchecked', ruleHits: heurSelf.shared, meta: { kind: 'self', slot: node.slot } })
+        if (det.created) {
+          node.adjudicationPending = det.eventId
+          anchorNotes.push('冲突候选已入待裁决账（' + det.eventId + '）——裁决前互不覆盖')
+        }
+      }
         }
       }
       // 顶位门（whale-card P0-2）：槽里在位的比这条重、又没带 confirmed → 不硬顶，
@@ -519,6 +601,15 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
           `这个人的画像已有锚「${existing.text.slice(0, 40)}」（${existing.id}）——一个人最多一条锚；` +
             '要换锚先让她点头，再带 replace_anchor=true + 三年问',
         )
+        // R13.2：person 同款冲突启发（同 context 结构性保证 + 文本重叠 = 候选）
+        const heurPerson = conflictHeuristic(existing.text, node.text)
+        if (heurPerson.candidate) {
+          const det = adjudicationLedger.detect({ anchorId: existing.id, challengerId: node.id, anchorText: existing.text, challengerText: node.text, challengerStatus: node.verificationStatus ?? 'unchecked', ruleHits: heurPerson.shared, meta: { kind: 'person', context: node.context } })
+          if (det.created) {
+            node.adjudicationPending = det.eventId
+            anchorNotes.push('冲突候选已入待裁决账（' + det.eventId + '）——裁决前互不覆盖')
+          }
+        }
       } else {
         node.anchor = wantAnchor
         if (replaces) {
@@ -677,5 +768,5 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     }
   }
 
-  return { remember }
+  return { remember, adjudicationLedger }
 }
