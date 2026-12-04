@@ -166,15 +166,17 @@ test('激活度：凸组合落在 [0,1]，按住的直接 -1，刚写的重条�
 
 test('rankNodes 吃 scoreOf：换成分数函数排名就跟着换，不给就用老 score', () => {
   const nodes = [
-    { id: 'old', kind: 'fact', weight: 0.9, at: NOW - 3 * DAY, lastAt: NOW - 3 * DAY, tags: [], text: '老的重的', changes: 'x' },
-    { id: 'new', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: '新的轻的', changes: 'x' },
+    // R13.1：old=verified（有证据的重条）、new=unchecked（刚写的未核验轻条）——
+    // 设计核心场景：verified 压过 unchecked，即使后者更新（这正是验证乘子的意义）
+    { id: 'old', kind: 'fact', weight: 0.9, at: NOW, lastAt: NOW, tags: [], text: '老的重的', changes: 'x', verificationStatus: 'verified' },
+    { id: 'new', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: '新的轻的', changes: 'x', verificationStatus: 'unchecked' },
   ]
   const legacy = rankNodes(nodes, NOW, { limit: 2 })
   assert.equal(legacy[0].node.id, 'old') // 老 score：分量主导
   // 倒过来打分 → 排名跟着倒
   const reversed = rankNodes(nodes, NOW, { limit: 2, scoreOf: (n, t) => -rankNodes([n], t)[0].score })
   assert.equal(reversed[0].node.id, 'new')
-  // 激活度注入：新近抬刚写的轻条，但压不过老的重条（这正是 0.45/0.15 那笔账）
+  // 激活度注入：verified 重条压过 unchecked 轻条（验证乘子的设计意图——unchecked 0.9 分量只算 0.63）
   const act = rankNodes(nodes, NOW, {
     limit: 2,
     scoreOf: (n, t) => activationOf(n, t, { events: [] }).activation,
@@ -243,8 +245,9 @@ test('违熏不进复现轴：activationOf 的 ctx 里没有违熏，激活度�
   const n = { id: 'r1', hits: 0, touches: [], tags: [], text: 'x', weight: 0.5, at: NOW, lastAt: NOW }
   const a = activationOf(n, NOW, { events: [] })
   assert.equal(a.axes.repeat, 0)
-  assert.ok(Math.abs(a.activation - (0.45 * a.axes.weight + 0.15 * a.axes.recency + 0.25 * a.axes.fit)) < 1e-9,
-    '激活度 = 三路和（repeat 为 0）—— 违熏不参与')
+  // R13.1：验证系数进 weight 贡献（缺字段=unchecked→×0.7）——违熏依然不在任何一路里
+  assert.ok(Math.abs(a.activation - (0.45 * a.axes.weight * 0.7 + 0.15 * a.axes.recency + 0.25 * a.axes.fit)) < 1e-9,
+    '激活度 = 三路和×验证系数（repeat 为 0）—— 违熏不参与')
 })
 
 test('违熏不进 repeatAxis：repeatAxis 只吃 hits/touches/peers/echoes 四样（2026-11-16）', () => {
@@ -263,13 +266,13 @@ test('待众缘：无 conditions 的 ctx 与旧结果逐位一致（底座不动
   const bare = activationOf(node, NOW)
   assert.equal(withUndefined.activation, without.activation, 'ctx.conditions 显式 undefined 与不给逐位一致')
   assert.equal(bare.activation, without.activation, '连 ctx 都不给也一样')
-  // 逐位 = 就是 ADR-0002 那笔凸组合
+  // 逐位 = 就是 ADR-0002 那笔凸组合 ×R13.1 验证系数（缺字段=unchecked→weight 贡献 ×0.7）
   const convex =
-    ACTIVATION_AXES.weight * without.axes.weight +
+    ACTIVATION_AXES.weight * without.axes.weight * 0.7 +
     ACTIVATION_AXES.recency * without.axes.recency +
     ACTIVATION_AXES.fit * without.axes.fit +
     ACTIVATION_AXES.repeat * without.axes.repeat
-  assert.ok(Math.abs(without.activation - Math.max(0, Math.min(1, convex))) < 1e-12, `结果就是凸组合本身：${without.activation} vs ${convex}`)
+  assert.ok(Math.abs(without.activation - Math.max(0, Math.min(1, convex))) < 1e-12, `结果就是凸组合×验证系数：${without.activation} vs ${convex}`)
   // conditions 在场但一条缘都不中 → 同样不动底座
   const empty = activationOf(node, NOW, { events: [], conditions: { tone: 'calm', deepnight: false, recentRecalls: new Map(), bodyWords: [] } })
   assert.equal(empty.activation, without.activation)
@@ -311,8 +314,9 @@ test('待众缘：sealed 直接 -1，不吃跃升', () => {
 })
 
 test('待众缘：clamp [0,1]——底座顶格时跃升不越界', () => {
-  // 刚写下的重条 + 4 次 hits + 事件池同题：底座 ~0.86，三缘再跃 +0.18 越过 1，必须被 clamp 回 1
-  const hot = { id: 'h', kind: 'decision', weight: 1, at: NOW, lastAt: NOW, tags: [], text: '肚子有点饿', changes: 'x', hits: 4, moodAt: { dominant: 'warm' } }
+  // 刚写下的重条 + 4 次 hits + 事件池同题：底座顶格（verified 才能顶到 1——unchecked×0.7 顶不上去），
+  // 三缘再跃 +0.18 越过 1，必须被 clamp 回 1
+  const hot = { id: 'h', kind: 'decision', weight: 1, at: NOW, lastAt: NOW, tags: [], text: '肚子有点饿', changes: 'x', hits: 4, moodAt: { dominant: 'warm' }, verificationStatus: 'verified' }
   const conditions = { tone: 'warm', bodyWords: ['此刻有点饿'], recentRecalls: new Map([['h', NOW - MIN]]) }
   const base = activationOf(hot, NOW, { events: [{ id: 'e1', text: '肚子有点饿' }] })
   assert.ok(base.activation < 1, `底座未封死：${base.activation}`)

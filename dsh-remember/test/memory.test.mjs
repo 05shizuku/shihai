@@ -73,13 +73,17 @@ test('越重的淡得越慢', () => {
 })
 
 test('刚写下的是满值，放久了会掉但不会掉成零', () => {
+  // R13.1：缺字段=unchecked→×0.7——刚写下的 unchecked 满分量 = 0.8×0.7 ≈ 0.56
   const fresh = { weight: 0.8, lastAt: NOW }
   const old = { weight: 0.8, lastAt: NOW - 60 * DAY }
   const a = score(fresh, NOW)
   const b = score(old, NOW)
-  assert.ok(a >= 0.79, `刚写下的该接近 0.8，实际 ${a}`)
+  assert.ok(a >= 0.55 && a <= 0.57, `刚写下的 unchecked 该在 0.7 档（0.8×0.7≈0.56），实际 ${a}`)
   assert.ok(b < a * 0.7, `两个月前写的该明显掉下去，实际 ${b}`)
   assert.ok(b > 0, '淡不等于删，分数不该变负或归零')
+  // R13.1 对照：verified 的同一条不受 0.7 系数影响（满值语义归 verified）
+  const freshVerified = { weight: 0.8, lastAt: NOW, verificationStatus: 'verified' }
+  assert.ok(score(freshVerified, NOW) >= 0.79, 'verified 刚写下的仍接近 0.8（不受未核验降权）')
 })
 
 test('按住的条不参与排名', () => {

@@ -54,6 +54,31 @@ export const ECHO_TAU_MS = 14 * 24 * 60 * 60 * 1000
  */
 export const ECHO_WINDOW_MS = 3 * ECHO_TAU_MS
 
+/**
+ * R13.1（记忆验证状态·P0）：三态可信度——设计书 §2。
+ *   unchecked = 尚未核验（缺省，旧数据读时派生）；verified = 有证据支持；
+ *   unverified = 已发现不可靠或冲突（【存疑】隔离，不参与正常竞争）。
+ * 乘子作用点：weight 轴的**贡献**（effectiveWeight = weightAxis × 乘子）——原始 weightAxis
+ * 与记忆正文零改动（设计书 §2.3 要求 1/2）。unverified 的主闸在 rankNodes/searchNodes 的
+ * 候选过滤（隔离区），这里的 0 乘子是兜底（即使漏过滤也不得分）。
+ */
+export const VERIFICATION_STATUSES = Object.freeze(['unchecked', 'verified', 'unverified'])
+export const VERIFICATION_MULTIPLIER = Object.freeze({
+  verified: 1.0,
+  unchecked: 0.7, // 初始实验值（设计书 §2.3）：0.7 不是不可变常量，调整必须过离线样本
+  unverified: 0.0,
+})
+
+/** 节点的验证状态（读时派生：旧数据缺字段 = unchecked——向后兼容缺省，零迁移写入）。 */
+export function verificationStatusOf(node) {
+  const s = String(node?.verificationStatus ?? '').trim()
+  return VERIFICATION_STATUSES.includes(s) ? s : 'unchecked'
+}
+
+export function verificationMultiplierOf(node) {
+  return VERIFICATION_MULTIPLIER[verificationStatusOf(node)] ?? 0.7
+}
+
 const MINUTE_MS = 60 * 1000
 
 /**
@@ -168,8 +193,11 @@ export function activationOf(node, now, ctx = {}) {
       ctx.echoes && typeof ctx.echoes.get === 'function' ? ctx.echoes.get(node.id) || 0 : 0,
     ),
   }
+  // R13.1：验证系数作用于 weight 轴贡献（effectiveWeight = weightAxis × 乘子）——
+  // 原始 weightAxis 在 axes 里保持原值（观测面不撒谎），乘子只进竞争分。
+  const vMult = verificationMultiplierOf(node)
   let activation =
-    ACTIVATION_AXES.weight * axes.weight +
+    ACTIVATION_AXES.weight * (axes.weight * vMult) +
     ACTIVATION_AXES.recency * axes.recency +
     ACTIVATION_AXES.fit * axes.fit +
     ACTIVATION_AXES.repeat * axes.repeat
@@ -177,7 +205,7 @@ export function activationOf(node, now, ctx = {}) {
   if (ctx.conditions && typeof ctx.conditions === 'object') {
     activation += conditionRise(node, ctx.conditions)
   }
-  return { activation: Math.max(0, Math.min(1, activation)), axes }
+  return { activation: Math.max(0, Math.min(1, activation)), axes, verification: verificationStatusOf(node), verificationMultiplier: vMult }
 }
 
 // ---------------------------------------------------------------- 待众缘（识海路线图五，2026-11-28 拍板）

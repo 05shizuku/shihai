@@ -10,6 +10,7 @@
 export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person']
 
 import { rankByQuery, MIN_RELEVANCE } from './search.js'
+import { verificationMultiplierOf, verificationStatusOf } from './activation.js'
 
 export const KIND_LABEL = {
   fact: '事实',
@@ -166,23 +167,26 @@ export function decayFactor(weight, lastAt, now, kind = '') {
  *  分数就回来 —— 账本本身不动，同一天重放永远同一个结果。 */
 export function score(node, now) {
   if (!node || isSealed(node, now)) return -1
+  // R13.1：验证系数只进最终分（原始 weight/decay 零改动；unverified 主闸在候选过滤）
+  const vMult = verificationMultiplierOf(node)
   // R10B-02（P0-4）：挂锚不衰减（与 selfWeight / activation.weightAxis 同一口径）——锚替身份说话，不随日子淡出。
   const decay = node.anchor ? 1 : decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
   const touches = Array.isArray(node.touches) ? node.touches.length : 0
   const touch = Math.min(1, touches / 4)
   const base = clampWeight(node.weight) * (0.55 + 0.45 * decay)
-  return Math.max(0, Math.min(1.5, base + 0.15 * touch))
+  return Math.max(0, Math.min(1.5, (base + 0.15 * touch) * vMult))
 }
 
 /**
  * 排名。scoreOf 可以换掉给分函数（激活度从这儿注入进来）——
  * 不给就用老 score：分量主导、淡到一半还剩六成、碰过几次的再加一点。
  */
-export function rankNodes(nodes, now, { limit = 3, includeSealed = false, kind = '', scoreOf, byId } = {}) {
+export function rankNodes(nodes, now, { limit = 3, includeSealed = false, includeUnverified = false, kind = '', scoreOf, byId } = {}) {
   const rank = typeof scoreOf === 'function' ? scoreOf : score
   const dir = byId || indexNodes(nodes)
   const list = (Array.isArray(nodes) ? nodes : [])
     .filter((n) => n && (includeSealed || !isSealed(n, now, dir)))
+    .filter((n) => (includeUnverified || verificationStatusOf(n) !== 'unverified')) // R13.1：【存疑】隔离——unverified 不进正常竞争
     .filter((n) => (kind ? normKind(n.kind) === kind : true))
   const scored = list.map((n) => ({ node: n, score: rank(n, now) }))
   scored.sort((a, b) => b.score - a.score || (Number(b.node.at) || 0) - (Number(a.node.at) || 0))
@@ -1417,11 +1421,12 @@ export function renderCuriositySection(
 export function searchNodes(
   nodes,
   query,
-  { limit = 5, now = Date.now(), scoreOf, byId, includeSealed = false, filter = null } = {},
+  { limit = 5, now = Date.now(), scoreOf, byId, includeSealed = false, includeUnverified = false, filter = null } = {},
 ) {
   const q = cleanText(query, 200).toLowerCase()
   const dir = byId || indexNodes(nodes)
   const list = (Array.isArray(nodes) ? nodes : []).filter((n) => n && (includeSealed || !isSealed(n, now, dir)))
+    .filter((n) => (includeUnverified || verificationStatusOf(n) !== 'unverified')) // R13.1：【存疑】隔离——unverified 不进正常竞争
   if (!q) return rankNodes(list, now, { limit, scoreOf, byId: dir })
   const rank = typeof scoreOf === 'function' ? scoreOf : score
   // 相关度交给检索内核（BM25F + trigram + 口语词对）：
