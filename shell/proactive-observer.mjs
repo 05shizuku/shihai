@@ -149,8 +149,9 @@ export function createObserver({ cfg = {}, sessions = null, service = null, log 
     const targetScene = resolveTargetScene()
     const mem = await scanMemory(targetScene)
     const ses = targetScene ? scanSession(targetScene) : { candidates: [], observations: [{ source: 'session', why: '目标册解析不出——不生成可执行意图（A7）' }], skipped: [] }
-    // body 源：阶段 B 纯观察零意图（§5.3 验收钉 A3 的实现面——这里连事件流都不读，只声明立场）。
-    const bodyNote = 'body 源：纯观察零意图（只有身体波动没有具体理由，不生成联系意图——§5.3）'
+    // body 源：**阶段 B 暂不接入**（二轮终审 P2 拍板：保持身体核隔离优先于名义观察）——
+    // 不读身体事件流/状态，零意图、零写核；阶段 C/E 评审决定是否接只读数据源。
+    const bodyNote = 'body 源：暂不接入（阶段 B 范围决策）——零意图、零写核、不读身体数据；只有身体波动没有具体理由不生成联系意图（§5.3）'
     return {
       candidates: [...mem.candidates, ...ses.candidates],
       observations: [...mem.observations, ...ses.observations, { source: 'body', why: bodyNote }],

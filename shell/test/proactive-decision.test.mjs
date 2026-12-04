@@ -84,3 +84,40 @@ test('阶段 B 终点：approve 的决策对象只带 result/reasonCodes/notBefo
   assert.ok(keys.includes('intentId') && keys.includes('result') && keys.includes('policyVersion'))
   assert.ok(!keys.includes('deliver') && !keys.includes('send') && !keys.includes('delivery'), '决策对象不含任何投递面（约束 B 的形状证据）')
 })
+
+
+test('窗口 fail-closed：非法开始时间 → defer（绝不跳过时段闸）', () => {
+  const d = createDecision({ cfg: { ...CFG_OK, allowedWindow: { start: '25:99', end: '23:30' } } })
+  const r = d.decide(INTENT(), { evidenceOk: true })
+  assert.equal(r.result, 'defer', '垃圾开始时间不能放行')
+  assert.ok(r.reasonCodes.includes('invalid_allowed_window'))
+})
+
+test('窗口 fail-closed：非法结束时间 → defer', () => {
+  const d = createDecision({ cfg: { ...CFG_OK, allowedWindow: { start: '07:30', end: 'abc' } } })
+  const r = d.decide(INTENT(), { evidenceOk: true })
+  assert.equal(r.result, 'defer')
+  assert.ok(r.reasonCodes.includes('invalid_allowed_window'))
+})
+
+test('窗口 fail-closed：空窗口（两端缺失）→ defer', () => {
+  const d = createDecision({ cfg: { ...CFG_OK, allowedWindow: {} } })
+  const r = d.decide(INTENT(), { evidenceOk: true })
+  assert.equal(r.result, 'defer')
+  assert.ok(r.reasonCodes.includes('invalid_allowed_window'))
+})
+
+test('跨午夜合法窗：23:00 在 22:00-06:00 窗内 → 走 approve 路径（合法跨午夜窗不误伤）', () => {
+  const fixedNow = new Date('2026-12-04T23:00:00')
+  const d = createDecision({ cfg: { ...CFG_OK, allowedWindow: { start: '22:00', end: '06:00' } }, now: () => fixedNow.getTime() })
+  const r = d.decide(INTENT(), { evidenceOk: true })
+  assert.equal(r.result, 'approve', '合法跨午夜窗内的时刻正常放行')
+})
+
+test('跨午夜合法窗：12:00 在 22:00-06:00 窗外 → defer', () => {
+  const fixedNow = new Date('2026-12-04T12:00:00')
+  const d = createDecision({ cfg: { ...CFG_OK, allowedWindow: { start: '22:00', end: '06:00' } }, now: () => fixedNow.getTime() })
+  const r = d.decide(INTENT(), { evidenceOk: true })
+  assert.equal(r.result, 'defer')
+  assert.ok(r.reasonCodes.includes('outside_allowed_window'))
+})

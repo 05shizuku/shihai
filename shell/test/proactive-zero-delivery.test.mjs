@@ -1,10 +1,12 @@
 /**
- * proactive-zero-delivery.test.mjs —— 零外发独立硬验收（R12 批 B·评审约束 B）：
- * 即使 decision=approve，观察模式下真实桥投递调用次数也必须为零——
- * 断言打在**桥的投递 spy**上（不是只检查 deliveryEnabled=false）。
+ * proactive-zero-delivery.test.mjs —— 结构性零投递测试（R12 批 B·评审约束 B·终审改名版）。
  *
- * 构造：真 observer（有候选）+ 真 intent 账 + 真 decision（approve）+ 真 audit + **假桥**（deliver 计数器）。
- * 管线跑完：候选被发现 → intent 落账 → decision=approve → **bridge.deliver 调用 0 次**。
+ * 诚实口径（二轮终审 P1 修 2）：阶段 B 的结构里**不存在投递面**——没有 delivery 模块、
+ * 没有可注入的真实投递边界，所以本测试不声称「桥 spy 实测」，改证两件结构事实：
+ *   ①管线终点 = 意图状态迁移（approve 的唯一效果是 status 变化 + 审计行，delivery 字段保持 null）；
+ *   ②管线对象图无投递能力（intent/decision/audit/observer 四对象的公开方法清单里没有任何
+ *     能触达 QQ 的成员——投递能力在桥里，桥不在本管线任何一环）。
+ * 阶段 C 接入真投递面时，本测试升级为「真边界注入 spy」版（届时才有资格叫桥实测）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,10 +22,11 @@ function tempDir() {
   return mkdtempSync(join(tmpdir(), 'shihai-proactive-'))
 }
 
-test('零外发硬验收：approve 之后桥的投递调用次数 = 0（spy 断言，非配置声明）', async () => {
+test('结构性零投递：approve 终点=意图状态迁移（管线对象图无投递能力——诚实版，非桥 spy 实测）', async () => {
   const dir = tempDir()
   try {
-    // 假桥：投递计数器（阶段 C 会接真投递面；B 阶段这个 spy 必须永远 0）
+    // 哨兵计数器（诚实版）：它不接任何管线——零调用是**结构事实**（B 无投递面）而非「spy 被绕过」。
+    // 保留计数器作为哨兵：若未来有人在管线里私接投递，本测试的补充断言（管线对象图无投递方法）会红。
     const bridgeSpy = { deliverCalls: 0, deliver: async () => { bridgeSpy.deliverCalls += 1; return { ok: true } } }
 
     const sessions = {
@@ -57,8 +60,15 @@ test('零外发硬验收：approve 之后桥的投递调用次数 = 0（spy 断�
       }
     }
 
-    // —— 硬验收断言 ——
-    assert.equal(bridgeSpy.deliverCalls, 0, '桥投递调用次数必须为零（约束 B 独立断言）')
+    // —— 硬验收断言（结构性）——
+    assert.equal(bridgeSpy.deliverCalls, 0, '哨兵计数为零（结构事实：无投递面被触达）')
+    // 管线对象图无投递能力：四对象的公开方法/字段里没有任何能触达 QQ 的成员
+    for (const [name, obj] of [['intents', intents], ['decision', decision], ['audit', audit], ['observer', observer]]) {
+      const members = Object.getOwnPropertyNames(Object.getPrototypeOf(obj) ?? {}).concat(Object.keys(obj))
+      for (const m of members) {
+        assert.ok(!/deliver|send|push.*qq|onebot/i.test(m), `${name}.${m} 不应是投递面成员`)
+      }
+    }
     const approved = intents.list({ status: 'approved' })
     assert.ok(approved.length >= 1, 'approve 落在意图账上（观察记录，不进投递）')
     const today = audit.today()

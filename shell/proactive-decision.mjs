@@ -65,10 +65,14 @@ export function createDecision({ cfg = {}, log = () => {}, now = () => Date.now(
     if (mode !== 'observe' && mode !== 'limited') return out('reject', ['unknown_mode'])
     // R1：人工暂停（优先于一切——设计书 §12 紧急暂停优先于队列和重试）。
     if (ctx.paused === true) return out('defer', ['manual_pause'], null)
-    // R2：主动时段窗。
+    // R2：主动时段窗——**fail-closed**（二轮终审 P1）：任一端解析失败（垃圾配置）都不得跳过
+    // 时段闸——安全行为 = defer（意图本身可能没问题，但配置烂的时候不能放行）。
     const startMin = parseHHMM(cfg.allowedWindow?.start)
     const endMin = parseHHMM(cfg.allowedWindow?.end)
-    if (startMin != null && endMin != null) {
+    if (startMin == null || endMin == null) {
+      return out('defer', ['invalid_allowed_window'], null)
+    }
+    {
       const cur = minutesNow(new Date(t))
       const inWindow = startMin <= endMin ? cur >= startMin && cur <= endMin : cur >= startMin || cur <= endMin
       if (!inWindow) return out('defer', ['outside_allowed_window'], nextWindowStart(t, startMin, endMin))

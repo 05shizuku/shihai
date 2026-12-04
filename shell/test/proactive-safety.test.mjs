@@ -6,10 +6,15 @@
  * ④dedupe 同步幂等（create 无 await——单线程内无交错窗口）。
  */
 import test from 'node:test'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { testShellConfig } from './helpers.mjs'
 import { sanitizeConfig } from '../config.mjs'
+
+const TEST_DIR = dirname(fileURLToPath(import.meta.url))
+const SHELL_DIR = dirname(TEST_DIR)
 
 const strip = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
 
@@ -51,7 +56,7 @@ test('焦点2：真实投递入口静态证明——proactive 四模块零投递
 })
 
 test('焦点3：挂载关闭零副作用（源码静态）——构造只在 enabled===true 分支内，else 只留日志', () => {
-  const src = strip(readFileSync('E:/大肥鱼/shihai/shell/server.mjs', 'utf8'))
+  const src = strip(readFileSync(join(SHELL_DIR, 'server.mjs'), 'utf8'))
   // 挂载块的四件构造全部必须在 enabled 分支内（粗粒度断言：else 分支文本里没有 create*)
   const elseIdx = src.indexOf("log('主动子系统挂载位在、未接")
   const ifIdx = src.indexOf('if (proCfg.enabled === true)')
@@ -64,10 +69,10 @@ test('焦点3：挂载关闭零副作用（源码静态）——构造只在 ena
 })
 
 test('焦点4：dedupe 同步幂等——create 无 await（单线程内无交错窗口，同 key 连建两次第二次必拒）', () => {
-  const src = strip(readFileSync('E:/大肥鱼/shihai/shell/proactive-intent.mjs', 'utf8'))
+  const src = strip(readFileSync(join(SHELL_DIR, 'proactive-intent.mjs'), 'utf8'))
   const createBody = src.slice(src.indexOf('function create(d) {'), src.indexOf('function get(id)'))
   assert.ok(!createBody.includes('await '), 'create 无 await（同步临界区——并发扫描下 dedupe 无交错窗口）')
   // 加上 server 侧重入闸的结构证据
-  const serverSrc = strip(readFileSync('E:/大肥鱼/shihai/shell/server.mjs', 'utf8'))
+  const serverSrc = strip(readFileSync(join(SHELL_DIR, 'server.mjs'), 'utf8'))
   assert.ok(serverSrc.includes('proScanning'), '扫描重入闸在位（上一拍没走完本拍跳过）')
 })

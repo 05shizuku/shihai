@@ -5,11 +5,16 @@
  * ③跨册边界覆盖全部来源（session 只扫私聊册 / body 零意图零写核 / 私域证据不出群）。
  */
 import test from 'node:test'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createIntentStore } from '../proactive-intent.mjs'
+
+const TEST_DIR = dirname(fileURLToPath(import.meta.url))
+const SHELL_DIR = dirname(TEST_DIR)
 import { createObserver } from '../proactive-observer.mjs'
 
 function tempDir() {
@@ -48,7 +53,7 @@ test('门槛1：无 urge 灯/无 urgeStatePath/无旧路径挂载——observer 
 
 test('门槛1 结构证据：观察器模块源码零 urge 依赖（不 import parseUrge/不读 urgeStatePath）', async () => {
   const { readFileSync } = await import('node:fs')
-  const raw = readFileSync('E:/大肥鱼/shihai/shell/proactive-observer.mjs', 'utf8')
+  const raw = readFileSync(join(SHELL_DIR, 'proactive-observer.mjs'), 'utf8')
   const src = raw.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n') // 剥注释——依赖看代码不看说明
   assert.ok(!src.includes('parseUrge'), '观察器不 import 灯裁决器')
   assert.ok(!src.includes('urgeStatePath'), '观察器不读灯路径配置')
@@ -137,7 +142,7 @@ test('门槛3a：session 源只扫私聊册——群册的承诺语不产生任�
   assert.equal(scan.candidates.length, 0, '群册承诺语零候选（session 源只认私聊册）')
 })
 
-test('门槛3b：body 源零意图且零写核——扫描前后身体 state.json 字节不变', async () => {
+test('门槛3b：body 源暂不接入（零意图零写核不读数据）——扫描前后身体 state.json 字节不变', async () => {
   const bodyHome = tempDir()
   try {
     const stateFile = join(bodyHome, 'state.json')
@@ -148,7 +153,7 @@ test('门槛3b：body 源零意图且零写核——扫描前后身体 state.jso
     const after = statSync(stateFile).size
     assert.equal(before, after, '身体状态文件零字节变化（body 源纯观察零写核）')
     // 结构证据：观察器源码不 import 身体核、不拿 bodyHome
-    const src = readFileSync('E:/大肥鱼/shihai/shell/proactive-observer.mjs', 'utf8')
+    const src = readFileSync(join(SHELL_DIR, 'proactive-observer.mjs'), 'utf8')
     assert.ok(!src.includes('body-v2'), '观察器不 import 身体核')
     assert.ok(!src.includes('bodyHome'), '观察器不接身体家路径')
   } finally {
