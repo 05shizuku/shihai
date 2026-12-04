@@ -1,0 +1,21 @@
+# R13.2 终审修正（独立验收员低危项②③）：源码文件行尾钉 LF——
+# git archive/checkout 不再产出 CRLF 副本（ZIP 解包 CRLF 曾让机械对拍钉假失败、
+# 哈希表象不一致）。文本文件统一 LF 入库、LF 出库；二进制媒体不受影响。
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.cs text eol=lf
+*.ps1 text eol=lf
+*.gitattributes text eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary
+*.zip binary

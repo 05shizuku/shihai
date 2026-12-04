@@ -80,7 +80,9 @@ export function createAdjudicationLedger({ dir, log = () => {}, now = () => Date
     const all = loadAll()
     const folded = fold(all)
     for (const rec of folded.values()) {
-      if (rec.anchorId === anchorId && rec.challengerId === challengerId && rec.status === 'pending') {
+      // R13.2 终审修正（独立验收员低危项①）：重复检测挡一切未终态（pending/executing）——
+      // 崩溃恢复窗口内同对候选不再建冗余记录；已裁决（adjudicated）的旧候选允许新证据重新触发。
+      if (rec.anchorId === anchorId && rec.challengerId === challengerId && rec.status !== 'adjudicated') {
         return { created: false, eventId: rec.eventId, why: '同锚同挑战者的待裁决记录已存在（约束 4：重复检测）' }
       }
     }
