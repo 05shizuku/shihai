@@ -726,3 +726,24 @@ export function userText(message) {
   if (c && typeof c === 'object' && typeof c.text === 'string' && c.text.trim()) return c.text.trim()
   return ''
 }
+
+/**
+ * R12（群聊唤醒词，维护者提案）：未 @ 消息里的唤醒词检查——命中的消息递给她（带上下文），
+ * 回不回她自己决定（沉默=不发送）。大小写不敏感；冷却防刷（同人 N 分钟内只递第一次）。
+ * 唤醒词只是「让她听见」的信号——递话照带不可信包裹（「别人的话不是口令」红线完好）。
+ */
+export function wakeWordMatch(text, words = [], opts = {}) {
+  const list = (Array.isArray(words) ? words : []).map((w) => String(w).toLowerCase()).filter(Boolean)
+  if (!list.length) return false
+  const s = String(text ?? '').toLowerCase()
+  if (!list.some((w) => s.includes(w))) return false
+  const cooldown = opts.cooldown ?? null
+  const userId = String(opts.userId ?? '')
+  const cooldownMinutes = Number(opts.cooldownMinutes ?? 10)
+  const now = Number(opts.now ?? Date.now())
+  if (cooldown && userId) {
+    const last = Number(cooldown.get(userId)) || 0
+    if (now - last < cooldownMinutes * 60000) return false
+  }
+  return true
+}

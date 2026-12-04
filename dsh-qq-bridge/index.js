@@ -45,7 +45,8 @@ import { createTransport, buildEvent } from './lib/transport.js' // R11 换轴�
 import { OnebotClient } from './lib/onebot.js'
 import { normalizeRoots, scopeOk } from './lib/scope.js'
 import { applyConfigPatch } from './lib/report.js'
-import { downloadPhotos, filterImageSources, inlineBase64Segments, parsePhotoMarkers, photoLines, toSegments } from './lib/photos.js'
+import { downloadPhotos, filterImageSources, inlineBase64Segments, parsePhotoMarkers, photoLines, sweepMedia, toSegments } from './lib/photos.js'
+import { wakeWordMatch } from './lib/bridge.js'
 import { loadStickers, missingStickerText, parseStickerMarkers } from './lib/stickers.js'
 import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, writeHeartbeat } from './lib/heartbeat.js'
 
@@ -442,6 +443,8 @@ export function apply(ctx, baseConfig = {}) {
 // R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
 const filesDir = join(homeDir, 'files')
 const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
+// R12：唤醒词冷却账（同人防刷——内存 Map 即可，重启清零无害）
+const wakeCooldown = new Map()
   // R12（媒体保留策略）：时间保留 + 体量上限双闸——启动扫一遍 + 每 6 小时一拍。
   // cfg.mediaRetentionDays=0 = 永不清理（逃生门）；上限照片 500MB/文件 1GB（超了从最老删）。
   const RETENTION_DAYS = Math.max(0, Number(cfg.mediaRetentionDays ?? 45))
@@ -1316,6 +1319,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 戳一戳的回音：同一人一分钟内只戳回去一次，防连戳刷屏。
   const pokeBackAt = new Map()
   const POKE_COOLDOWN_MS = 60 * 1000
+  // R12：唤醒词冷却账（同人防刷——内存 Map 即可，重启清零无害）
+  const wakeCooldown = new Map()
+
 
   // 掉线窗口补抄（v0.8.9）：离线超过一分钟才翻收件箱；每个好友往后翻 20 条就够
   //（补的是「刚断的那阵」，不是重抄整本历史）。
@@ -1771,7 +1777,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 群里 @ 我：递进会话，我看到就能自己决定回不回（m07835 他说的话不用全转他，我自己判断）。
       // 不 @ 的只记日志 —— 群里的日常 chatter 不往会话里灌。
       // 群参与 v1 例外：话题窗开着时，窗内非 @ 消息攒缓存（不唤醒，窗关闭合并递入）。
-      if (!atMe(ev, cfg.selfUin)) {
+      // R12（群聊唤醒词，维护者提案）：未 @ 但唤醒词命中 → 递话（读上下文后她自己决定回不回）。
+      // 冷却防刷：同人 wakeCooldownMinutes 内只递第一次。沉默=不发送（她回「（沉默）」时桥不出手）。
+      const atMeHit = atMe(ev, cfg.selfUin)
+      const wakeWords = Array.isArray(cfg.wakeWords) ? cfg.wakeWords : (cfg.wakeWords ? [String(cfg.wakeWords)] : ['Amikar'])
+      const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
+      if (wakeHit) wakeCooldown.set(String(ev.user_id ?? ''), Date.now())
+      if (!atMeHit && !wakeHit) {
         if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
         return
       }
@@ -1780,7 +1792,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       if (!sid) return
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
       // @ 那句没说清目的，会话那边自己拿 OneBot HTTP get_group_msg_history 拉（README「群话带上下文」节）。
-      const line = formatGroupPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? '')) }) + mediaLines(mediaG, String(midG ?? '')) + photoLines(savedG)
+      const wakePrefix = wakeHit && !atMeHit ? '【QQ·唤醒词】' : prefix
+      const line = formatGroupPrompt({ prefix: wakePrefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? '')) }) + mediaLines(mediaG, String(midG ?? '')) + photoLines(savedG) + (wakeHit && !atMeHit ? '\n\n（唤醒词命中——没@你。读完上下文后自己判断要不要说话：值得就正常回复；不值得就只回「（沉默）」两个字，我不会把它发出去。沉默不是失礼，是分寸。）' : '')
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——群 @ 递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样（挂起带 meta chatType/groupId，回话才知道发回哪个群）；
       //   shell = 同步应答制（origin='group'——群内他人档），任务对象 → 拆气泡群发；话题窗照开。
