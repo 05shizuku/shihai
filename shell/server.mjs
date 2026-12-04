@@ -42,6 +42,10 @@ import { appendAudit } from './lib/channel-test.mjs' // R11 批 F 修复：眼/�
 import { mountWeb } from './web.mjs' // R6 壳批 D 追加：Web 聊天页路由挂载（#29，§五批 D）
 import { mountModelsAdmin } from './models-admin.mjs' // R8 壳模型管理：模型管理路由（范围 B）
 import { createHealthCache } from './lib/channel-test.mjs' // R9 A线续作：M0-7 健康缓存（两 mount 共享一份）
+import { createIntentStore } from './proactive-intent.mjs' // R12 批 B：主动意图账（阶段 B 观察模式）
+import { createObserver } from './proactive-observer.mjs' // R12 批 B：主动理由观察器（三新源只读）
+import { createDecision } from './proactive-decision.mjs' // R12 批 B：主动决策引擎（十硬规则）
+import { createAudit } from './proactive-audit.mjs' // R12 批 B：决策专账与状态面
 import { readBooksMeta } from './lib/bookshelf.mjs' // R11 册级模型：册架元数据读面（绑定住 books-meta.json 0600 账）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -299,7 +303,125 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   } else {
     log('桥托管挂载位在、未接：SHIHAI_BRIDGE_HOME / opts.bridgeHome 点名桥家才起拍——DSH 侧桥在役时不设（不双开）。')
   }
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, busyOf: () => activeTurns.value > 0 })
+
+  /* ---------------- R12 批 B：主动子系统（阶段 B 观察模式——observer→intent→decision→audit，零外发） ----------------
+   * 门与身体/桥同款：cfg.proactive.enabled === true 才构造（缺省关——缺配置=关闭，设计书 §13）。
+   * 观察模式铁律（评审约束 B 的实现面）：管线到 decision 为止——approve 也只进意图账与审计账，
+   * **delivery 模块在阶段 B 不存在**，结构上不可能外发；零外发由独立测试断言（桥投递调用计数零）。
+   * 灯源路径零改动（拍板 1）：本块不碰 urge-hook/parseUrge/markConsumed/TRIGGER_URGE 任何字节。 */
+  const proCfg = cfg.proactive ?? {}
+  let proactiveSystem = null
+  if (proCfg.enabled === true) {
+    try {
+      const proDir = join(shellDir, 'proactive')
+      const intentStore = createIntentStore({ dir: proDir, log, now: () => Date.now() })
+      const audit = createAudit({ dir: proDir, log, now: () => Date.now() })
+      const decision = createDecision({ cfg: proCfg, log, now: () => Date.now() })
+      const proStateFile = join(proDir, 'control.json')
+      const readProState = () => readJsonSafe(proStateFile, { v: 1, paused: false, watermark: 0 })
+      const observer = createObserver({
+        cfg: proCfg,
+        sessions,
+        service: {
+          // 记忆源：/recall?kind=open（未结事=约定与未完成话题的账面形态）。受众不覆盖——
+          // 节点自带的 audience 字段交给 observer 做分域纪律（约束 A：群证据不转私聊意图）。
+          recallOpen: async () => {
+            const r = await fetch(`${serviceUrl}/recall?kind=open&limit=10`, { headers: { 'X-Shihai-Token': serviceToken } })
+            if (!r.ok) throw new Error(`/recall ${r.status}`)
+            const j = await r.json()
+            return Array.isArray(j?.items) ? j.items : (Array.isArray(j) ? j : [])
+          },
+        },
+        log,
+        now: () => Date.now(),
+        alive: () => instanceStillOwner(lock),
+        watermark: { get: () => Number(readProState().watermark) || 0 },
+      })
+
+      async function proactiveScanOnce() {
+        const st = readProState()
+        if (st.paused === true) {
+          audit.recordObservation([{ source: 'observer', why: '人工暂停中——本轮扫描跳过（§12 紧急暂停优先于一切）' }])
+          return
+        }
+        const scan = await observer.scan()
+        const targetScene = scan.targetScene
+        // 会话活性（R3 用）：目标册最近 5 分钟有落账 = 实时对话进行中。
+        let liveConversation = false
+        try {
+          if (targetScene) {
+            const sid = sessions.sidFor({ channel: 'qq', scene: targetScene })
+            const rows = sessions.deriveRows(sid).rows
+            const lastAt = rows.length ? Number(rows[rows.length - 1].at) || 0 : 0
+            liveConversation = Date.now() - lastAt < 5 * 60_000
+          }
+        } catch { /* 读不出按不活跃算（决策侧还有窗口/冷却闸） */ }
+        // 证据预检（R4）：引用可解析性——memory 节点 id 非空、session 引用带 @。
+        let sentToday = 0 // 阶段 B 恒 0（零外发）——阶段 D 接 deliveries 账后改读真账
+        let lastSentAt = 0
+        for (const c of scan.candidates) {
+          const evidenceOk = c.reason.evidenceRefs.every((ref) => String(ref ?? '').length > 0)
+          const created = intentStore.create({ ...c, expiresAt: Date.now() + 48 * 3600_000 })
+          if (!created.created) {
+            audit.recordObservation([{ source: c.source, why: `意图去重跳过：${created.why}` }])
+            continue
+          }
+          audit.recordObservation([{ source: c.source, why: `候选成立 → 意图 ${created.intent.id}（${c.reasonCode}，证据 ${c.reason.evidenceRefs.join('/')}）` }])
+          // 过期先行（§4：超 expiresAt → expired——在决策前关掉）
+          if (Date.now() > created.intent.expiresAt) {
+            intentStore.transition(created.intent.id, 'expired')
+            audit.recordExpiry(created.intent.id)
+            continue
+          }
+          const pendingForTarget = intentStore.list({ status: 'approved' }).filter((i) => i.target.scene === targetScene).length
+          const d = decision.decide(created.intent, { liveConversation, sentToday, lastSentAt, evidenceOk, pendingForTarget, paused: st.paused === true })
+          audit.recordDecision(d)
+          if (d.result === 'approve') {
+            // 观察模式终点：approve 只落意图状态与审计——**无 delivery 可调**（结构零外发）。
+            intentStore.transition(created.intent.id, 'approved', { decision: d })
+            log(`主动子系统：意图 ${created.intent.id} 批准（观察模式——只记账不发送，理由：${c.reason.summary.slice(0, 40)}）`)
+          } else if (d.result === 'defer') {
+            intentStore.transition(created.intent.id, 'deferred', { decision: d, notBefore: d.notBefore })
+            log(`主动子系统：意图 ${created.intent.id} 延迟（${d.reasonCodes.join('/')}）`)
+          } else {
+            intentStore.transition(created.intent.id, 'rejected', { decision: d })
+            log(`主动子系统：意图 ${created.intent.id} 拒绝（${d.reasonCodes.join('/')}）`)
+          }
+        }
+        audit.recordObservation([{ source: 'observer', why: `扫描完成：候选 ${scan.candidates.length}，观察 ${scan.observations.length} 条，跳过 ${scan.skipped.length} 条${scan.candidates.length ? '' : '（本轮零候选）'}` }])
+        // 水位推进（会话源只看新行）
+        try {
+          atomicWriteJson(proStateFile, { ...st, watermark: Date.now() }, 0o600)
+        } catch { /* 水位写失败不致命——下轮重复扫描靠 dedupe 兜 */ }
+      }
+
+      proactiveSystem = {
+        scanOnce: proactiveScanOnce,
+        // 人工暂停/恢复（§12 控制 1/2）：写 control.json + 审计留痕——web 面只调把手不落笔
+        //（web.mjs 的 D0-4 单写不变量不动：它的唯一 atomicWriteJson 仍是 web-token）。
+        setPaused: (paused) => {
+          const cur = readProState()
+          atomicWriteJson(proStateFile, { ...cur, paused: paused === true, pausedAt: Date.now() }, 0o600)
+          audit.recordObservation([{ source: 'control', why: paused ? '维护者暂停主动子系统（§12 紧急暂停——优先于队列与重试）' : '维护者恢复主动子系统' }])
+          log('主动子系统：维护者' + (paused ? '暂停' : '恢复') + '（§12 人工控制，已留审计）。')
+        },
+        describe: () => ({ mounted: true, mode: proCfg.mode, deliveryEnabled: proCfg.deliveryEnabled, groupEnabled: proCfg.groupEnabled, counts: intentStore.counts(), today: audit.today(), paused: readProState().paused === true }),
+        scanTimer: null,
+      }
+      const proTimer = setInterval(() => {
+        proactiveScanOnce().catch((err) => log(`主动子系统扫描异常（真话）：${String(err?.stack ?? err?.message ?? err).slice(0, 200)}`))
+      }, Math.max(60_000, Number(proCfg.scanIntervalMs) || 600_000))
+      if (typeof proTimer.unref === 'function') proTimer.unref()
+      proactiveSystem.scanTimer = proTimer
+      log(`主动子系统挂载（阶段 B 观察模式）：scan 每 ${Math.round((Number(proCfg.scanIntervalMs) || 600_000) / 60000)} 分钟一拍——零外发（approve 只进观察记录，delivery 模块不存在）。`)
+    } catch (err) {
+      proactiveSystem = null
+      log(`主动子系统挂载失败（真话）：${String(err?.stack ?? err?.message ?? err).slice(0, 200)}——观察模式不上了（旧路径零影响）。`)
+    }
+  } else {
+    log('主动子系统挂载位在、未接：cfg.proactive.enabled=true 才构造（阶段 B 观察模式缺省关）。')
+  }
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**

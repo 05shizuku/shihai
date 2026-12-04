@@ -89,7 +89,7 @@ function defaultChannels() {
 export function sanitizeConfig(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const notes = []
-  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'actEnabled', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches']
+  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'actEnabled', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches', 'proactive']
   const ignored = Object.keys(src).filter((k) => !known.includes(k))
   if (ignored.length) notes.push(`config 未认得的键（忽略）：${ignored.join('、')}`)
   const comp = src.compaction && typeof src.compaction === 'object' ? src.compaction : {}
@@ -155,6 +155,27 @@ export function sanitizeConfig(raw) {
     breakerMinutes: Math.max(0, num(src.breakerMinutes, FAILOVER_DEFAULTS.breakerMinutes)),
     cooldownMinutes: Math.max(0, num(src.cooldownMinutes, FAILOVER_DEFAULTS.cooldownMinutes)),
     maxSwitches: Math.max(1, Math.floor(num(src.maxSwitches, FAILOVER_DEFAULTS.maxSwitches))),
+    // R12 批 B（主动性重构·阶段 B 观察模式）：proactive 配置——缺省全关（缺配置=关闭，坏值=安全
+    // 回落，设计书 §13）。deliveryEnabled 阶段 B **写死 false**（delivery 模块不存在——任何配置都
+    // 开不出来，评审约束 B 的配置面形状）；groupEnabled 默认关（§7 群聊主动默认关闭）。
+    proactive: (() => {
+      const pro = src.proactive && typeof src.proactive === 'object' && !Array.isArray(src.proactive) ? src.proactive : {}
+      const win = pro.allowedWindow && typeof pro.allowedWindow === 'object' ? pro.allowedWindow : {}
+      return {
+        enabled: pro.enabled === true, // 缺省 false——不点名就不构造
+        mode: pro.mode === 'limited' ? 'limited' : 'observe', // 非 limited 一律 observe（未知值安全回落）
+        deliveryEnabled: false, // 阶段 B 写死（零外发硬验收的配置面形状）
+        groupEnabled: false, // 群主动默认关
+        allowedWindow: { start: String(win.start ?? '07:30').trim() || '07:30', end: String(win.end ?? '23:30').trim() || '23:30' },
+        dailySendLimit: Math.max(1, Math.floor(num(pro.dailySendLimit, 1))),
+        minIntervalHours: Math.max(1, Math.floor(num(pro.minIntervalHours, 12))),
+        maxPendingPerTarget: Math.max(1, Math.floor(num(pro.maxPendingPerTarget, 3))),
+        requireConcreteReason: pro.requireConcreteReason !== false,
+        pauseOnLiveConversation: pro.pauseOnLiveConversation !== false,
+        scanIntervalMs: Math.max(60_000, Math.floor(num(pro.scanIntervalMs, 600_000))),
+        observeWindowMinutes: Math.max(5, Math.floor(num(pro.observeWindowMinutes, 240))),
+      }
+    })(),
     _notes: notes,
   }
 }

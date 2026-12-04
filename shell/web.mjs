@@ -610,7 +610,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, busyOf = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, busyOf = null, proactiveSystem = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1179,6 +1179,80 @@ function ensureGroupNames(gids) {
 
     // ---- R11 批 F：家族状态（GET /web/family）——监督器心跳写 <数据家>/family-status.json，
     // 面板/徽章据此显示「全家在役」。控制台 ^C/关窗杀不死数据；心跳一停（30s×2）= 监督器不在，真话说。
+    // R12 批 B（主动性重构·阶段 B 观察模式）：/web/proactive 只读状态面（§12 十一项的统计半边）——
+    // 直接读 proactive/ 数据文件（意图快照+决策账），不依赖运行对象（文件即契约，§11 状态快照可重建）。
+    if (method === 'GET' && path === '/web/proactive') {
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const proDir = join(shellDir, 'proactive')
+      const st = readJsonSafe(join(proDir, 'state.json'), null)
+      const control = readJsonSafe(join(proDir, 'control.json'), { paused: false })
+      const decFile = join(proDir, 'decisions.jsonl')
+      const rows = []
+      if (existsSync(decFile)) {
+        for (const l of readFileSync(decFile, 'utf8').split('\n').filter(Boolean).slice(-400)) {
+          try { rows.push(JSON.parse(l)) } catch { /* 坏行跳过（账面纪律同族） */ }
+        }
+      }
+      const todayKey = new Date().toISOString().slice(0, 10)
+      const todayRows = rows.filter((r) => String(r.at ?? '').slice(0, 10) === todayKey)
+      const intents = st?.intents ? Object.values(st.intents) : []
+      const byStatus = {}
+      for (const i of intents) byStatus[i.status] = (byStatus[i.status] ?? 0) + 1
+      const lastDecision = [...rows].reverse().find((r) => r.kind === 'decision') ?? null
+      sendJson(res, 200, {
+        v: 1, ok: true, at: new Date().toISOString(),
+        mode: cfg.proactive?.mode ?? 'observe',
+        enabled: cfg.proactive?.enabled === true,
+        deliveryEnabled: cfg.proactive?.deliveryEnabled === true,
+        groupEnabled: cfg.proactive?.groupEnabled === true,
+        paused: control.paused === true,
+        today: {
+          candidates: todayRows.filter((r) => r.kind === 'created').length,
+          approved: todayRows.filter((r) => r.kind === 'decision' && r.result === 'approve').length,
+          deferred: todayRows.filter((r) => r.kind === 'decision' && r.result === 'defer').length,
+          rejected: todayRows.filter((r) => r.kind === 'decision' && r.result === 'reject').length,
+          observations: todayRows.filter((r) => r.kind === 'observation').length,
+        },
+        intents: { total: intents.length, byStatus, pending: intents.filter((i) => i.status === 'pending').map((i) => ({ id: i.id, source: i.source, reasonCode: i.reasonCode, summary: i.reason?.summary ?? '', createdAt: i.createdAt })) },
+        lastDecision: lastDecision ? { intentId: lastDecision.intentId, result: lastDecision.result, reasonCodes: lastDecision.reasonCodes, at: lastDecision.at } : null,
+        recent: rows.slice(-10),
+      })
+      return true
+    }
+    // 人工暂停/恢复（§12 控制 1/2）：走挂载把手——web 面不落笔（D0-4 单写不变量）。
+    // 未挂载 = 没有可暂停的对象（503 真话：观察模式缺省关）。
+    if (method === 'POST' && path === '/web/proactive/pause') {
+      if (!proactiveSystem || typeof proactiveSystem.setPaused !== 'function') {
+        sendJson(res, 503, { ok: false, error: '主动子系统未挂载（cfg.proactive.enabled=false）——没有可暂停的对象' })
+        return true
+      }
+      if (!webToken) {
+        sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
+        return true
+      }
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = {}
+      try { body = raw ? JSON.parse(raw) : {} } catch { body = {} }
+      if (typeof body.paused === 'boolean') {
+        proactiveSystem.setPaused(body.paused)
+        sendJson(res, 200, { v: 1, ok: true, paused: body.paused })
+        return true
+      }
+      sendJson(res, 200, { v: 1, ok: true, paused: Boolean(proactiveSystem.describe?.().paused) })
+      return true
+    }
+
     if (method === 'GET' && path === '/web/family') {
       if (!webToken) {
         sendJson(res, 503, { ok: false, error: '鉴权组件不可用（web-token 建不出），拒绝服务（fail closed）' })
