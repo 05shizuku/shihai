@@ -155,12 +155,15 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
    * 不做无摘要折叠（那等于裸发超窗的变体）。
    */
   async function compress(sid, measurement) {
-    const { rows } = measurement
+    const { rows, fold: prevFold } = measurement
     if (rows.length <= keepTail) {
       throw new ChannelError(`上下文水位 ${Math.round(measurement.ratio * 100)}% 超线，但保尾窗内没有可折叠的历史——不裸发超窗请求（§0.10）。`, 'CONTEXT_WINDOW_EXCEEDED')
     }
     const covered = rows.slice(0, rows.length - keepTail)
-    const transcript = rows
+    // R11 批 F 修复（外部评审二·多次压缩摘要断链）：上一轮 fold.summary 必须并入本次摘要
+    // 话料——否则新 fold 顶掉旧 fold 后，更早历史的摘要从上下文消失（有效记忆随压缩次数递减）。
+    const prevChain = prevFold?.summary ? `（更早历史的摘要，须原样并入新摘要继续保留：${prevFold.summary}）\n` : ''
+    const transcript = prevChain + rows
       .map((r) => {
         if (r.kind === 'user') return `她收到：${r.text}`
         if (r.kind === 'assistant') return `她说：${r.text || '（调了工具）'}`

@@ -82,7 +82,7 @@
 
 | 态 | 做法 | 壳行为 |
 |---|---|---|
-| 消失 | 删掉壳柜 `credentials.json` 后启动 | 拒启：「凭证读不出（…credentials.json，0600）——没有凭证的壳不启动（§0.6 fail-closed）」 |
+| 消失 | 删掉壳柜 `credentials.json` 后启动 | ⚠️ 双源真话（2026-12-04 D-b 演练实测）：credentialRef 指向 `.credentials.yaml` refs 的通道**照样活着**（yaml 是真 key 的家，credentials.json 是二级副本）——只有「无 credentialRef 且仅本地条目」的通道（如 deepseek）才拒启（fail-closed 命根闸）。全拔必须两源齐动，见下节 |l-closed）」 |
 | 损坏 | 文件写成非法 JSON | 拒启：「凭证解析不了（…）——不是合法 JSON。…」 |
 | 键缺失 | 合法 JSON 但配置点名的凭证键不在 | 拒启：「通道 …（credential=…）的凭证缺——…里没有这个键。…」 |
 
@@ -110,3 +110,13 @@
   到拍的下一句来话才真探。想立刻验恢复：发一句来话就是探针（等到拍），或按 §3 重启（重启后第一句即探活）。
 - **演练脚本假值纪律**：本目录与 `shell/test/drill-keyloss.test.mjs` 一切凭证样值皆为 TEST_ 形假值；
   真值只住 `<home>/shihai-shell/credentials.json`（0600），永不进仓、永不进文档、永不进日志。
+
+
+## 双源口径（2026-12-04 D-b 演练实测后补）
+
+凭证解析优先级：**credentialRef（`.credentials.yaml` 的 refs 节）→ credentials.json 本地条目 → fail-closed**。
+
+- 全部 GLM 通道的 credentialRef 指向 yaml refs——**真 key 的家在 yaml**；credentials.json 是二级副本。
+- 轮换/拔除必须**两源齐动**：只删 json，yaml 里的 key 照常工作（「以为拔了实际没拔」的误判源）。
+- 五种状态：删本地（yaml 活着=照常用）/ 删 yaml refs（json 副本活=照常用）/ 两源全空（壳**拒启**——fail-closed 命根闸，全灭态只能运行时到达）/ key 存在但失效（运行时 401→failover→全灭→断供三件套）/ 备用通道恢复（探活→补告）。
+- 演练实弹：docs/演练记录/D-b-拔key演练-2026-12-04.md（垃圾 key 模拟过期→三件套全过）。
