@@ -50,9 +50,10 @@ function extractRegion(lines) {
 }
 
 test('机械对拍钉：index.js 源区现抽现评 ↔ tools-specs.mjs 副本，文本区逐字同 + 规格深比 9/9', async () => {
-  const indexLines = readFileSync(INDEX_JS, 'utf8').split('\n')
+  // R12 修复（二轮评审环境差异类）：行尾归一——git archive/checkout 的 CRLF 不再绊倒精确比较
+  const indexLines = readFileSync(INDEX_JS, 'utf8').replace(/\r/g, '').split('\n')
   const { slice1, slice2 } = extractRegion(indexLines)
-  const copyLines = readFileSync(join(REPO, 'shell', 'tools-specs.mjs'), 'utf8').split('\n')
+  const copyLines = readFileSync(join(REPO, 'shell', 'tools-specs.mjs'), 'utf8').replace(/\r/g, '').split('\n')
   const { slice1: c1, slice2: c2 } = extractRegion(copyLines)
   assert.deepEqual(c1, slice1, '定义区（defineTool/isObj/toJsonSchema）逐字同')
   assert.deepEqual(c2, slice2, '规格区（VIKARMA_REASONS + toolSpecs 九件）逐字同')
