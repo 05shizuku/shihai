@@ -194,7 +194,10 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   const shihaiHome = join(dataHome, 'home')
   const bodyHome = join(shihaiHome, '.dsh-body')
   const bridgeHome = join(shihaiHome, '.dsh-qq-bridge')
-  const tokenFile = join(dshHome, '.dsh-remember', 'service-token.json')
+    // R11 批 F 修复（二轮审计 P1·路径接线）：token 路径从 dataHome 派生（与子进程的
+  // SHIHAI_HOME 同源单源）——原硬编码 C 盘 legacy 布局，靠旧文件恰好同 token 掩蔽
+  // （二轮审计实测：两文件都在且 token 一致=掩蔽成立；token 轮换即失效）。
+  const tokenFile = join(shihaiHome, '.dsh-remember', 'service-token.json')
   const svcOut = openSync(join(here, 'service-stdout.log'), 'a')
   const svcErr = openSync(join(here, 'service-stderr.log'), 'a')
   const shellOut = openSync(join(shellDir, 'shell-out.log'), 'a')

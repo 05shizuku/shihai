@@ -46,8 +46,11 @@ export function validateEvent(event) {
   if (!EVENT_KINDS.has(event.kind)) return `kind 不在壳 v1 值域（message | group-stream），收到：${String(event.kind).slice(0, 30)}`
   if (!event.channel) return '事件缺 channel'
   const scene = String(event.scene ?? '')
-  if (scene !== 'solo' && !scene.startsWith('private') && !/^group:.+/.test(scene)) {
-    return `scene 不在冻结值域（solo | private:<id> | group:<id>），收到：${scene.slice(0, 40)}`
+  // R11 批 F（二轮审计·场景收紧）：private/group 的 <id> 段限形（1-64 位字词字符）+ 总长封顶——
+  // startsWith('private') 曾放过裸 'private' 与畸形 id。既有合法形态（private:u0001 / group:<数字群号>）全过。
+  if (scene.length > 100) return 'scene 超长（上限 100）'
+  if (scene !== 'solo' && !/^private:[\w.-]{1,64}$/.test(scene) && !/^group:[\w.-]{1,64}$/.test(scene)) {
+    return `scene 不在冻结值域（solo | private:<id> | group:<id>，id 限 1-64 位字词字符），收到：${scene.slice(0, 40)}`
   }
   if (typeof event.text !== 'string' || !event.text.trim()) return '事件缺 text（extractText 后的占位文本）'
   return ''
@@ -186,7 +189,10 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     const key = `${event?.channel ?? ''}:${event?.scene ?? ''}`
     const prev = sidQueues.get(key) ?? Promise.resolve()
     const run = prev.catch(() => {}).then(() => handleEventInner(event))
-    sidQueues.set(key, run.catch(() => {})) // 队列不被单轮失败卡死
+    const queued = run.catch(() => {}) // 队列不被单轮失败卡死
+    sidQueues.set(key, queued)
+    // R11 批 F（二轮审计·队列清理）：结算后清键——仅当 Map 里仍是自己（防误删后来排入的任务）
+    queued.finally(() => { if (sidQueues.get(key) === queued) sidQueues.delete(key) })
     return run
   }
 
