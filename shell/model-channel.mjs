@@ -339,11 +339,14 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
   const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content : ''
   let toolCalls = (msg?.tool_calls ?? []).map((tc) => ({ id: String(tc.id ?? ''), name: String(tc.function?.name ?? ''), args: safeJson(tc.function?.arguments) }))
   // R11 批 F（GLM 工具格式兜底）：flash 模型偶发把工具调用写成 <|DSML|> 私有标记文本而不是
-  // tool_calls 字段（她实测两次：act/look 意图漏成正文）——检测到就解析成真工具调用执行，
-  // 正文剥离标记。模型想干活，壳别让格式问题把意图吞了。
+  // tool_calls 字段（她实测多次：act/look 意图漏成正文）——检测到就解析成真工具调用执行。
+  // R11 批 F 二修（08:35 实测）：解析成败与剥离解耦——只要正文有 DSML 痕迹就剥（退化形态
+  // 解析不出也不能漏进同伴可见文本：终道防线在 stripDsml 内）。
   const dsml = parseDsmlToolCalls(content)
   if (dsml?.length) {
     toolCalls = [...toolCalls, ...dsml]
+  }
+  if (content.includes('DSML')) {
     content = stripDsml(content)
   }
   if (!content && !toolCalls.length) return { ok: false, code: 'EMPTY_RESPONSE', status: res.status, truth: '应答没有内容' }
