@@ -338,7 +338,11 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
         watermark: { get: () => Number(readProState().watermark) || 0 },
       })
 
+      let proScanning = false
       async function proactiveScanOnce() {
+        if (proScanning) return // R12 批 B（评审焦点：并发扫描幂等）——上一拍没走完本拍跳过
+        proScanning = true
+        try {
         const st = readProState()
         if (st.paused === true) {
           audit.recordObservation([{ source: 'observer', why: '人工暂停中——本轮扫描跳过（§12 紧急暂停优先于一切）' }])
@@ -393,6 +397,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
         try {
           atomicWriteJson(proStateFile, { ...st, watermark: Date.now() }, 0o600)
         } catch { /* 水位写失败不致命——下轮重复扫描靠 dedupe 兜 */ }
+        } finally { proScanning = false }
       }
 
       proactiveSystem = {
