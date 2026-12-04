@@ -107,6 +107,13 @@ export function createIntentStore({ dir, log = () => {}, now = () => Date.now() 
     } else if (ev.type === 'transition') {
       const cur = intents.get(ev.id)
       if (!cur) return
+      // 二轮评审验收问题 2：重放必须过状态机——非法迁移（手改/损坏痕迹）跳过不执行，终态不复活
+      try {
+        assertTransition(cur.status, ev.to)
+      } catch (err) {
+        log('intent 事件账重放：非法迁移跳过（' + cur.id + ' ' + cur.status + '→' + ev.to + '）——' + String(err.message).slice(0, 80))
+        return
+      }
       cur.status = ev.to
       cur.decision = ev.decision ?? cur.decision ?? null
       if (ev.notBefore !== undefined) cur.notBefore = ev.notBefore
