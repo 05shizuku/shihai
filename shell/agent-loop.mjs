@@ -77,6 +77,10 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
       }
       history.push({ role: 'user', content: text, ...(image ? { image } : {}) })
     } else if (row.kind === 'assistant') {
+      // R11 批 F 防线（08:51 实测）：三无 assistant 行（无文本/无工具调用/无思考）跳过——
+      // API 拒「Invalid assistant message: content, tool_calls or reasoning_content must be set」。
+      const hasCalls = Array.isArray(row.toolCalls) && row.toolCalls.length
+      if (!String(row.text ?? '') && !hasCalls && !row.reasoning) continue
       history.push({
         role: 'assistant',
         content: String(row.text ?? ''),
@@ -278,7 +282,13 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         }
         toolRounds++
         if (toolRounds > MAX_TOOL_ROUNDS) {
-          sessions.append(sid, { kind: 'system', sub: 'note', text: `工具轮到上限（${MAX_TOOL_ROUNDS}）——这轮先说到这，真话收轮。` })
+          // R11 批 F 修复（08:51 实测）：上限真话收轮时 finalText 还是空（第 8 轮模型只发了
+          // 工具调用没发文本）→ REPLY 落「三无」assistant 行 → 下一轮组历史 API 拒收
+          // 「Invalid assistant message: content, tool_calls or reasoning_content must be set」。
+          // 修复：收轮真话进 finalText——assistant 行有正文，下一轮上下文里她也说过「先说到这」。
+          const limitNote = `工具轮到上限（${MAX_TOOL_ROUNDS}）——这轮先说到这，真话收轮。`
+          sessions.append(sid, { kind: 'system', sub: 'note', text: limitNote })
+          finalText = limitNote
           break
         }
       }
