@@ -131,10 +131,15 @@ export function createSessions({ shellDir, log = () => {}, error = (m) => consol
     return handle
   }
 
-  /** 追一行（append-only；不重开不重读——内存与落盘同步前进）。 */
+  /** 追一行（append-only；不重开不重读——内存与落盘同步前进）。
+   *  R11 批 F 修复（外部评审 P0·压缩边界）：at 取**单调递增**（≥上一行+1ms）——快机器上
+   *  连续 append 曾同毫秒（评审环境实测：保尾 4 条只显 3 条），fold 边界的 at > coversAt
+   *  严格比较依赖全序——同毫秒碰撞从构造上消灭。显式带 at 的行（应答器补记原话时刻）尊重
+   *  语义时刻；此类行若落在 fold 后，靠位置子句（i > foldIdx）可见，不受时间序影响。 */
   function append(sid, row) {
     const h = open(sid)
-    const full = { at: Date.now(), ...row }
+    const lastAt = h.rows.length ? Number(h.rows[h.rows.length - 1].at) || 0 : 0
+    const full = { at: Math.max(Date.now(), lastAt + 1), ...row }
     appendLine(h.file, full)
     h.rows.push(full)
     return full

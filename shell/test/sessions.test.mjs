@@ -179,3 +179,26 @@ test('usage 与 spill：usage.jsonl 一行一账；spill 全文落证返回指�
     cleanup(home)
   }
 })
+
+
+test('同毫秒边界钉（外部评审 P0·R11 批 F 修复）：连续 append 的 at 单调递增，fold 保尾窗不再被同毫秒吞行', () => {
+  const { home } = tempHome()
+  try {
+    const { s } = makeSessions(home)
+    const sid = 'web-solo'
+    // 10 连 append（快机器上曾同毫秒——at 现在单调递增，构造上不可能碰撞）
+    for (let i = 0; i < 10; i++) s.append(sid, { kind: 'user', text: `第${i}句` })
+    const h0 = s.open(sid)
+    // 断言单调：任意相邻行 at 严格递增
+    for (let i = 1; i < h0.rows.length; i++) {
+      assert.ok(Number(h0.rows[i].at) > Number(h0.rows[i - 1].at), `行 ${i} 的 at 非严格递增（同毫秒碰撞复活）`)
+    }
+    const coveredLast = h0.rows[5]
+    s.markFold(sid, { summary: '前六句', coversAt: coveredLast.at, keepTail: 4 })
+    const { rows } = s.deriveRows(sid)
+    assert.equal(rows.length, 4, `保尾窗应 4 条（评审环境曾只显 3 条）——实际 ${rows.length}`)
+    assert.equal(rows[0].text, '第6句', '保尾窗首行=第6句（不被同毫秒吞）')
+  } finally {
+    cleanup(home)
+  }
+})
