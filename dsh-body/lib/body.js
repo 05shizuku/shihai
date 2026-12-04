@@ -29,34 +29,51 @@ export function parseHHMM(s) {
   return h * 60 + mi
 }
 
-export function minutesOfDay(d) {
-  return d.getHours() * 60 + d.getMinutes()
+/** 目标时区墙钟视图（R11 批 F 时区统一）：把时刻平移到 tzOffsetMinutes 的钟面上——
+ *  读数一律走 getUTC*（UTC 帧平移，不掺本地偏移）。东八区机器读东八区 = 原样；
+ *  UTC 机器读东八区 = +8h。v1 时间判定（三餐/睡眠/日键）经此与 v2 同一口径。 */
+function inTzView(d, tzOffsetMinutes) {
+  return new Date(d.getTime() + tzOffsetMinutes * 60000)
 }
 
-export function dayKey(d) {
+export function minutesOfDay(d, tzOffsetMinutes = null) {
+  if (tzOffsetMinutes == null) return d.getHours() * 60 + d.getMinutes()
+  const v = inTzView(d, tzOffsetMinutes)
+  return v.getUTCHours() * 60 + v.getUTCMinutes()
+}
+
+export function dayKey(d, tzOffsetMinutes = null) {
   const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  if (tzOffsetMinutes == null) return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  const v = inTzView(d, tzOffsetMinutes)
+  return `${v.getUTCFullYear()}-${p(v.getUTCMonth() + 1)}-${p(v.getUTCDate())}`
 }
 
-function dayStartMs(d) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+function dayStartMs(d, tzOffsetMinutes = null) {
+  if (tzOffsetMinutes == null) return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const v = inTzView(d, tzOffsetMinutes)
+  return Date.UTC(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate()) - tzOffsetMinutes * 60000
 }
 
 /**
  * 一段时间里有多少分钟落在睡眠窗内。
  * 睡眠窗允许跨天（23:00 → 08:00）。逐天切片，跨多天也不会算错。
  */
-export function sleepMinutesBetween(fromMs, toMs, startMin, endMin) {
+export function sleepMinutesBetween(fromMs, toMs, startMin, endMin, tzOffsetMinutes = null) {
   if (!(toMs > fromMs)) return 0
   if (startMin == null || endMin == null) return 0
   const len = ((endMin - startMin) + 1440) % 1440
   if (len === 0) return 0
   let total = 0
   const day = 24 * 3600 * 1000
-  for (let d = dayStartMs(new Date(fromMs)) - day; d <= dayStartMs(new Date(toMs)) + day; d += day) {
+  // tz 帧：from/to 平移进目标时区再切窗（时长不变量，帧内交集等长）
+const tzShift = tzOffsetMinutes == null ? 0 : (tzOffsetMinutes * 60 + new Date(fromMs).getTimezoneOffset()) * 60000
+const fromV = fromMs - tzShift
+const toV = toMs - tzShift
+for (let d = dayStartMs(new Date(fromV)) - day; d <= dayStartMs(new Date(toV)) + day; d += day) {
     const s = d + startMin * 60000
     const e = s + len * 60000
-    total += Math.max(0, Math.min(toMs, e) - Math.max(fromMs, s))
+    total += Math.max(0, Math.min(toV, e) - Math.max(fromV, s))
   }
   return total / 60000
 }
@@ -108,15 +125,15 @@ export function defaultState(nowMs = Date.now(), initial = {}) {
  * graceMinutes 要跟 missedEntries 用的那个一致 —— 翻转边界差几分钟，
  * 「凌晨吃过」和「错过判定」就会对不上同一把键。
  */
-export function mealSlotDayKey(d, meal, graceMinutes = 5) {
+export function mealSlotDayKey(d, meal, graceMinutes = 5, tzOffsetMinutes = null) {
   const at = parseHHMM(meal?.at)
   const win = Number(meal?.windowMinutes) > 0 ? Number(meal.windowMinutes) : 60
   const grace = Number.isFinite(Number(graceMinutes)) ? Math.max(0, Number(graceMinutes)) : 5
   const deadline = at != null ? at + win + grace : 0
-  if (at != null && deadline > 1440 && minutesOfDay(d) < deadline - 1440) {
-    return dayKey(new Date(dayStartMs(d) - 86400000))
+  if (at != null && deadline > 1440 && minutesOfDay(d, tzOffsetMinutes) < deadline - 1440) {
+    return dayKey(new Date(dayStartMs(d, tzOffsetMinutes) - 86400000), tzOffsetMinutes)
   }
-  return dayKey(d)
+  return dayKey(d, tzOffsetMinutes)
 }
 
 /**
@@ -129,8 +146,8 @@ export function mealSlotDayKey(d, meal, graceMinutes = 5) {
  * R9 三餐喂核（2026-12-02）：本函数导出给壳侧适配层（shell/body-host.mjs）复用——漏餐检测
  * 与防重喂都要「槽位键」，v1 index.js 的调用点与行为一字不动（本行只开导出面，不改语义）。
  */
-export function missedEntries(now, meals, state, graceMinutes) {
-  const min = minutesOfDay(now)
+export function missedEntries(now, meals, state, graceMinutes, tzOffsetMinutes = null) {
+  const min = minutesOfDay(now, tzOffsetMinutes)
   const grace = Number.isFinite(Number(graceMinutes)) ? Math.max(0, Number(graceMinutes)) : 5
   const eaten = new Set(state?.mealsToday || [])
   const out = []
@@ -140,14 +157,14 @@ export function missedEntries(now, meals, state, graceMinutes) {
     const win = Number(meal.windowMinutes) > 0 ? Number(meal.windowMinutes) : 60
     const deadline = at + win + grace
     let missed
-    let slotKey = dayKey(now)
+    let slotKey = dayKey(now, tzOffsetMinutes)
     if (deadline <= 1440) {
       missed = min > deadline
     } else if (min >= deadline - 1440 && min < at) {
       // 凌晨窗关之后到今晚开窗之前：记的还是**前一天**那顿的账 ——
       // 键直接取昨天的日期（mealSlotDayKey 在窗尾就翻回今天了，这里不能用它）
       missed = true
-      slotKey = dayKey(new Date(dayStartMs(now) - 86400000))
+      slotKey = dayKey(new Date(dayStartMs(now, tzOffsetMinutes) - 86400000), tzOffsetMinutes)
     } else {
       missed = false
     }
@@ -244,8 +261,8 @@ export function tierOf(balance, tiers = []) {
 }
 
 /** 到饭点了吗：在窗口内、且这个槽（跨午夜的窗凌晨算前一天的槽）还没吃过（自 shihai 合并） */
-export function mealDue(now, meals = [], state = {}) {
-  const min = minutesOfDay(now)
+export function mealDue(now, meals = [], state = {}, tzOffsetMinutes = null) {
+  const min = minutesOfDay(now, tzOffsetMinutes)
   const eaten = new Set(state.mealsToday || [])
   for (const meal of meals) {
     const at = parseHHMM(meal.at)
@@ -255,7 +272,7 @@ export function mealDue(now, meals = [], state = {}) {
     // 跨午夜的窗：[at, 1440) ∪ [0, deadline-1440] 都在窗内
     const inWindow = deadline <= 1440 ? min >= at && min <= deadline : min >= at || min <= deadline - 1440
     if (!inWindow) continue
-    if (eaten.has(`${mealSlotDayKey(now, meal)}:${meal.id}`)) continue
+    if (eaten.has(`${mealSlotDayKey(now, meal, 5, tzOffsetMinutes)}:${meal.id}`)) continue
     return meal
   }
   return null

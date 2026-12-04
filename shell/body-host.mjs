@@ -402,15 +402,15 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', se
     const v1Tier = tierOf(balance, Array.isArray(rawCfgObj.tiers) && rawCfgObj.tiers.length ? rawCfgObj.tiers : DEFAULT_MEAL_TIERS)
     const tierKey = mealTierKeyOf(cfg?.tiers?.meal, v1Tier)
     const fedSet = new Set(sidecar.missedFedKeys) // R10B-01：挪到 due 判定前——none 档的漏餐语义与本账共用防重键
-    const due = mealDue(nowDate, meals, { mealsToday: eaten })
-    if (due && !eaten.includes(`${civDay}:${due.id}`) && !eaten.includes(`${mealSlotDayKey(nowDate, due, graceMin)}:${due.id}`)) {
+    const due = mealDue(nowDate, meals, { mealsToday: eaten }, tzMin) // R11 批 F：三餐判定走身体配置时区（不再依赖宿主系统钟）
+    if (due && !eaten.includes(`${civDay}:${due.id}`) && !eaten.includes(`${mealSlotDayKey(nowDate, due, graceMin, tzMin)}:${due.id}`)) {
       if (v1Tier.key === 'none') {
         // R10B-01/R10A-01（P1）：余额恰为 0 = v1「没吃上」档（fill 0 / mood −12 /「桌上什么也没有」）。
         // 此前最近邻映射把 none（fill 0）喂成 snack（fill 5）——核减饥饿 + 记吃饭账 + 出「吃过X了」
         // 假词汇，还把该槽的漏餐判定关掉。修法：none 不喂 meal，改喂 missed（真话：没吃上就是没吃上），
         // 同槽同键进 missedFedKeys 防重——窗口关后 missedEntries 的同键漏餐被 fedSet 去重，不双记。
         // unknown（读不出余额）≠ 没钱，仍走档位映射照吃（v1 tierOf 同口径）。
-        const slotKey = `${mealSlotDayKey(nowDate, due, graceMin)}:${due.id}`
+        const slotKey = `${mealSlotDayKey(nowDate, due, graceMin, tzMin)}:${due.id}`
         if (!fedSet.has(slotKey)) {
           mealEvents.push({ t: 'missed', labels: [due.label], ids: [due.id] })
           sidecar.missedFedKeys.push(slotKey)
@@ -423,7 +423,7 @@ export async function tickOnce({ bodyHome, moodEventsPath = '', cfgPath = '', se
       }
     }
     // 漏餐：窗口关了、那槽没吃（v1 missedEntries 同源：槽位键 `${slotDay}:${id}`，不存在的槽不吃）
-    const fresh = missedEntries(nowDate, meals, { mealsToday: eaten }, graceMin).filter(
+    const fresh = missedEntries(nowDate, meals, { mealsToday: eaten }, graceMin, tzMin).filter(
       (m) => !fedSet.has(m.key) && !eaten.includes(m.key) && !eaten.includes(`${civDay}:${m.id}`),
     )
     if (fresh.length) {
