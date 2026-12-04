@@ -6,7 +6,7 @@
  * 群里没 @ 我的图只留直链在消息流里，我不主动扒群相册。
  * 人像要本人点头 —— 这条纪律比功能重要，别拿「存了方便看」当借口。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
 /** 回话里的 [发图:xxx] 标记。半角/全角冒号、半角/全角方括号都认
@@ -284,4 +284,53 @@ export function filterImageSources(images, allowedDirs = []) {
     else rejected.push(s)
   }
   return { allowed, rejected }
+}
+
+/**
+ * R12（媒体保留策略）：媒体目录清扫——时间保留 + 体量上限双闸。
+ *  ①时间闸：mtime 早于 retentionDays 天的文件删（retentionDays=0 = 永不清理，逃生门）；
+ *  ②体量闸：目录总字节超 maxBytes → 从最老开始删到线下（防大文件堆积）。
+ * 取舍：账册里的 [图:photos/…] 占位符文本永远在（上下文不缺字），旧图字节过期即清——
+ * 近 45 天的视觉上下文完整保留，更早的优雅退化。
+ */
+export function sweepMedia(dir, { retentionDays = 45, maxBytes = 500 * 1024 * 1024, now = Date.now() } = {}) {
+  const out = { deleted: 0, freedBytes: 0, kept: 0 }
+  if (!dir || retentionDays <= 0) return out
+  let entries = []
+  try {
+    entries = readdirSync(dir).map((name) => {
+      const p = join(dir, name)
+      const st = statSync(p)
+      return { name, path: p, mtime: st.mtimeMs, size: st.size }
+    })
+  } catch {
+    return out
+  }
+  const cutoff = now - retentionDays * 86_400_000
+  for (const e of entries) {
+    if (e.mtime < cutoff) {
+      try {
+        rmSync(e.path)
+        out.deleted++
+        out.freedBytes += e.size
+      } catch {
+        /* 删不掉（占用/权限）——留到下一轮 */
+      }
+    }
+  }
+  let remaining = entries.filter((e) => existsSync(e.path)).sort((a, b) => a.mtime - b.mtime)
+  let total = remaining.reduce((s, e) => s + e.size, 0)
+  for (const e of remaining) {
+    if (total <= maxBytes) break
+    try {
+      rmSync(e.path)
+      total -= e.size
+      out.deleted++
+      out.freedBytes += e.size
+    } catch {
+      break
+    }
+  }
+  out.kept = entries.length - out.deleted
+  return out
 }

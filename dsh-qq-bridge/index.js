@@ -442,6 +442,18 @@ export function apply(ctx, baseConfig = {}) {
 // R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
 const filesDir = join(homeDir, 'files')
 const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
+  // R12（媒体保留策略）：时间保留 + 体量上限双闸——启动扫一遍 + 每 6 小时一拍。
+  // cfg.mediaRetentionDays=0 = 永不清理（逃生门）；上限照片 500MB/文件 1GB（超了从最老删）。
+  const RETENTION_DAYS = Math.max(0, Number(cfg.mediaRetentionDays ?? 45))
+  function mediaSweepOnce() {
+    if (RETENTION_DAYS <= 0) return
+    const p = sweepMedia(photosDir, { retentionDays: RETENTION_DAYS, maxBytes: 500 * 1024 * 1024 })
+    const fl = sweepMedia(filesDir, { retentionDays: RETENTION_DAYS, maxBytes: 1024 * 1024 * 1024 })
+    if (p.deleted || fl.deleted) log('媒体清扫：照片删 ' + p.deleted + '（' + Math.round(p.freedBytes / 1024) + 'KB）/ 文件删 ' + fl.deleted + '（' + Math.round(fl.freedBytes / 1024) + 'KB）——保留 ' + RETENTION_DAYS + ' 天+体量上限。')
+  }
+  mediaSweepOnce()
+  const sweepTimer = setInterval(mediaSweepOnce, 6 * 3600_000)
+  if (typeof sweepTimer.unref === 'function') sweepTimer.unref()
   // 表情库（v0.8.0）：她分享的表情包。目录在 homeDir 底下，隔离不过就当没有。
   const stickerDir = join(homeDir, 'stickers')
   const stickersOk = cfg.stickerEnabled !== false && scoped(stickerDir)
