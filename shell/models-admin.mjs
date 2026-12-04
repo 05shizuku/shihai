@@ -450,7 +450,7 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
 
   async function handle(req, res, { path, method }) {
     // ---- 鉴权闸（web-token 同款；fail-closed）----
-    if (!['/web/channels', '/web/channels/primary', '/web/channels/models', '/web/channels/balance', '/web/channels/test'].includes(path)) return false
+    if (!['/web/channels', '/web/channels/primary', '/web/channels/models', '/web/channels/balance', '/web/channels/test', '/web/channels/delete'].includes(path)) return false
     if (!faceReady()) {
       sendJson(res, 503, { ok: false, error: '模型管理未接线（cfg/credentials 不在）——面板暂停，壳其余照役（fail closed）' })
       return true
