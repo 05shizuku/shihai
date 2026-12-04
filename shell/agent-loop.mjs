@@ -219,10 +219,15 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       // ---- CALL → TOOLS 状态机 ----
       let finalText = ''
       let toolRounds = 0
+      // R11 批 F（维护者「能不能让她自动继续干，不用再回继续」）：工具预算一轮 8，
+      // 任务未完**自动续一轮**（×2=16 封顶，跑飞保护仍在）——多步屏幕活（开浏览器→搜索→
+      // 播放→核验）一轮 8 步根本不够。续轮也尽才真收轮，想再续仍可手动「继续」。
+      let autoContinued = false
       for (;;) {
+        const budget = MAX_TOOL_ROUNDS * (autoContinued ? 2 : 1)
         let result
         try {
-          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= MAX_TOOL_ROUNDS ? [] : toolsSchema, prefer })
+          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= budget ? [] : toolsSchema, prefer })
         } catch (err) {
           if (err instanceof ChannelError && err.code === 'CONTEXT_WINDOW_EXCEEDED' && toolRounds === 0) {
             // 溢出 → 压缩后重试一次（compaction-basic 同行为）
@@ -281,15 +286,21 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
           m = measure(sid, asm.system, toolsSchema)
         }
         toolRounds++
-        if (toolRounds > MAX_TOOL_ROUNDS) {
+        if (toolRounds > budget) {
           // R11 批 F 修复（08:51 实测）：上限真话收轮时 finalText 还是空（第 8 轮模型只发了
-          // 工具调用没发文本）→ REPLY 落「三无」assistant 行 → 下一轮组历史 API 拒收
-          // 「Invalid assistant message: content, tool_calls or reasoning_content must be set」。
+          // 工具调用没发文本）→ REPLY 落「三无」assistant 行 → 下一轮组历史 API 拒收。
           // 修复：收轮真话进 finalText——assistant 行有正文，下一轮上下文里她也说过「先说到这」。
-          const limitNote = `工具轮到上限（${MAX_TOOL_ROUNDS}）——这轮先说到这，真话收轮。`
-          sessions.append(sid, { kind: 'system', sub: 'note', text: limitNote })
-          finalText = limitNote
-          break
+          if (!autoContinued) {
+            // R11 批 F（维护者「自动继续干，不用再回继续」）：预算尽但任务未完 → 自动续一轮
+            //（工具 schema 恢复，模型接着干）——用户无感，过程块里看得到她在继续动手。
+            autoContinued = true
+            sessions.append(sid, { kind: 'system', sub: 'note', text: `工具轮到上限（${MAX_TOOL_ROUNDS}）——任务未完，自动续一轮（预算 ×2，再 ${MAX_TOOL_ROUNDS} 轮）。` })
+          } else {
+            const limitNote = `续轮也到上限（${budget}）——这轮先说到这，真话收轮。想继续跟我说一声，我接着干。`
+            sessions.append(sid, { kind: 'system', sub: 'note', text: limitNote })
+            finalText = limitNote
+            break
+          }
         }
       }
 
