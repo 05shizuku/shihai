@@ -1,0 +1,11 @@
+R13.2 验收全量测试（生成于验收包打包时）
+
+| dsh-remember | 394 | 394 | 0 |
+| dsh-body | 119 | 119 | 0 |
+| dsh-qq-bridge | 125 | 125 | 0 |
+| dsh-reach | 54 | 54 | 0 |
+| shell | 247 | 247 | 0 |
+| service | 21 | 21 | 0 |
+
+合计: 960/960（fail 0）
+命令：各模块目录下 node --test test/
