@@ -33,9 +33,10 @@ test('体量闸：超上限从最老删到线下', () => {
     mk(dir, 'b.jpg', 600, 2)  // 更老 2 天
     mk(dir, 'c.jpg', 100, 3)  // 最老但小
     const r = sweepMedia(dir, { retentionDays: 45, maxBytes: 1000 })
-    // 总 1300 > 1000 → 从最老删：b(600) → a(600)…删到 ≤1000：b 删后总 700 ≤ 1000 停
-    assert.ok(!existsSync(join(dir, 'b.jpg')), '最老且超标的先删')
-    assert.ok(existsSync(join(dir, 'a.jpg')), '较新的留')
-    assert.equal(r.deleted, 1)
+    // 总 1300 > 1000 → 最老优先：c(100, 3天) → b(600, 2天) → 总 600 ≤ 1000 停
+    assert.ok(!existsSync(join(dir, 'c.jpg')), '最老的先删')
+    assert.ok(!existsSync(join(dir, 'b.jpg')), '次老的再删')
+    assert.ok(existsSync(join(dir, 'a.jpg')), '最新的留')
+    assert.equal(r.deleted, 2)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
