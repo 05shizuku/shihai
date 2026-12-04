@@ -98,6 +98,33 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     const c = cfg()
     const t = now()
     if (!c.enabled) return { ok: false, id: '', note: '账本现在是关着的（设置 → 记得）。' }
+  // R13.1（验证状态·P0）：存量状态迁移——{id, verification_status, reason} 改已有条的可信度。
+  // 必须在空文本守卫之前（迁移调用不带 text——设计书 §2.5 状态迁移是独立于「记新条」的动作）。
+  // 迁移规则（§2.5）：unchecked↔verified/unverified 全可（unverified→verified 需重新核验 = 带 reason）；
+  // 每次迁移在节点上留痕（verificationChangedAt/Reason）——审计只追加不改历史。
+  if (args?.id && args?.verification_status) {
+    const target = findNode(args.id)
+    if (!target) return { ok: false, id: String(args.id), note: `找不到这条记忆（${args.id}）——状态迁移没有对象。` }
+    const to = String(args.verification_status).trim()
+    if (!['unchecked', 'verified', 'unverified'].includes(to)) {
+      return { ok: false, id: target.id, note: `verification_status 不在值域（unchecked|verified|unverified），收到：${to}` }
+    }
+    const from = target.verificationStatus ?? 'unchecked'
+    if (from === to) return { ok: true, id: target.id, note: `已经是 ${to}——无变化。` }
+    const reason = String(args.reason ?? '').trim()
+    if (!reason) return { ok: false, id: target.id, note: '状态迁移必须带 reason（设计书 §2.2：任何状态变化都必须有来源和审计记录）。' }
+    const snapshotV = [...book.nodes]
+    target.verificationStatus = to
+    target.verificationChangedAt = t
+    target.verificationReason = reason.slice(0, 200)
+    if (Array.isArray(args.evidence_refs) && args.evidence_refs.length) target.verificationEvidence = args.evidence_refs.map(String).slice(0, 5)
+    if (!saveNodes(book)) {
+      book.nodes = snapshotV
+      return { ok: false, id: target.id, note: `账本没写进去：${book.meta.saveError}` }
+    }
+    log(`验证状态迁移：${target.id} ${from}→${to}（${reason.slice(0, 60)}）`)
+    return { ok: true, id: target.id, note: `验证状态 ${from}→${to}（原因已留痕）。` }
+  }
     // R5 批 P②-B（契约 6/L155「入库前剥掉包裹标签」）：写侧剥标签的总闸口——主路 makeNode、
     // curiosity/habit/skill 重复路与四条原话层留痕行吃的全是这个 text 变量，此处剥一次全覆盖。
     // 只认整句逐字（trust.js 单实现）；剥后残留的外侧拼接符（段形状尾 \n、桥形状尾空格——
@@ -332,7 +359,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       const ev = [...book.intentIndex, ...book.fastIndex].find((x) => x && x.id === id)
       if (ev && Number(ev.at) > 0) happenedAt = happenedAt ? Math.min(happenedAt, Number(ev.at)) : Number(ev.at)
     }
-    // 把退下的自我条捡回来（饭桶五条之五：捡回来要出声，没人知道等于没捡）
+  // 把退下的自我条捡回来（饭桶五条之五：捡回来要出声，没人知道等于没捡）
     if (kind === 'self' && args?.restore) {
       const res = restoreSelfNode(book.nodes, String(args.restore ?? '').trim(), t)
       if (!res.restored) {
@@ -405,6 +432,15 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     // 命令层赋值后随节点落账（append-only 加字段先例 = echo 行 deep 旗）。写时定、读时用、永不回改；
     // origin 不参与 audienceVisible 过滤（可见性归受众管，两道 AND 不同义）。
     node.origin = originOfTurn(t)
+  // R13.1（验证状态·P0）：新记忆缺省 unchecked（设计书 §6.1——不能批量 verified）；
+  // 显式给值必须合法，非法回落 unchecked 并出声。
+  const vsIn = String(args?.verification_status ?? '').trim()
+  if (vsIn && !['unchecked', 'verified', 'unverified'].includes(vsIn)) {
+    node.verificationStatus = 'unchecked'
+    log(`verification_status 非法（${vsIn}）——回落 unchecked（安全缺省）`)
+  } else {
+    node.verificationStatus = vsIn || 'unchecked'
+  }
     // 自我层：同槽位写新值 → 旧的退下（不删，翻得到，只是不再自称）。
     // 挂了锚的槽例外（anchor 门）：锚在位时不被没挂锚的新值顶掉；
     // 挂锚必须答三年问；换锚要 replace_anchor（先让她点头，这是规矩不是开关）。
