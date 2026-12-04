@@ -178,7 +178,19 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     return sum.text
   }
 
-  async function handleEvent(event) {
+  // R11 批 F（外部评审二·P2 同 sid 并发写）：每 sid 一条 FIFO——同一本会话的回合严格串行
+  // （上一回合完全落账后才开下一回合），不同 sid 仍并行。防「两条消息同进模型、后返回的
+  // 先落账」的历史交错（12-03 22:36-22:41 后台轮交错的实证）。键 = channel:scene（sid 的合成输入）。
+  const sidQueues = new Map()
+  function handleEvent(event) {
+    const key = `${event?.channel ?? ''}:${event?.scene ?? ''}`
+    const prev = sidQueues.get(key) ?? Promise.resolve()
+    const run = prev.catch(() => {}).then(() => handleEventInner(event))
+    sidQueues.set(key, run.catch(() => {})) // 队列不被单轮失败卡死
+    return run
+  }
+
+  async function handleEventInner(event) {
     const bad = validateEvent(event)
     if (bad) {
       return { v: 1, kind: 'reply', ok: false, code: 'INVALID_EVENT', at: now(), scene: event?.scene ?? '', payload: { text: '' }, originRefs: [], note: bad }

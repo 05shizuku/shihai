@@ -127,11 +127,11 @@ const LOCAL_SPECS = [
   },
   {
     name: 'groupLog',
-    description: 'groupLog——翻群消息的落账文件（进程级读盘，锁屏可用）：按群号过滤、按关键词搜、翻最近 N 条——不用滚动屏幕找。群号从册名/消息里拿（如 781084960）。',
+    description: 'groupLog——翻群消息的落账文件（进程级读盘，锁屏可用）：按群号过滤、按关键词搜、翻最近 N 条——不用滚动屏幕找。群号从册名/消息里拿（<群号> 占位）。',
     parameters: {
       type: 'object',
       properties: {
-        group: { type: 'string', description: '群号（如 781084960；缺省全部落账）' },
+        group: { type: 'string', description: '群号（<群号> 占位——从册名/消息里拿；缺省全部落账）' },
         q: { type: 'string', description: '关键词过滤（消息文本包含即中）' },
         limit: { type: 'integer', description: '条数（缺省 20，上限 100）' },
       },
