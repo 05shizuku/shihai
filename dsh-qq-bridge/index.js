@@ -1723,6 +1723,26 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 消息流：允许的群里每条消息都记一条（群生态也是事件源；不是记忆）。
       // 媒体行也拼进来 —— 群里的图和文件大多不 @ 我，直链进消息流我翻得到、下载得了。
       const mediaG = extractMedia(ev.message)
+      // R12（直链 57 分钟 TTL）②：群媒体预取**前移**——图和文件对所有群消息落盘（原来只 @ 的才存，
+      // 未 @ 的直链在 TTL 后全死=图丢失）。本地副本是持久形态，photoLines/mediaLines 吃注解。
+      const savedG = photosOk && mediaG.images.length
+        ? await downloadPhotos(mediaG.images, {
+          dir: photosDir,
+          maxBytes: cfg.photoMaxBytes,
+          maxCount: cfg.photoMaxPerMessage,
+          prefix: `g-${midG || 'x'}`
+        })
+        : []
+      if (savedG.some((s) => s.ok)) log(`收图存了 ${savedG.filter((s) => s.ok).length} 张 → ${photosDir}`)
+      if (mediaG.files.length && filesOk) {
+        const savedFilesG = await downloadFiles(mediaG.files, { dir: filesDir, prefix: midG || 'x' })
+        for (const sf of savedFilesG) {
+          if (!sf.ok) continue
+          const mm = mediaG.files.find((x) => x.name === sf.name)
+          if (mm) mm.localPath = sf.localPath
+        }
+        if (savedFilesG.some((s) => s.ok)) log(`文件预取 ${savedFilesG.filter((s) => s.ok).length} 份 → ${filesDir}`)
+      }
       if (messageLog) {
         messageLog.note({
           // 用协议端给的消息真时间戳（秒），不要收货时刻——WS 推送慢半拍时账序才不歪
@@ -1743,26 +1763,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
         return
       }
-      // 照片三件套（v0.7.0）：群里 @ 我这条消息里的图存下来（没 @ 我的图只留直链在消息流）
-      const savedG = photosOk
-        ? await downloadPhotos(mediaG.images, {
-          dir: photosDir,
-          maxBytes: cfg.photoMaxBytes,
-          maxCount: cfg.photoMaxPerMessage,
-          prefix: `g-${midG || 'x'}`
-        })
-        : []
-      if (savedG.some((s) => s.ok)) log(`收图存了 ${savedG.filter((s) => s.ok).length} 张 → ${photosDir}`)
-      // R12（直链 57 分钟 TTL）：群文件预取——@ 消息里带的文件当下落盘（readDoc 优先读本地副本）
-      if (mediaG.files.length && filesOk) {
-        const savedFilesG = await downloadFiles(mediaG.files, { dir: filesDir, prefix: midG || 'x' })
-        for (const sf of savedFilesG) {
-          if (!sf.ok) continue
-          const mm = mediaG.files.find((x) => x.name === sf.name)
-          if (mm) mm.localPath = sf.localPath
-        }
-        if (savedFilesG.some((s) => s.ok)) log(`文件预取 ${savedFilesG.filter((s) => s.ok).length} 份 → ${filesDir}`)
-      }
+      // 照片/文件预取已在前移块完成（所有群消息都落盘）——这里直接用注解结果（不重下）
       const sid = await targetSessionId()
       if (!sid) return
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
