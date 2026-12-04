@@ -7,13 +7,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createObserver } from '../proactive-observer.mjs'
 
+const RUN_NOW = Date.now() // 夹具时间戳运行时取（烤死字面量会随 4h 尾窗失效——测试自身时敏 bug 的根修）
 const SESSIONS_WITH_BOOK = () => ({
-  list: () => [{ sid: 'qq-private-2316650553', lastAt: 1796357154214 }],
+  list: () => [{ sid: 'qq-private-2316650553', lastAt: RUN_NOW }],
   sidFor: ({ scene }) => `qq-private-${scene.slice('private:'.length)}`,
   deriveRows: (sid) => ({
     rows: [
-      { at: 1796357154214, kind: 'user', text: '帮我看看' },
-      { at: 1796357184214, kind: 'assistant', text: '好的，等我看完这页就给你整理发你' },
+      { at: RUN_NOW - 60_000, kind: 'user', text: '帮我看看' },
+      { at: RUN_NOW - 30_000, kind: 'assistant', text: '好的，等我看完这页就给你整理发你' },
     ],
   }),
 })

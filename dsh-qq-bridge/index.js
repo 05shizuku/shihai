@@ -439,6 +439,9 @@ export function apply(ctx, baseConfig = {}) {
   // 照片库（v0.7.0）：只存明确交给我的图。目录在 homeDir 底下，隔离不过就不存。
   const photosDir = join(homeDir, 'photos')
   const photosOk = cfg.photoStoreEnabled !== false && scoped(photosDir)
+// R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
+const filesDir = join(homeDir, 'files')
+const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
   // 表情库（v0.8.0）：她分享的表情包。目录在 homeDir 底下，隔离不过就当没有。
   const stickerDir = join(homeDir, 'stickers')
   const stickersOk = cfg.stickerEnabled !== false && scoped(stickerDir)
@@ -1621,6 +1624,16 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         })
         : []
       if (saved0.some((s) => s.ok)) log(`收图存了 ${saved0.filter((s) => s.ok).length} 张 → ${photosDir}`)
+      // R12（直链 57 分钟 TTL）：文件预取——收到文件当下落盘（本地副本是持久形态，readDoc 优先读）
+      if (media0.files.length && filesOk) {
+        const savedFiles0 = await downloadFiles(media0.files, { dir: filesDir, prefix: mid || 'x' })
+        for (const sf of savedFiles0) {
+          if (!sf.ok) continue
+          const mm = media0.files.find((x) => x.name === sf.name)
+          if (mm) mm.localPath = sf.localPath
+        }
+        if (savedFiles0.some((s) => s.ok)) log(`文件预取 ${savedFiles0.filter((s) => s.ok).length} 份 → ${filesDir}`)
+      }
       if (messageLog) {
         messageLog.note({
           // 用协议端给的消息真时间戳（批 D8②，对齐群块与 README）：收货时刻会让
@@ -1740,6 +1753,16 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         })
         : []
       if (savedG.some((s) => s.ok)) log(`收图存了 ${savedG.filter((s) => s.ok).length} 张 → ${photosDir}`)
+      // R12（直链 57 分钟 TTL）：群文件预取——@ 消息里带的文件当下落盘（readDoc 优先读本地副本）
+      if (mediaG.files.length && filesOk) {
+        const savedFilesG = await downloadFiles(mediaG.files, { dir: filesDir, prefix: midG || 'x' })
+        for (const sf of savedFilesG) {
+          if (!sf.ok) continue
+          const mm = mediaG.files.find((x) => x.name === sf.name)
+          if (mm) mm.localPath = sf.localPath
+        }
+        if (savedFilesG.some((s) => s.ok)) log(`文件预取 ${savedFilesG.filter((s) => s.ok).length} 份 → ${filesDir}`)
+      }
       const sid = await targetSessionId()
       if (!sid) return
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——

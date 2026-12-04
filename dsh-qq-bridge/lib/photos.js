@@ -80,7 +80,9 @@ export function inlineBase64Segments(segments, maxBytes = PHOTO_MAX_BASE64_BYTES
 }
 
 /** 扩展名：先看 content-type，再看链接里的后缀，都没有就当 jpg。 */
-export function photoExt(url, contentType = '') {
+export function photoExt(url, contentType = '', fromName = '') {
+  const nm = /\.(\w{2,5})$/.exec(String(fromName ?? '').trim())
+  if (nm) return nm[1].toLowerCase()
   const ct = String(contentType).split(';')[0].trim().toLowerCase()
   if (EXT_BY_TYPE[ct]) return EXT_BY_TYPE[ct]
   const m = String(url).match(/\.(jpe?g|png|gif|webp|bmp)(?:$|[?#&])/i)
@@ -172,6 +174,66 @@ export async function downloadPhotos(images, opts = {}) {
       out.push({ url, path, ok: true, bytes: buf.length, contentType: ct })
     } catch (err) {
       out.push({ url, ok: false, error: String(err?.message ?? err) })
+    }
+  }
+  return out
+}
+
+/**
+ * R12（直链 57 分钟 TTL，NapCat get_rkey 实测 ttl=3420）：文件预取——收到文件的当下把直链
+ * 下载到本地（跟照片同款纪律：本地副本是持久形态，直链只是一次性凭证）。readDoc 优先读
+ * 本地副本（files/<mid>-<name>），get_msg 重签路退居兜底（老文档的接收时刻签名已死）。
+ * 信任域与图片同族（防内网探测）；文件上限 50MB（文档比图大）。
+ */
+export async function downloadFiles(files, opts = {}) {
+  const {
+    dir,
+    fetchImpl = globalThis.fetch,
+    maxBytes = 50 * 1024 * 1024,
+    prefix = 'file'
+  } = opts
+  const out = []
+  const list = (Array.isArray(files) ? files : []).slice(0, 10)
+  if (!list.length || !dir) return out
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch {
+    /* 建不了目录就当存不下 */
+  }
+  for (const f of list) {
+    const url = String(f?.url ?? '').trim()
+    const name = String(f?.name ?? '')
+    if (!/^https?:\/\//i.test(url)) {
+      out.push({ name, ok: false, error: '无直链（群文件上传形态——走 get_msg 兜底路）' })
+      continue
+    }
+    if (!isTrustedImageHost(url)) {
+      out.push({ name, ok: false, error: '非 QQ 多媒体域名（防内网探测），不落盘' })
+      continue
+    }
+    try {
+      const res = await fetchImpl(url)
+      if (!res || res.ok === false) {
+        out.push({ name, ok: false, error: `HTTP ${res?.status ?? '?'}` })
+        continue
+      }
+      const len = Number(res.headers?.get?.('content-length') ?? 0)
+      if (len && len > maxBytes) {
+        out.push({ name, ok: false, error: `太大（${len}B）` })
+        continue
+      }
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > maxBytes) {
+        out.push({ name, ok: false, error: `太大（${buf.length}B）` })
+        continue
+      }
+      const ext = photoExt(url, String(res.headers?.get?.('content-type') ?? ''), name)
+      const safe = safePhotoName(`${prefix}-${name}`, ext)
+      const path = join(dir, safe)
+      writeFileSync(path, buf)
+      out.push({ name, path, localPath: 'files/' + safe, ok: true, bytes: buf.length })
+    } catch (err) {
+      out.push({ name, ok: false, error: String(err?.message ?? err) })
     }
   }
   return out

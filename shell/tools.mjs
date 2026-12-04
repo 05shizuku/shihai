@@ -336,7 +336,24 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
     if (src && !/^https?:\/\//i.test(src)) {
-      if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'mid 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
+      // R12（直链 57 分钟 TTL）：本地副本优先——桥收到文件当下预取到 files/，直链死了也能读
+if (bridgeHome && src && !/^https?:\/\//i.test(src)) {
+  try {
+    const filesDir = bridgeHome + '/files'
+    if (existsSync(filesDir)) {
+      const hits = readdirSync(filesDir).filter((n) => n.startsWith(src + '-') || n.includes('-' + src + '-'))
+      if (hits.length) {
+        const path = filesDir + '/' + hits[0]
+        const buf = readFileSync(path)
+        const full = extractDocxText(buf)
+        const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+        log('readDoc：本地副本直读（' + hits[0] + '，' + full.length + ' 字）')
+        return { ok: true, text: capped, note: 'docx 正文提取完成（本地副本直读——桥收到文件时已预取，共 ' + full.length + ' 字）。' }
+      }
+    }
+  } catch { /* 本地副本读失败 → 落回 get_msg 路（不因预取故障挡正文） */ }
+}
+if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊断）'); return { ok: false, note: 'mid 路要 OneBot HTTP 面（桥家 config 的 onebotHttp）——当前没注入，走不通。' } }
       try {
       // R11 批 F 实测定案：src = 消息 mid → get_msg 拿文件段里 NapCat 重签的 url（机器人可拉，
       // 实测 200 + 32856 字节 + 提取成功）；get_file 对群文件返回 100（协议端不支持，实测），不走。
