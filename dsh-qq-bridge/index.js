@@ -1873,7 +1873,19 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
               .replace(/\s+/g, ' ')
               .trim()
               .slice(0, 200)
-            return String(text).replace(qm[0], `${qm[0]}（引用的原文：${who} 说：「${what || '（无正文/仅媒体）'}」）`)
+            // R12 终审（群友实测「引用图片看不了」）：原文带图 → 本地已存图挂 [图:photos/x] 标记——
+            // 图的落盘名可从 mid 推（g-/p- 前缀 + mid + 序号），存在即挂（最多 2 张，rowsToHistory 同上限）。
+            // 原先剥图行是因为没有挂图机制——现在管线通了，引用的图也能进她的眼。
+            let photoMarkers = ''
+            try {
+              if (existsSync(photosDir)) {
+                const photoFiles = readdirSync(photosDir)
+                  .filter((n) => n.startsWith(`g-${qmid}-`) || n.startsWith(`p-${qmid}-`))
+                  .slice(0, 2)
+                for (const pf of photoFiles) photoMarkers += ` [图:photos/${pf}]`
+              }
+            } catch { /* 翻图失败不影响引用文字 */ }
+            return String(text).replace(qm[0], `${qm[0]}（引用的原文：${who} 说：「${what || '（无正文/仅媒体）'}」）${photoMarkers}`)
           } catch { /* 坏行跳过 */ }
         }
       }
