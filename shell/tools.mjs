@@ -351,6 +351,7 @@ function extractDocText(buf, name = '') {
     }
     throw err
   }
+}
 
 /** R12（她说「上限没有继续看完文档的问题修一下」）：分页——offset 续读，回执尾给下一页的 offset。
  *  「说一声再翻页」的承诺此前是空的（没有翻页参数）——现在 offset 进来就能续读。 */
@@ -364,7 +365,6 @@ function pageDoc(full, offset = 0) {
     ? '\n\n（本段 ' + off + '–' + end + ' 字，共 ' + full.length + ' 字；还有后续——继续看就再调一次 readDoc，offset 传 ' + end + '）'
     : '\n\n（正文共 ' + full.length + ' 字' + (off > 0 ? '，已读到结尾' : '') + '）'
   return { text: head + slice + tail, more, end }
-}
 }
 
 async function readDocFromUrl(args = {}) {
