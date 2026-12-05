@@ -288,7 +288,11 @@
     return hh >>> 0
   }
   function starColor(st) {
-    return st.moodAt && st.moodAt.dominant ? (EMOTION_COLOR[st.moodAt.dominant] || ACCENT) : (KIND_COLOR[st.kind] || ACCENT)
+    // R12（维护者拍板「种类实心 + 心情描边」）：实心恒用种类色——心情不再盖掉种类
+    return KIND_COLOR[st.kind] || ACCENT
+  }
+  function moodRing(st) {
+    return st.moodAt && st.moodAt.dominant ? (EMOTION_COLOR[st.moodAt.dominant] || null) : null
   }
   function statusWord(st) {
     return st.sealed ? '被按住了' : st.transformed ? '已化成智' : st.superseded ? '已退下' : st.private ? '深观层' : st.thought ? '带判断' : '原话一条'
@@ -695,7 +699,7 @@
         var kOk = !S.kindFilter || st.kind === S.kindFilter
         if (!(qOk && kOk)) p.alpha *= 0.2
       }
-      p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st)
+      p.act = act; p.dead = dead; p.isSel = isSel; p.color = starColor(st); p.mood = moodRing(st)
       p.r = Math.max(12, p.size + 9)
     }
     // 第二遍：标签排位——选中 > Amikar/悬停 > 邻居 > 其余亮的；位置撞了的让位（不叠字）。
@@ -772,6 +776,12 @@
         ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size), 0, Math.PI * 2); ctx.fill()
       }
       if (!glowSp) ctx.shadowBlur = 0
+      // R12：心情描边环（moodRing 色 1.4px 细环贴星走）——种类实心+心情描边双通道一眼读
+      if (p3.mood) {
+        ctx.strokeStyle = p3.mood; ctx.lineWidth = 1.4; ctx.globalAlpha = Math.max(0.3, Math.min(1, p3.alpha))
+        ctx.beginPath(); ctx.arc(p3.sx, p3.sy, Math.max(0.7, p3.size) + 2.2, 0, Math.PI * 2); ctx.stroke()
+        ctx.globalAlpha = 1
+      }
       // 深观层空心圆
       if (p3.star.private) {
         ctx.strokeStyle = p3.color; ctx.lineWidth = 1.2
@@ -1234,7 +1244,7 @@
     h += '</div>'
     // 写下时：心情 / 受众 / 标签 / 这一类的专属
     var w = ''
-    if (sel.moodAt) w += kv('心情', '<span class="dot" style="background:' + starColor(sel) + '"></span> ' + esc(EMOTION_LABEL[sel.moodAt.dominant] || sel.moodAt.dominant) + ' · ' + num(sel.moodAt.level, 1))
+    if (sel.moodAt) w += kv('心情', '<span class="dot" style="background:' + (moodRing(sel) || starColor(sel)) + '"></span> ' + esc(EMOTION_LABEL[sel.moodAt.dominant] || sel.moodAt.dominant) + ' · ' + num(sel.moodAt.level, 1))
     if (sel.audience && sel.audience !== 'any') w += kv('受众', esc(audienceLabel(sel.audience)))
     if (sel.tags && sel.tags.length) w += kv('标签', esc(sel.tags.join(' · ')))
     if (sel.kind === 'habit') w += kv('情境', esc(sel.context)) + kv('发作', '<span class="mono">' + esc(sel.hits) + '</span> 次' + (sel.hits >= 3 ? ' <span class="meta">（上了快通路）</span>' : sel.hits >= 2 ? ' <span class="meta">（习惯成立）</span>' : ' <span class="meta">（第 2 次才成立）</span>'))
