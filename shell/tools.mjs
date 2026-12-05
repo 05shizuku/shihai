@@ -85,7 +85,6 @@ const LOCAL_SPECS = [
       },
       required: ['to', 'text'],
       additionalProperties: false,
-    execute: executes.sendPrivate,
     },
   },
   {
