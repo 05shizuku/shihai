@@ -630,7 +630,17 @@ function renderFlow(rows, meta) {
     const body = el('div', 'procbody');
     for (const item of procItems) {
       if (item.type === 'note') {
-        body.appendChild(el('div', 'actdetail', `她当时想：${item.text.slice(0, 160)}${item.text.length > 160 ? '…' : ''}`));
+        // R12 终审（维护者实测「思考收起再展开直接丢失」）：思考行截 160 字——收起再展开只见
+        // 截断版，全文在显示面丢失。改点击展开全文（与 act 行的参数展开同交互）。
+        const notePreview = `她当时想：${item.text.slice(0, 160)}${item.text.length > 160 ? '…（点击看全文）' : ''}`;
+        const noteEl = el('div', 'actdetail', notePreview);
+        noteEl.style.cursor = 'pointer';
+        noteEl.addEventListener('click', () => {
+          const full = noteEl.dataset.full === '1';
+          noteEl.textContent = full ? notePreview : `她当时想：${item.text}`;
+          noteEl.dataset.full = full ? '' : '1';
+        });
+        body.appendChild(noteEl);
         continue;
       }
       const r = item.row;
