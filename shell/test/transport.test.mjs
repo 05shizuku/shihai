@@ -278,7 +278,8 @@ test('transport 接线自证（R11 换轴）：index.js 已按挂载位接线—
   assert.match(src, /import \{ createTransport, buildEvent \} from '\.\/lib\/transport\.js'/, '接线①：import 在场')
   assert.match(src, /createTransport\(\{ mode: cfg\.transport/, '接线②：createBridge 内建 transport（cfg.transport 缺省 dsh = 零变化）')
   const branches = src.match(/transport\.mode === 'shell'/g) || []
-  assert.equal(branches.length, 2, `接线③：私聊 + 群 @ 两处按 mode 分流（实得 ${branches.length}）`)
+  // R12：群流结算的 shell 分支加入（唤醒/群流在壳模式下走 transport.forward 递话——A+ 好奇捕获同族）
+  assert.equal(branches.length, 3, `接线③：私聊 + 群 @ + 群流结算三处按 mode 分流（实得 ${branches.length}）`)
   assert.match(src, /transport\.dispose\(\)/, 'dispose 对称摘牌（一场一锁不泄漏）')
   assert.match(src, /origin: 'group'/, '群 @ 事件 origin=group（契约值域）')
 })

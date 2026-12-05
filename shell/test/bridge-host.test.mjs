@@ -136,7 +136,7 @@ test('桥托管③：QQ 进出全链 e2e——假事件 → 不可信包裹 → 
   }
 })
 
-test('桥托管④：群流托管期留证不递（dump 文件在场、零 crash——收编归批 F 二批）', async () => {
+test('桥托管④：群流结算 shell 模式走 transport 递话（R12 改版——窗过期合并批递给她，沉默照旧不投递）', async () => {
   const { home, bridgeHome, cleanup } = tempBridgeHome()
   const { server, hits, url } = await doubleDutyMock({
     v: 1, kind: 'reply', ok: true, at: Date.now(), scene: 'group:60001', payload: { text: '嗯。' }, originRefs: [],
@@ -164,16 +164,16 @@ test('桥托管④：群流托管期留证不递（dump 文件在场、零 crash
         message_id: 99003, self_id: 30001, sender: { nickname: '路人' },
       })
       await new Promise((r) => setTimeout(r, 200))
-      // 强制窗过期结算 → 托管期留证不递
+      // 强制窗过期结算 → shell 模式走 transport.forward 递话（R12 改版：留证不递退役）
       host.bridge.flushExpiredFlows(Date.now() + 30 * MIN)
       await new Promise((r) => setTimeout(r, 200))
-      assert.ok(logs.some((m) => m.includes('群流托管期留证不递')), '群流托管期留证日志在场（真话）')
-      // 留证落桥家根：flow-failed-<ts>.json（dumpFailedFlow 口径）——群流内容不丢
-      const dumpNames = readdirSync(bridgeHome).filter((n) => /^flow-failed-\d{13}\.json$/.test(n))
-      assert.ok(dumpNames.length >= 1, '留证文件在场（群流内容不丢）')
-      const dumpFile = dumpNames.length ? readFileSync(join(bridgeHome, dumpNames[0]), 'utf8') : ''
-      assert.ok(dumpFile.includes('闲聊一句'), '群流内容落留证（批 F 二批收编的原料）')
-      assert.ok(!hits.some((x) => x.path === '/hook/qq' && JSON.stringify(x.body).includes('群流')), '群流没有走壳协议（仅供知悉不回话）')
+      assert.ok(logs.some((m) => m.includes('群流递入')), '群流递入日志在场（shell 模式合并批递给她）')
+      // 递话走壳协议（/hook/qq 收到群流行——含合并的闲聊内容）
+      const hookHit = hits.find((x) => x.path === '/hook/qq' && JSON.stringify(x.body).includes('群流'))
+      assert.ok(hookHit, '群流走壳协议递话（transport.forward）')
+      assert.ok(JSON.stringify(hookHit.body).includes('闲聊一句'), '群流内容进递话（合并批完整）')
+      // 回话投递到群（她决定说话了）
+      assert.ok(hits.some((x) => x.path === '/send_group_msg' && JSON.stringify(x.body).includes('嗯')), '她的回话投到群')
     } finally {
       host.dispose()
     }

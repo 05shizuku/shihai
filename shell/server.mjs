@@ -319,19 +319,33 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       const decision = createDecision({ cfg: proCfg, log, now: () => Date.now() })
       const proStateFile = join(proDir, 'control.json')
       const readProState = () => readJsonSafe(proStateFile, { v: 1, paused: false, watermark: 0 })
+      // A+：观察器的服务面命名常量——observer（只读 recallOpen）与管线（写入 rememberCuriosity）共用
+      const proService = {
+        // 记忆源：/recall?kind=open（未结事=约定与未完成话题的账面形态）。受众不覆盖——
+        // 节点自带的 audience 字段交给 observer 做分域纪律（约束 A：群证据不转私聊意图）。
+        recallOpen: async () => {
+          const r = await fetch(`${serviceUrl}/recall?kind=open&limit=10`, { headers: { 'X-Shihai-Token': serviceToken } })
+          if (!r.ok) throw new Error(`/recall ${r.status}`)
+          const j = await r.json()
+          return Array.isArray(j?.items) ? j.items : (Array.isArray(j) ? j : [])
+        },
+        // A+（好奇自动捕获）：观察器的捕获候选由管线层执行写入——observer 零副作用纪律不破。
+        // 同主题再写 = 惦记 +1（recordCuriosity 合并语义自带去重）；失败记观察不重试。
+        rememberCuriosity: async ({ context, text }) => {
+          const r = await fetch(`${serviceUrl}/remember`, {
+            method: 'POST',
+            headers: { 'X-Shihai-Token': serviceToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cwd: '', sessionId: '', text, kind: 'curiosity', context }),
+          })
+          if (!r.ok) throw new Error(`/remember ${r.status}`)
+          const j = await r.json()
+          return { ok: Boolean(j?.ok), id: String(j?.id ?? ''), note: String(j?.note ?? '') }
+        },
+      }
       const observer = createObserver({
         cfg: proCfg,
         sessions,
-        service: {
-          // 记忆源：/recall?kind=open（未结事=约定与未完成话题的账面形态）。受众不覆盖——
-          // 节点自带的 audience 字段交给 observer 做分域纪律（约束 A：群证据不转私聊意图）。
-          recallOpen: async () => {
-            const r = await fetch(`${serviceUrl}/recall?kind=open&limit=10`, { headers: { 'X-Shihai-Token': serviceToken } })
-            if (!r.ok) throw new Error(`/recall ${r.status}`)
-            const j = await r.json()
-            return Array.isArray(j?.items) ? j.items : (Array.isArray(j) ? j : [])
-          },
-        },
+        service: proService,
         log,
         now: () => Date.now(),
         alive: () => instanceStillOwner(lock),
@@ -390,6 +404,19 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
           } else {
             intentStore.transition(created.intent.id, 'rejected', { decision: d })
             log(`主动子系统：意图 ${created.intent.id} 拒绝（${d.reasonCodes.join('/')}）`)
+          }
+        }
+        // A+（好奇自动捕获）：观察器的捕获候选 → 记忆写入（管线层执行——observer 零副作用纪律不破）。
+        // 同主题 recordCuriosity 合并（+1 次数）；失败只记观察不重试（水位过后不重复扫描）。
+        let capturedOk = 0
+        for (const cap of (scan.captures ?? []).slice(0, 2)) {
+          try {
+            if (typeof service.rememberCuriosity !== 'function') throw new Error('rememberCuriosity 不在场')
+            const w = await service.rememberCuriosity({ context: cap.context, text: cap.text })
+            capturedOk += w.ok ? 1 : 0
+            audit.recordObservation([{ source: 'curiosity-capture', why: `捕获${w.ok ? '写入' : '未写入'}：${cap.text.slice(0, 60)}（证据 ${cap.evidenceRefs.join(',')}）` }])
+          } catch (err) {
+            audit.recordObservation([{ source: 'curiosity-capture', why: `写入失败（${String(err?.message ?? err).slice(0, 60)}）——不重试，下轮水位过不回来` }])
           }
         }
         audit.recordObservation([{ source: 'observer', why: `扫描完成：候选 ${scan.candidates.length}，观察 ${scan.observations.length} 条，跳过 ${scan.skipped.length} 条${scan.candidates.length ? '' : '（本轮零候选）'}` }])
