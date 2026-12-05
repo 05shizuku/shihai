@@ -73,6 +73,22 @@ const LOCAL_SPECS = [
     },
   },
   {
+    name: 'sendPrivate',
+    description:
+      '主动私聊：把一段话私聊发给某个人（群友让你「私信发我」时用这把——回复只能走喊你的地方，这把是开私聊的手）。' +
+      '**只发给桥家白名单（allowUsers）里的人**——白名单外拒绝（不发陌生人）；同人 60 秒一封（防刷）；每次调用都留审计。',
+    parameters: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: '对方的 QQ 号（纯数字）——必须已经在桥家白名单里' },
+        text: { type: 'string', description: '要私聊发出去的话（≤2000 字）' },
+      },
+      required: ['to', 'text'],
+      additionalProperties: false,
+    execute: executes.sendPrivate,
+    },
+  },
+  {
     name: 'readDoc',
     description: '读取文档正文（docx 走 Word 解析；.md/.txt 等纯文本直接读——QQ 群里发的文件、别人甩给你的方案文档）。超 12000 字自动分页：回执尾会给 offset 值，续读下一页就再调一次并传 offset。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）。注意：不是 [文件id]（/UUID 形状）的值',
     parameters: {
@@ -240,6 +256,7 @@ function receiptOf(key, got) {
  */
 export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, onebot = null, bridgeHome = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
+  const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const executes = {
     async remember(args, ctx) {
       const got = await svcJson(serviceUrl, token, '/remember', {
@@ -302,6 +319,41 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },
       })
       return receiptOf('transform', got)
+    },
+    // R12（Phase-D-lite 主动私聊）：群友说「私信发我」时的那把手——回复只能走喊你的地方，
+    // 这把工具开私聊。三道闸：白名单（不发陌生人）/同人 60s 防刷/每次留审计。走 OneBot
+    // send_private_msg（与回话投递同通道）。
+    async sendPrivate(args = {}) {
+      const to = String(args?.to ?? '').trim()
+      const text = String(args?.text ?? '').trim()
+      if (!to || !/^\d+$/.test(to)) return { ok: false, note: 'to 要纯数字 QQ 号。' }
+      if (!text) return { ok: false, note: 'text 不能为空——没话就不发。' }
+      if (text.length > 2000) return { ok: false, note: `text 超长（${text.length} 字，上限 2000）——分段发。` }
+      // 白名单：读桥家 config 的 allowUsers（不发陌生人）
+      let allow = []
+      try {
+        const cfg = JSON.parse(readFileSync(join(bridgeHome, 'config.json'), 'utf8'))
+        allow = (Array.isArray(cfg.allowUsers) ? cfg.allowUsers : []).map((x) => String(x))
+      } catch { /* 读不出按空名单（拒绝） */ }
+      if (!allow.includes(to)) return { ok: false, note: `QQ 号 ${to} 不在白名单里——只发给白名单里的人（不发陌生人）。` }
+      // 防刷：同人 60 秒一封
+      const nowMs = Date.now()
+      const last = Number(sendPrivateAt.get(to)) || 0
+      if (nowMs - last < 60_000) return { ok: false, note: `同一个人 60 秒内只发一封（上次 ${Math.round((nowMs - last) / 1000)} 秒前）——防刷。` }
+      if (!onebot?.http) return { ok: false, note: 'OneBot HTTP 面没注入——私聊发不出去（诊断）。' }
+      const res = await fetch(`${onebot.http}/send_private_msg`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(onebot.token ? { authorization: `Bearer ${onebot.token}` } : {}) },
+        body: JSON.stringify({ user_id: Number(to), message: text }),
+        signal: AbortSignal.timeout(30000),
+      })
+      const j = await res.json().catch(() => null)
+      if (!res.ok || !j || j.status === 'failed') {
+        return { ok: false, note: `私聊发送失败（HTTP ${res.status}${j?.wording ? ' ' + j.wording : ''}）。` }
+      }
+      sendPrivateAt.set(to, nowMs)
+      log(`主动私聊：发给 ${to}（${text.length} 字）——她开的口，留审计。`)
+      return { ok: true, note: `私聊已发给 ${to}（${text.length} 字）。` }
     },
   }
 
@@ -682,6 +734,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (name === 'look') return clampReceipt('look', await localLook(args ?? {}))
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
+  if (name === 'sendPrivate') return clampReceipt('sendPrivate', await executes.sendPrivate(args ?? {}))
   if (name === 'winRead') return clampReceipt('winRead', await winRead(args ?? {}))
   if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
   if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))
