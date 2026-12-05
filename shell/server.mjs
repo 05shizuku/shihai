@@ -595,7 +595,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
         // 占位符（rowsToHistory → imageOf → base64 进模型）。ingest 侧把前者翻译成后者，
         // 图片才能真正进她的眼；桥家 photos 目录在 imageOf 的根列表里（桥家相对引用）。
         if (isObj(body) && typeof body.text === 'string' && body.text.includes('[图片已存]')) {
-          body.text = body.text.replace(/\[图片已存\][^\n\r]*?photos[\\/]+([^\\\r\n/]+?\.png)/g, (m, name) => `[图:photos/${name}]`)
+          body.text = body.text.replace(/\[图片已存\][^\n\r]*?photos[\\/]+([^\\\r\n/]+?\.(?:png|jpg|jpeg|gif|webp))/gi, (m, name) => `[图:photos/${name}]`)
         }
         if (!isObj(body)) {
           send(res, 400, { ok: false, error: '事件对象不是 JSON 对象' })
