@@ -696,7 +696,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     }
   }
 
-  return { port: actualPort, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, home, log, bridgeHost }
+  return { port: actualPort, host, close, cfg, credentials, bus, sessions, channel, tools, prompt, loop, shellDir, proactive: proactiveSystem,home, log, bridgeHost }
 }
 
 /* ---------------------------------------------------------------- main（直接运行时） */
