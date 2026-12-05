@@ -1802,14 +1802,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
       if (wakeHit) {
         wakeCooldown.set(String(ev.user_id ?? ''), Date.now())
-        // R12 改（维护者「唤醒后 3 分钟全量读取她自己决定」）：唤醒词不立即递话——
-        // 开窗收音 3 分钟，窗内所有消息（含唤醒那条）缓存合并，到期全量递给她决定。
-        // 她读完整片段再判断值不值得说话——比只看单条上下文充分得多。
-        noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
-        openTopicWindow(ev.group_id)
-        wakeTriggeredMark.add(String(ev.group_id ?? ''))
-        log(`唤醒词命中（群 ${ev.group_id}）——开窗收音 3 分钟，到期全量递给她决定`)
-        return
+        // R12 终版（维护者「实时读取实时决定」）：唤醒词命中 → 立即递话（跟 @ 同路），
+        // prompt 带唤醒前缀+沉默授权——她实时读完自己决定回不回（「（沉默）」= 不投递）。
+        log(`唤醒词命中（群 ${ev.group_id}）——立即递话，她自己决定回不回`)
       }
       if (!atMeHit && !wakeHit) {
         if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
