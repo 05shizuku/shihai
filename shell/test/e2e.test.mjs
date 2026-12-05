@@ -113,7 +113,7 @@ test('最小闭环 e2e：事件进 → 同步回话出 → 会话账/usage/心�
     assert.equal(res.json.scene, 'private:u0001')
     // 假模型收到两发：第一发带工具 schema（九件）+ 账号 token 头，第二发带 tool_result
     assert.equal(stack.model.hits.length, 2)
-    assert.equal(stack.model.hits[0].body.tools.length, 16, '九工具 + 本地 look/act（眼和手）+ 读文档（docx 直链，R11 批 F）schema 全量随请求 + 锁屏批四件（winRead/winAct/winShot/群记录）')
+    assert.equal(stack.model.hits[0].body.tools.length, 17, '九工具 + 本地 look/act（眼和手）+ 读文档（docx 直链，R11 批 F）schema 全量随请求 + 锁屏批四件（winRead/winAct/winShot/群记录）')
     assert.equal(stack.model.hits[0].headers['x-dsh-auth-token'], 'TEST_TOKEN_E2E', '账号 token 头随请求（无 Bearer）')
     const tr = stack.model.hits[1].body.messages.find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result'))
     assert.ok(tr, 'Messages 协议：tool_result 块进第二发')
