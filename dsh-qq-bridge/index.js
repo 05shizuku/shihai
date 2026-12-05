@@ -1149,8 +1149,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     // 2026-11-23 修：line 必须以 promptPrefix 开头，否则桥的递话识别（bindTurn 按前缀判）
     // 认不出这条是我们递的 → 这一轮的 assistant 回话被当「不是我们的递话」丢掉（真事：
     // turn 486 群流轮插话静默丢，日志「不是我们的递话（开头=「[群流…」）」）。
-    const isWake = wakeTriggeredWindows.has(String(groupId))
-    wakeTriggeredWindows.delete(String(groupId))
+    const isWake = topicWindows.get(String(groupId))?.isWake ?? false
     const flowPrefix = isWake ? `${prefix}[唤醒词·群 ${groupId}] 窗内 ${cache.length} 条（有人叫了你的名字——读完自己判断要不要说话；不值得就只回「（沉默）」，我不会发出去）：\n` : `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n`
     const line = flowPrefix + lines.join('\n')
     const requestId = `qqgf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -1324,6 +1323,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const POKE_COOLDOWN_MS = 60 * 1000
   // R12：唤醒词冷却账（同人防刷——内存 Map 即可，重启清零无害）
   const wakeCooldown = new Map()
+  const wakeTriggeredMark = new Set()
 
 
   // 掉线窗口补抄（v0.8.9）：离线超过一分钟才翻收件箱；每个好友往后翻 20 条就够
@@ -1792,7 +1792,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 她读完整片段再判断值不值得说话——比只看单条上下文充分得多。
         noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
         openTopicWindow(ev.group_id)
-        wakeTriggeredWindows.add(String(ev.group_id ?? ''))
+        wakeTriggeredMark.add(String(ev.group_id ?? ''))
         log(`唤醒词命中（群 ${ev.group_id}）——开窗收音 3 分钟，到期全量递给她决定`)
         return
       }
