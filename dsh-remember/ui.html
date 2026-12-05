@@ -219,7 +219,7 @@
   function hintHtml() {
     return '<div class="hint">中心是 ' + esc(selfName) + ' 自己——这片识海是' + (selfName === '我' ? '我' : '她') +
       '。点一颗星：镜头转过去、推近，档案在这里摊开。<br>' +
-      '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 颜色是种类（写下时的心情会染色）。</div>'
+      '拖动旋转 · 滚轮缩放 · 越靠球心越重要 · 实心颜色=种类，外圈细描边=写下时的心情（没有描边=平静时记的）。</div>'
   }
   function selfStar() {
     return { id: SELF_ID, kind: 'self', weight: 1, activation: 1, text: selfName,
