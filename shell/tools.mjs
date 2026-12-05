@@ -74,7 +74,7 @@ const LOCAL_SPECS = [
   },
   {
     name: 'readDoc',
-    description: '读取 docx 文档正文（QQ 群里发的文件、别人甩给你的方案文档）。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）。注意：不是 [文件id]（那是 /UUID 形状，塞进去 Number() 会变 NaN 被拒）；文件直链绑发送者会话也是死路。返回提取出的正文文本（超长截断）。',
+    description: '读取文档正文（docx 走 Word 解析；.md/.txt 等纯文本直接读——QQ 群里发的文件、别人甩给你的方案文档）。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）。注意：不是 [文件id]（那是 /UUID 形状，塞进去 Number() 会变 NaN 被拒）；文件直链绑发送者会话也是死路。返回提取出的正文文本（超长截断）。',
     parameters: {
       type: 'object',
       properties: {
@@ -333,7 +333,27 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
    *  ftn 直链绑发送者会话，机器人拉必 400，她实测）；② src = https 直链（大概率 400，留作兜底）。
    *  file_id 真实形状 = 「/UUID」（NapCat 给的）——检测放宽为「非直链非空即当 file_id 试」，
    *  get_file 失败给人话错误，比形状白名单误拦强。v1 只收这两形；本地任意路径未开放。 */
-  async function readDocFromUrl(args = {}) {
+  /** R12（群友实测反馈「md 都读不了」）：文本格式分派——纯文本类直接 UTF-8 读（.md/.txt 等），
+ *  其余走 docx 解析器（ZIP+WordprocessingML）。扩展名从文件名取（本地副本名/mid 路的 file name）。 */
+const TEXT_DOC_EXT = /\.(md|markdown|txt|log|json|csv|tsv|yaml|yml|ini|cfg|conf|toml|xml|html?|css|py|js|mjs|cjs|ts|c|h|cpp|hpp|java|cs|go|rs|sh|bat|ps1|sql|diff|patch|env|gitignore)$/i
+function extractDocText(buf, name = '') {
+  if (name && TEXT_DOC_EXT.test(String(name))) return buf.toString('utf8')
+  try {
+    return extractDocxText(buf)
+  } catch (err) {
+    // R12 兜底：无扩展名可依（直链路）时——不是 ZIP 容器且字节像 UTF-8 文本 → 按文本读
+    const head = buf.subarray(0, 4)
+    const isZip = head[0] === 0x50 && head[1] === 0x4b
+    if (!isZip && buf.length > 8) {
+      const sample = buf.toString('utf8', 0, Math.min(400, buf.length))
+      const printable = (sample.match(/[\x20-\x7e\u4e00-\u9fff\n\r\t]/g) || []).length / sample.length
+      if (printable > 0.85) return buf.toString('utf8')
+    }
+    throw err
+  }
+}
+
+async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
     if (src && !/^https?:\/\//i.test(src)) {
       // R12（直链 57 分钟 TTL）：本地副本优先——桥收到文件当下预取到 files/，直链死了也能读
@@ -345,10 +365,10 @@ if (bridgeHome && src && !/^https?:\/\//i.test(src)) {
       if (hits.length) {
         const path = filesDir + '/' + hits[0]
         const buf = readFileSync(path)
-        const full = extractDocxText(buf)
+        const full = extractDocText(buf, hits[0])
         const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
         log('readDoc：本地副本直读（' + hits[0] + '，' + full.length + ' 字）')
-        return { ok: true, text: capped, note: 'docx 正文提取完成（本地副本直读——桥收到文件时已预取，共 ' + full.length + ' 字）。' }
+        return { ok: true, text: capped, note: '正文提取完成（本地副本直读——桥收到文件时已预取，共 ' + full.length + ' 字）。' }
       }
     }
   } catch { /* 本地副本读失败 → 落回 get_msg 路（不因预取故障挡正文） */ }
@@ -373,10 +393,10 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       log('readDoc mid 路：文件下载 HTTP ' + dl.status)
       if (!dl.ok) return { ok: false, note: `文件下载失败 HTTP ${dl.status}——NapCat 重签链接也可能过期，请对方重发。` }
       const buf = Buffer.from(await dl.arrayBuffer())
-      const full = extractDocxText(buf)
+      const full = extractDocText(buf, String(fileSeg?.data?.name ?? ''))
       const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
       log('readDoc：mid 路提取完成（' + full.length + ' 字）')
-      return { ok: true, text: capped, note: 'docx 正文提取完成（经 get_msg 重签链接下载，共 ' + full.length + ' 字）。' }
+      return { ok: true, text: capped, note: '正文提取完成（经 get_msg 重签链接下载，共 ' + full.length + ' 字）。' }
     } catch (err) {
       log('readDoc mid 路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: 'mid 路失败：' + String(err?.message ?? err).slice(0, 140) }
       }
@@ -387,10 +407,10 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       log('readDoc 直链路：HTTP ' + res.status + '（诊断——QQ 文件直链绑发送者会话，400 是预期内死路，走 file_id 才对）')
       if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链绑发送者会话，机器人拉大概率 400（这条路的死穴）。请让对方重发文件，然后用消息里的 [文件id] 再试（readDoc 的 src 直接填那个 id）。` }
       const buf = Buffer.from(await res.arrayBuffer())
-      const full = extractDocxText(buf)
+      const full = extractDocText(buf)
       const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
       log('readDoc：直链路提取完成（' + full.length + ' 字）')
-      return { ok: true, text: capped, note: 'docx 正文提取完成（共 ' + full.length + ' 字）。' }
+      return { ok: true, text: capped, note: '正文提取完成（共 ' + full.length + ' 字）。' }
     } catch (err) {
       log('readDoc 直链路失败：' + String(err?.stack ?? err?.message ?? err).slice(0, 300)); return { ok: false, note: '读文档失败：' + String(err?.message ?? err).slice(0, 140) }
     }
