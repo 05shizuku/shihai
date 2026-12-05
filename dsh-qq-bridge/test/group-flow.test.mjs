@@ -196,3 +196,16 @@ test('R1B-11：无窗时结算不误报（不写 flow-failed 文件）', async (
   await new Promise((resolve) => setTimeout(resolve, 30))
   assert.equal(readdirSync(home).filter((f) => f.startsWith('flow-failed-')).length, 0)
 })
+
+test('R12 终审钉：已开的窗不重置——连发回话 expiresAt 不变（01:41 缓存卡死 bug 的回归钉）', async (t) => {
+  const { bridge } = makeBridge(t, { groupFlow: true })
+  // 第一次回话成功 → 开窗
+  await bridge.handleOnebotEvent(groupEvent({ text: '第一次', atMe: true }))
+  const first = bridge.topicWindowExpiresAt('222222222')
+  assert.ok(first, '首次回话后窗已开')
+  // 立刻再回话两次（41301b8 前的 bug：每次回话都推期 → 窗永不过期）
+  await bridge.handleOnebotEvent(groupEvent({ text: '第二次', atMe: true }))
+  await bridge.handleOnebotEvent(groupEvent({ text: '第三次', atMe: true }))
+  const after = bridge.topicWindowExpiresAt('222222222')
+  assert.equal(after, first, '连发回话后到期时刻不变（窗不重置——到期从第一次开窗算起）')
+})

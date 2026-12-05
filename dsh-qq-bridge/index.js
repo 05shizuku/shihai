@@ -443,8 +443,6 @@ export function apply(ctx, baseConfig = {}) {
 // R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
 const filesDir = join(homeDir, 'files')
 const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
-// R12：唤醒词冷却账（同人防刷——内存 Map 即可，重启清零无害）
-const wakeCooldown = new Map()
   // R12（媒体保留策略）：时间保留 + 体量上限双闸——启动扫一遍 + 每 6 小时一拍。
   // cfg.mediaRetentionDays=0 = 永不清理（逃生门）；上限照片 500MB/文件 1GB（超了从最老删）。
   const RETENTION_DAYS = Math.max(0, Number(cfg.mediaRetentionDays ?? 45))
@@ -1060,6 +1058,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   if (groupFlowEnabled) log(`群参与 v1：已启用（窗 ${GROUP_WINDOW_MS / 1000} 秒，缓存上限 ${GROUP_FLOW_CACHE_MAX} 条）`)
   function openTopicWindow(groupId) {
     if (!groupFlowEnabled) return
+    // R12 终审修正（独立审核员应修项②）：已开的窗不重置——每次回话都推期 = 窗永不过期
+    //（01:41-01:48 连续回话推了 4 次、16 条缓存卡死的真事；41301b8 曾声称修复但 diff 里没有，本次补上）
+    if (topicWindows.has(String(groupId))) return
     topicWindows.set(String(groupId), { expiresAt: Date.now() + GROUP_WINDOW_MS })
     log(`话题窗开启：群 ${groupId}（${GROUP_WINDOW_MS / 60000} 分钟）`)
   }
@@ -1151,7 +1152,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           for (const b of splitBubbles(task.payload.text)) deliver(true, String(groupId), String(last.userId ?? ''), b)
         }
       } else {
+        // R12 终审修正（独立审核员应修项③）：失败留证与 DSH 路同规——窗内容已删，不留证就丢了
         log(`群流递送失败（shell）：${task?.note ?? task?.code ?? '不知何故'}`)
+        dumpFailedFlow(groupId, cache, 'shell-transport-' + String(task?.code ?? task?.note ?? 'failed'))
       }
       return
     }
@@ -1338,7 +1341,6 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const POKE_COOLDOWN_MS = 60 * 1000
   // R12：唤醒词冷却账（同人防刷——内存 Map 即可，重启清零无害）
   const wakeCooldown = new Map()
-  const wakeTriggeredMark = new Set()
 
 
   // 掉线窗口补抄（v0.8.9）：离线超过一分钟才翻收件箱；每个好友往后翻 20 条就够
@@ -2218,6 +2220,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     /** 群参与 v1：窗过期结算（心跳每分钟兜底调用；测试可传未来时刻强制过期） */
     flushExpiredFlows(now) {
       flushExpiredFlows(Number.isFinite(now) ? now : Date.now())
+    },
+    /** R12 终审测试面：当前窗的到期时刻（未开窗 = null）——「已开的窗不重置」的回归断言用 */
+    topicWindowExpiresAt(groupId) {
+      return topicWindows.get(String(groupId))?.expiresAt ?? null
     },
     /** R11 壳侧托管：状态快照（/web/bridge 面板数据源——headless 拓扑下宿主设置页不在） */
     status() {

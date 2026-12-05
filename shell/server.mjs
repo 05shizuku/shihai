@@ -408,15 +408,16 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
         }
         // A+（好奇自动捕获）：观察器的捕获候选 → 记忆写入（管线层执行——observer 零副作用纪律不破）。
         // 同主题 recordCuriosity 合并（+1 次数）；失败只记观察不重试（水位过后不重复扫描）。
-        let capturedOk = 0
-        for (const cap of (scan.captures ?? []).slice(0, 2)) {
+        // R12 终审修正（独立审核员阻断项①）：写入面是 proService（此前误写 service——ReferenceError
+        // 被 catch 吞掉伪装成网络失败，捕获 100% 失效）；上限与 observer 的 capturePerScan 同源。
+        const captureCap = Math.max(1, Number(proCfg.curiosityCaptureMax) || 2)
+        for (const cap of (scan.captures ?? []).slice(0, captureCap)) {
           try {
-            if (typeof service.rememberCuriosity !== 'function') throw new Error('rememberCuriosity 不在场')
-            const w = await service.rememberCuriosity({ context: cap.context, text: cap.text })
-            capturedOk += w.ok ? 1 : 0
+            if (typeof proService.rememberCuriosity !== 'function') throw new Error('rememberCuriosity 不在场')
+            const w = await proService.rememberCuriosity({ context: cap.context, text: cap.text })
             audit.recordObservation([{ source: 'curiosity-capture', why: `捕获${w.ok ? '写入' : '未写入'}：${cap.text.slice(0, 60)}（证据 ${cap.evidenceRefs.join(',')}）` }])
           } catch (err) {
-            audit.recordObservation([{ source: 'curiosity-capture', why: `写入失败（${String(err?.message ?? err).slice(0, 60)}）——不重试，下轮水位过不回来` }])
+            audit.recordObservation([{ source: 'curiosity-capture', why: `写入失败（${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 60)}）——不重试，下轮水位过不回来` }])
           }
         }
         audit.recordObservation([{ source: 'observer', why: `扫描完成：候选 ${scan.candidates.length}，观察 ${scan.observations.length} 条，跳过 ${scan.skipped.length} 条${scan.candidates.length ? '' : '（本轮零候选）'}` }])
