@@ -1149,7 +1149,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     // 2026-11-23 修：line 必须以 promptPrefix 开头，否则桥的递话识别（bindTurn 按前缀判）
     // 认不出这条是我们递的 → 这一轮的 assistant 回话被当「不是我们的递话」丢掉（真事：
     // turn 486 群流轮插话静默丢，日志「不是我们的递话（开头=「[群流…」）」）。
-    const line = `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n` + lines.join('\n')
+    const isWake = wakeTriggeredWindows.has(String(groupId))
+    wakeTriggeredWindows.delete(String(groupId))
+    const flowPrefix = isWake ? `${prefix}[唤醒词·群 ${groupId}] 窗内 ${cache.length} 条（有人叫了你的名字——读完自己判断要不要说话；不值得就只回「（沉默）」，我不会发出去）：\n` : `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n`
+    const line = flowPrefix + lines.join('\n')
     const requestId = `qqgf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const key = pending.mark(last.userId, line, now, { chatType: 'group', groupId: String(groupId), groupFlow: true, requestId })
     try {
@@ -1782,7 +1785,17 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const atMeHit = atMe(ev, cfg.selfUin)
       const wakeWords = Array.isArray(cfg.wakeWords) ? cfg.wakeWords : (cfg.wakeWords ? [String(cfg.wakeWords)] : ['Amikar'])
       const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
-      if (wakeHit) wakeCooldown.set(String(ev.user_id ?? ''), Date.now())
+      if (wakeHit) {
+        wakeCooldown.set(String(ev.user_id ?? ''), Date.now())
+        // R12 改（维护者「唤醒后 3 分钟全量读取她自己决定」）：唤醒词不立即递话——
+        // 开窗收音 3 分钟，窗内所有消息（含唤醒那条）缓存合并，到期全量递给她决定。
+        // 她读完整片段再判断值不值得说话——比只看单条上下文充分得多。
+        noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
+        openTopicWindow(ev.group_id)
+        wakeTriggeredWindows.add(String(ev.group_id ?? ''))
+        log(`唤醒词命中（群 ${ev.group_id}）——开窗收音 3 分钟，到期全量递给她决定`)
+        return
+      }
       if (!atMeHit && !wakeHit) {
         if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
         return
