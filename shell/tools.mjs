@@ -93,7 +93,7 @@ const LOCAL_SPECS = [
     parameters: {
       type: 'object',
       properties: {
-        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },        offset: { type: 'number', required: false, description: '续读偏移（上一页回执尾给的 offset 值）——翻页用' },
+        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },        offset: { type: 'number', description: '续读偏移（上一页回执尾给的 offset 值）——翻页用' },
       },
       required: ['src'],
       additionalProperties: false,
