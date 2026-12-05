@@ -1129,11 +1129,34 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   async function flushTopicFlow(groupId, now = Date.now()) {
     const cache = topicFlowCache.get(String(groupId))
     topicFlowCache.delete(String(groupId))
+    const winInfo = topicWindows.get(String(groupId))
     topicWindows.delete(String(groupId))
     if (!cache || cache.length === 0) return
+    const isWake = winInfo?.isWake ?? false
+    const lines = cache.map((c) => `- ${c.nickname}: ${c.text}${c.media}`)
+    const last = cache[cache.length - 1]
+    const flowPrefix = isWake
+      ? `${prefix}[唤醒词·群 ${groupId}] 窗内 ${cache.length} 条（有人叫了你的名字——读完自己判断要不要说话；不值得就只回「（沉默）」，我不会发出去）：\n`
+      : `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n`
+    const line = flowPrefix + lines.join('\n')
+    // R12（壳模式）：唤醒/群流都走 transport.forward 递话（跟 @ 递话同路）
+    if (transport.mode === 'shell') {
+      const event = buildEvent({ ev: { time: Math.floor(now / 1000), user_id: last.userId, sender: { nickname: last.nickname }, group_id: groupId, message: '群流' }, line, mid: '', origin: 'group' })
+      const task = await transport.forward({ event })
+      if (task && task.ok) {
+        log(`群流递入（shell·唤醒=${isWake}）：${cache.length} 条合并递话`)
+        if (task.payload && String(task.payload.text ?? '').trim() === '（沉默）') {
+          log('群流回合：她选择沉默（不投递）')
+        } else if (task.payload && task.payload.text) {
+          for (const b of splitBubbles(task.payload.text)) deliver(true, String(groupId), String(last.userId ?? ''), b)
+        }
+      } else {
+        log(`群流递送失败（shell）：${task?.note ?? task?.code ?? '不知何故'}`)
+      }
+      return
+    }
+    // DSH 模式（sessionController 在役）：走原路
     if (!sessionController) {
-      // R11 壳侧托管（批 F 一批）：群流·仅供知悉的宿主会话递送面不在——壳的 group-stream 会被当
-      // 普通消息回话（违背「看见不等于要回应」的本意），v1 留证不递（收编归批 F 二批）。
       log(`群流托管期留证不递（群 ${groupId}，${cache.length} 条——仅供知悉收编待批 F 二批）`)
       dumpFailedFlow(groupId, cache, 'shell-hosted-no-session-controller')
       return
@@ -1144,14 +1167,6 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       dumpFailedFlow(groupId, cache, 'no-target-session')
       return
     }
-    const lines = cache.map((c) => `- ${c.nickname}: ${c.text}${c.media}`)
-    const last = cache[cache.length - 1]
-    // 2026-11-23 修：line 必须以 promptPrefix 开头，否则桥的递话识别（bindTurn 按前缀判）
-    // 认不出这条是我们递的 → 这一轮的 assistant 回话被当「不是我们的递话」丢掉（真事：
-    // turn 486 群流轮插话静默丢，日志「不是我们的递话（开头=「[群流…」）」）。
-    const isWake = topicWindows.get(String(groupId))?.isWake ?? false
-    const flowPrefix = isWake ? `${prefix}[唤醒词·群 ${groupId}] 窗内 ${cache.length} 条（有人叫了你的名字——读完自己判断要不要说话；不值得就只回「（沉默）」，我不会发出去）：\n` : `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n`
-    const line = flowPrefix + lines.join('\n')
     const requestId = `qqgf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const key = pending.mark(last.userId, line, now, { chatType: 'group', groupId: String(groupId), groupFlow: true, requestId })
     try {
@@ -1169,7 +1184,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       dumpFailedFlow(groupId, cache, err?.message ?? String(err ?? 'prompt-failed'))
     }
   }
-  function flushExpiredFlows(now = Date.now()) {
+    function flushExpiredFlows(now = Date.now()) {
     if (!groupFlowEnabled) return
     for (const [gid, win] of [...topicWindows]) {
       if (now > win.expiresAt) void flushTopicFlow(gid, now)
