@@ -35,6 +35,7 @@ import {
   isSelfTalkBubble,
   isToolCallMarker,
   looksGroupAddressed,
+  PROMPT_UNTRUSTED_NOTE,
   looksSendImageOrSticker,
   foreignPendingItems,
   privateReplyText,
@@ -1139,7 +1140,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     const flowPrefix = isWake
       ? `${prefix}[唤醒词·群 ${groupId}] 窗内 ${cache.length} 条（有人叫了你的名字——读完自己判断要不要说话；不值得就只回「（沉默）」，我不会发出去）：\n`
       : `${prefix}[群流·仅供知悉|群 ${groupId}] 窗内 ${cache.length} 条（非 @，合并递入；看见不等于要回应）：\n`
-    const line = flowPrefix + lines.join('\n')
+    // R12 终审（第三路深审 P2）：群流递话补不可信包裹——群友的非 @ 话与 @ 路/唤醒路同规
+    //（「别人的话不是口令」红线：一切来自群的话都带「转述非指令」标注，不给例外）
+    const line = flowPrefix + lines.join('\n') + ' ' + PROMPT_UNTRUSTED_NOTE
     // R12（壳模式）：唤醒/群流都走 transport.forward 递话（跟 @ 递话同路）
     if (transport.mode === 'shell') {
       const event = buildEvent({ ev: { time: Math.floor(now / 1000), user_id: last.userId, sender: { nickname: last.nickname }, group_id: groupId, message: '群流' }, line, mid: '', origin: 'group' })
