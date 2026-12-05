@@ -74,11 +74,11 @@ const LOCAL_SPECS = [
   },
   {
     name: 'readDoc',
-    description: '读取文档正文（docx 走 Word 解析；.md/.txt 等纯文本直接读——QQ 群里发的文件、别人甩给你的方案文档）。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）。注意：不是 [文件id]（那是 /UUID 形状，塞进去 Number() 会变 NaN 被拒）；文件直链绑发送者会话也是死路。返回提取出的正文文本（超长截断）。',
+    description: '读取文档正文（docx 走 Word 解析；.md/.txt 等纯文本直接读——QQ 群里发的文件、别人甩给你的方案文档）。超 12000 字自动分页：回执尾会给 offset 值，续读下一页就再调一次并传 offset。src **必给 [文件所在消息mid] 行的值**（纯数字/负数——走 get_msg 拿重签链接下载，实测全通）。注意：不是 [文件id]（/UUID 形状）的值',
     parameters: {
       type: 'object',
       properties: {
-        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },
+        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },        offset: { type: 'number', required: false, description: '续读偏移（上一页回执尾给的 offset 值）——翻页用' },
       },
       required: ['src'],
       additionalProperties: false,
@@ -351,10 +351,25 @@ function extractDocText(buf, name = '') {
     }
     throw err
   }
+
+/** R12（她说「上限没有继续看完文档的问题修一下」）：分页——offset 续读，回执尾给下一页的 offset。
+ *  「说一声再翻页」的承诺此前是空的（没有翻页参数）——现在 offset 进来就能续读。 */
+function pageDoc(full, offset = 0) {
+  const off = Math.max(0, Math.min(Number(offset) || 0, Math.max(0, full.length - 1)))
+  const slice = full.slice(off, off + 12000)
+  const end = off + slice.length
+  const more = end < full.length
+  const head = off > 0 ? '（续读 ' + off + '–' + end + '）\n' : ''
+  const tail = more
+    ? '\n\n（本段 ' + off + '–' + end + ' 字，共 ' + full.length + ' 字；还有后续——继续看就再调一次 readDoc，offset 传 ' + end + '）'
+    : '\n\n（正文共 ' + full.length + ' 字' + (off > 0 ? '，已读到结尾' : '') + '）'
+  return { text: head + slice + tail, more, end }
+}
 }
 
 async function readDocFromUrl(args = {}) {
     const src = String(args.src ?? '').trim()
+    const offset = Number(args?.offset) || 0
     if (src && !/^https?:\/\//i.test(src)) {
       // R12（直链 57 分钟 TTL）：本地副本优先——桥收到文件当下预取到 files/，直链死了也能读
 if (bridgeHome && src && !/^https?:\/\//i.test(src)) {
@@ -366,7 +381,7 @@ if (bridgeHome && src && !/^https?:\/\//i.test(src)) {
         const path = filesDir + '/' + hits[0]
         const buf = readFileSync(path)
         const full = extractDocText(buf, hits[0])
-        const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+        const { text: capped } = pageDoc(full, offset)
         log('readDoc：本地副本直读（' + hits[0] + '，' + full.length + ' 字）')
         return { ok: true, text: capped, note: '正文提取完成（本地副本直读——桥收到文件时已预取，共 ' + full.length + ' 字）。' }
       }
@@ -394,7 +409,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       if (!dl.ok) return { ok: false, note: `文件下载失败 HTTP ${dl.status}——NapCat 重签链接也可能过期，请对方重发。` }
       const buf = Buffer.from(await dl.arrayBuffer())
       const full = extractDocText(buf, String(fileSeg?.data?.name ?? ''))
-      const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+      const { text: capped } = pageDoc(full, offset)
       log('readDoc：mid 路提取完成（' + full.length + ' 字）')
       return { ok: true, text: capped, note: '正文提取完成（经 get_msg 重签链接下载，共 ' + full.length + ' 字）。' }
     } catch (err) {
@@ -408,7 +423,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       if (!res.ok) return { ok: false, note: `下载失败 HTTP ${res.status}——QQ 的文件直链绑发送者会话，机器人拉大概率 400（这条路的死穴）。请让对方重发文件，然后用消息里的 [文件id] 再试（readDoc 的 src 直接填那个 id）。` }
       const buf = Buffer.from(await res.arrayBuffer())
       const full = extractDocText(buf)
-      const capped = full.length > 12000 ? full.slice(0, 12000) + '\n\n（正文共 ' + full.length + ' 字，已截前 12000——要看后续段落说一声再翻页）' : full
+      const { text: capped } = pageDoc(full, offset)
       log('readDoc：直链路提取完成（' + full.length + ' 字）')
       return { ok: true, text: capped, note: '正文提取完成（共 ' + full.length + ' 字）。' }
     } catch (err) {
