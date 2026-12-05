@@ -445,6 +445,20 @@ export function makeNode(input = {}, now = Date.now()) {
    * 缺省 self 语义；加载路径（normNode→makeNode）经此保真，重启+saveNodes 不再洗掉来源归属。
    */
   if (['self', 'companion', 'group', 'third'].includes(src.origin)) node.origin = src.origin
+  /**
+   * R13.1 验证状态的加载保真（独立深审阻断项 A 的修复）：verificationStatus 与迁移留痕三字段
+   * 照 origin 的白名单模式透传——makeNode 原先不搬这四件，loadBook→normNodes→makeNode 全链洗掉
+   * （盘上 verified 重启变 undefined=unchecked ×0.7；unverified【存疑】隔离重启即失效重新参战）。
+   * 测试全绿的原因：verification.test.mjs 全部同进程跑——重启路径只有跨进程测试能钉（已补）。
+   */
+  if (['unchecked', 'verified', 'unverified'].includes(src.verificationStatus)) {
+    node.verificationStatus = src.verificationStatus
+    if (Number(src.verificationChangedAt) > 0) node.verificationChangedAt = Number(src.verificationChangedAt)
+    if (cleanText(src.verificationReason)) node.verificationReason = cleanText(src.verificationReason, 200)
+    if (Array.isArray(src.verificationEvidence) && src.verificationEvidence.length) {
+      node.verificationEvidence = src.verificationEvidence.map(String).slice(0, 5)
+    }
+  }
   return node
 }
 
@@ -1261,7 +1275,11 @@ export function recordCuriosity(
     // 同主题再写一次就回来了；这次明确说解答了就留在外面
     answered: answered ? true : false,
     // 按住的、退下的，同主题再写就活了（惦记它就是在想它）
+    // R12 终审修正（独立深审应修项 C）：sealUntil/sealCond 也要清——recordHabit/recordSkill
+    // 对照组都清三件；这里漏了导致被按住的好奇同主题再写后 isSealed 仍 true，不进【好奇】段
     sealed: false,
+    sealUntil: 0,
+    sealCond: '',
     faded: false,
     superseded: false,
     supersededBy: '',
@@ -1645,6 +1663,9 @@ export function pickResurrect(nodes, echoAt, now, opts = {}) {
     if (n.transformed) continue
     if (n.private) continue // 深观层不回流（识海路线图七）
     if (n.faded) continue // 显式淡出的不回流（批 C5）：fade 是她自己转过的推杆，翻身位不越过它
+    // R13.1 隔离（独立深审应修项 D）：unverified 不走翻身位——存疑老账绕过隔离直接进 recall
+    // 的缝。verified/unchecked 可回流（unchecked 缺省态不该把老账全堵死），unverified 留在隔离区。
+    if (verificationStatusOf(n) === 'unverified') continue
     if (hadEcho(String(n.id))) continue
     if (!(Number(n.at) < floor)) continue
     if (audActive && !audienceVisible(n.audience, turn)) continue

@@ -6,16 +6,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { rankNodes, searchNodes, score } from '../../core/memory.js'
+import { loadBook } from '../../core/protocol/book.js'
 import { activationOf, VERIFICATION_MULTIPLIER, verificationStatusOf } from '../../core/activation.js'
 import { createRememberCommands } from '../commands/remember.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync } from 'node:fs'
 
 function makeBook() {
   const home = mkdtempSync(join(tmpdir(), 'r131-'))
   mkdirSync(join(home, 'sessions'), { recursive: true })
-  const book = { nodes: [], files: { lines: join(home, 'lines.jsonl'), memory: join(home, 'memory.json') }, meta: {}, intentIndex: [], fastIndex: [], log: () => {}, homeDir: home }
+  mkdirSync(join(home, '.dsh-remember'), { recursive: true })
+  const book = { nodes: [], files: { lines: join(home, 'lines.jsonl'), memory: join(home, 'memory.json') }, meta: {}, intentIndex: [], fastIndex: [], log: () => {}, homeDir: home, dataDir: join(home, '.dsh-remember') }
   return book
 }
 
@@ -154,4 +156,29 @@ test('Step5-⑥：原始 weightAxis 与正文不被迁移改动（设计书 §2.
   const a = activationOf(after, Date.now())
   assert.ok(Math.abs(a.axes.weight - w0) < 1e-6, `axes.weight 保持原始（漂移仅衰减级）`)
   assert.equal(a.verificationMultiplier, 0.0, 'unverified 乘子 0')
+})
+
+test('R12 终审钉（深审阻断项 A 回归）：验证状态跨重启存活——makeNode 加载保真', () => {
+  // 写侧落盘 verified + unverified → 重启（新 loadBook 读同一文件）→ 字段必须活着
+  const book = makeBook()
+  const cmds = createRememberCommands({
+    book,
+    log: () => {},
+    cfg: () => ({ enabled: true, maxTextLength: 2000 }),
+    ledger: { currentAudience: () => 'solo', originOfTurn: () => 'self' },
+    emo: { emotionStateRaw: () => null },
+  })
+  const r1 = cmds.remember({ text: '已核实的记忆', kind: 'fact', verification_status: 'verified' }, { sessionId: 's', cwd: 'x' })
+  const r2 = cmds.remember({ text: '存疑的记忆', kind: 'fact', verification_status: 'unverified' }, { sessionId: 's', cwd: 'x' })
+  assert.equal(r1.ok, true)
+  assert.equal(r2.ok, true)
+  // 模拟重启：重新 loadBook 同一账本（loadBook(book) 会经 normNodes→makeNode 全链——保真实测面）
+  const reloaded = loadBook(book)
+  const n1 = (reloaded ?? []).find((n) => n.id === r1.id)
+  const n2 = (reloaded ?? []).find((n) => n.id === r2.id)
+  assert.equal(n1?.verificationStatus, 'verified', 'verified 跨重启存活（乘子保持 1.0）')
+  assert.equal(n2?.verificationStatus, 'unverified', 'unverified 跨重启存活（隔离持续）')
+  // 乘子实证：重启后的 activationOf 对 unverified 仍是 0
+  const a2 = activationOf(n2, Date.now())
+  assert.equal(a2.verificationMultiplier, 0, 'unverified 隔离重启后不失效（乘子仍 0）')
 })

@@ -95,14 +95,21 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       if (decision === 'keep_anchor') return true // 零节点变更（挑战者已在旁边）
       if (!anchor || !challenger) return false
       if (decision === 'replace_anchor') {
+        const snapshotReplace = [...book.nodes]
         anchor.superseded = true
         anchor.supersededAt = now()
         anchor.supersededBy = challenger.id
         challenger.anchor = true
         challenger.anchorWhy = challenger.anchorWhy || ('替换锚 ' + anchor.id + '：' + (record.anchorText ?? '').slice(0, 60))
+        if (!saveNodes(book)) {
+          book.nodes = snapshotReplace
+          log(`裁决 ${record.eventId} 落盘失败——回滚（账上留 executing 态，recover 可续）`)
+          return false
+        }
         return true
       }
       if (decision === 'split_memory') {
+        const snapshotSplit = [...book.nodes]
         // 两条条件化新节点（条件在正文可见；replaces 关联旧锚——历史可追溯）
         anchor.superseded = true
         anchor.supersededAt = now()
@@ -122,11 +129,26 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         const na = mkSplit(conds[0], anchor.anchorText || anchor.text || '', 'a')
         const nb = mkSplit(conds[1], record.challengerText || '', 'b')
         book.nodes.push(na, nb)
+        if (!saveNodes(book)) {
+          book.nodes = snapshotSplit
+          log(`裁决 ${record.eventId} 落盘失败——回滚（账上留 executing 态，recover 可续）`)
+          return false
+        }
         return true
       }
       return false
     },
   }) : null
+  // R12 终审修正（独立深审应修项 E 后半）：recover() 生产接线——启动时续做 executing 残事务
+  //（崩溃于「账记了 executing、节点变更未完成」的窗口）。幂等：重复执行已完成裁决不会发生。
+  if (adjudicationLedger) {
+    try {
+      const rec = adjudicationLedger.recover()
+      if (rec.stuck > 0) log(`裁决账恢复：残事务 ${rec.stuck} 个，续做 ${rec.recovered.length} 个（${rec.recovered.join('、')}）`)
+    } catch (err) {
+      log(`裁决账恢复失败（真话）：${String(err?.message ?? err).slice(0, 120)}——下次启动再试`)
+    }
+  }
 
   function findNode(id) {
     const key = String(id ?? '').trim()
@@ -574,6 +596,14 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         const res = supersedeSelf(book.nodes, node.slot, node.id, t)
         book.nodes = res.nodes
         supersededIds = res.superseded
+        // R12 终审修正（独立深审应修项 B）：self 主路照 person 路（L633-636）就地补盖
+        // prevSelf/replaces——supersedeSelf 里 findIndex 找不到未入库的新条，主路此前恒空
+        //（我执演化链 walkChain 在主路断链；只有 transform 路有章）。
+        if (supersededIds.length) {
+          if (!node.prevSelf) node.prevSelf = supersededIds[0]
+          const merged = [...(Array.isArray(node.replaces) ? node.replaces : []), ...supersededIds]
+          node.replaces = [...new Set(merged)].slice(0, 8)
+        }
       }
     }
     // 人物层（R9 记忆人物类，P0-2/P0-4）：同一人再记（同 context）→ 旧画像退下（不删，翻得到）——
