@@ -485,7 +485,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
    *  端点/模型级故障（EMPTY_RESPONSE/SERVER/TIMEOUT/TRANSPORT——200 都回来了，
    *  认证通过，key 是好的）**立即跳出池循环**走通道级 failover——换端点才是对症药，
    *  对着病端点烧完 6 把好 key 只会把游标推歪。 */
-  const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT'])
+  const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT', 'EMPTY_RESPONSE'])
   async function attemptWithRetry(ch, input) {
     const pool = [ch.credential, ...(Array.isArray(ch.keyPool) ? ch.keyPool.filter((k) => typeof k === 'string' && k) : [])]
     const start = Math.min(keyCursor.get(ch.name) || 0, pool.length - 1)
