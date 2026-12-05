@@ -1049,7 +1049,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 刹车（规格硬编码）：窗长 8 分钟写死、窗内不逐条唤醒、缓存上限 20 条、
   // 总开关 cfg.groupFlow 默认关。
   const groupFlowEnabled = cfg.groupFlow === true
-  const GROUP_WINDOW_MS = 8 * 60 * 1000
+  const GROUP_WINDOW_MS = 3 * 60 * 1000   // R12：8→3 分钟（维护者「群流很慢」——实时感优先）
   const GROUP_FLOW_CACHE_MAX = 20
   // R6 顺延（R3A-005，2026-11-30）：失败留证只留最新 10 份 —— dumpFailedFlow 落证时顺手清扫
   // （按文件名里的毫秒时间戳排序，超出删除，清扫数进日志）。prompt 长期失败时留证文件随失败
