@@ -1812,7 +1812,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         log(`唤醒词命中（群 ${ev.group_id}）——立即递话，她自己决定回不回`)
       }
       if (!atMeHit && !wakeHit) {
-        if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG))
+        // R12 终审（群友实测「她看不了群里的图」）：群流缓存带上已存图的路径行——
+        // 结算合并递话时图随批进她的上下文（与 @ 路的 photoLines 同规；本地已下载，直链截断不再致命）
+        if (groupFlowEnabled) noteGroupFlow(ev, ev.sender?.nickname, text, mediaLines(mediaG) + photoLines(savedG))
         return
       }
       // 照片/文件预取已在前移块完成（所有群消息都落盘）——这里直接用注解结果（不重下）
