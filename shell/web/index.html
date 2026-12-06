@@ -618,6 +618,72 @@
   footer#foot { background: rgba(10, 15, 26, .9); border-top: 1px solid var(--line); }
   /* 侧栏（#side）各卡统一描边 */
   #side .sc { border-radius: var(--r-md); }
+
+  /* ═══════════════════════════════════════════════════════════════════
+     v2.1 DSH 设计语言对齐层（2026-12-06 维护者「参考电脑现成的 dsh 的整个面板设计，
+     设置设计和分布什么的」）——token 直取自本机 DSH Desktop 主题包
+     （@deepseek-ai/dsh-client-ui-theme：639 个 CSS 变量）：
+       · 底色 = neutral-bluish 梯度：1000 #0f1115 / 950 #151517 / 900 #1b1b1c（中性灰黑，非蓝黑）
+       · 文字 = bluish-200 #e1e5ee / bluish-500 #979da6 / bluish-400 #adb2b8
+       · 品牌蓝 = #4176e6（--dsw-alias-brand-primary-new）
+       · 圆角 = radius 体系：xs4/sm8/md12/lg16/xl20/**panel28**
+       · 设置卡 = settings-card-fill(bg-layer-2) + settings-card-stroke(border-l4)
+       · 边框 = border-l1~l4 白微光透明度系
+       · 动效 = ease-in-out cubic-bezier(.4,0,.2,1) 0.2s
+     ═══════════════════════════════════════════════════════════════════ */
+  :root {
+    --acc: #4176e6;
+    --acc2: #6ea0ff;
+    --ink: #e1e5ee;          /* bluish-200 */
+    --dim: #979da6;          /* bluish-500 */
+    --bg-0: #0f1115;         /* bluish-1000 base */
+    --bg-1: #151517;         /* bluish-950 layer-1 */
+    --bg-2: #1b1b1c;         /* bluish-900 layer-2（面板/卡） */
+    --panel: rgba(27, 27, 28, .78);
+    --line: rgba(255, 255, 255, .06);   /* border-l1 */
+    --line-2: rgba(255, 255, 255, .1);  /* border-l2 */
+    --line-3: rgba(255, 255, 255, .16); /* border-l4 */
+    --warn: #ff8a80;
+    --ok: #35d07f;
+    --r-xs: 4px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px; --r-panel: 28px;
+    --ease: cubic-bezier(.4, 0, .2, 1);
+  }
+  html, body { background: var(--bg-0); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  #top { background: rgba(15, 17, 21, .92); border-bottom: 1px solid var(--line-2); }
+  #nav { background: rgba(21, 21, 23, .72); backdrop-filter: blur(14px); border-right: 1px solid var(--line); }
+  #side { background: rgba(21, 21, 23, .6); backdrop-filter: blur(14px); border-left: 1px solid var(--line-2); }
+  footer#foot { background: rgba(15, 17, 21, .94); border-top: 1px solid var(--line-2); }
+  #viewtabs { background: rgba(15, 17, 21, .86); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-2); }
+  #nav .ni { border-radius: var(--r-md); transition: background .2s var(--ease); }
+  #nav .ni:hover { background: rgba(255, 255, 255, .05); }
+  #nav .ni.on { background: rgba(65, 118, 230, .16); box-shadow: inset 2px 0 0 var(--acc); }
+  #viewtabs .vt { border-radius: var(--r-sm); transition: all .2s var(--ease); }
+  #viewtabs .vt:hover { background: rgba(255, 255, 255, .05); }
+  #viewtabs .vt.on { background: rgba(65, 118, 230, .2); border-color: rgba(65, 118, 230, .45); color: #fff; }
+  .btn { border-radius: var(--r-sm); border-color: var(--line-2); transition: all .2s var(--ease); }
+  .btn:hover { background: rgba(255, 255, 255, .06); }
+  .pill { background: var(--bg-2); border-color: var(--line-2); }
+  /* 面板卡（对齐 DSH settings-card：fill bg-2 + stroke border-l4） */
+  #settingsview .sgroup, #memoryview .sgroup, #overview .ovcard, #overview .ovsec,
+  #tasksview .trow, #tracesview .rrow {
+    background: var(--bg-2);
+    border: 1px solid var(--line-3);
+    border-radius: var(--r-lg);
+  }
+  #tasksview .trow:hover, #tracesview .rrow:hover { background: #242426; }
+  #tasksview .trow.sel, #tracesview .rrow.sel { border-color: rgba(65, 118, 230, .65); background: rgba(65, 118, 230, .12); }
+  #tasksview .tab.on { background: rgba(65, 118, 230, .22); border-color: rgba(65, 118, 230, .5); color: #fff; }
+  #settingsview input[type=number], #settingsview input[type=text],
+  #memoryview .mta, #memoryview input[type=text] {
+    background: var(--bg-1); border: 1px solid var(--line-3); border-radius: var(--r-sm); color: var(--ink);
+  }
+  #settingsview input:focus, #memoryview .mta:focus { outline: none; border-color: rgba(65, 118, 230, .6); }
+  /* 对话气泡（DSH 对话风格：低对比面板 + 大圆角） */
+  .bubble { background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-lg); }
+  #settingsview, #memoryview { background: var(--bg-0); }
+  #starview { background: var(--bg-0); }
+  #tasksview, #tracesview { background: var(--bg-0); }
 </style>
 </head>
 <body class="has-nav">
