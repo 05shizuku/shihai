@@ -907,7 +907,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const g = guard(args?.path)
       if (!g.ok) return clampReceipt('writeFile', { ok: false, note: g.note })
       const content = String(args?.content ?? '')
-      if (content.length > 300_000) return clampReceipt('writeFile', { ok: false, note: '拒绝：内容 ' + content.length + ' 字超过 300KB 上限。' })
+      if (content.length > 1_000_000) return clampReceipt('writeFile', { ok: false, note: '拒绝：内容 ' + content.length + ' 字超过 1MB 上限。' }) // 2026-12-07：300KB 曾挡住她改 index.html（325KB）——放宽到 1MB（仍远小于 OOM 面）
       try {
         const fsMod = await import('node:fs')
         const before = fsMod.existsSync(g.abs) ? fsMod.statSync(g.abs).size : 0
@@ -980,6 +980,17 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         // 2026-12-06 她实锤修复：模型调 update 时常把 id 传成 taskId/cardId 或漏传——容错别名 +
         // 报错人话（「任务卡不在: undefined」曾让她卡死）。id 缺 = 直接真话告诉她该传什么。
         const id = String(args?.id ?? args?.taskId ?? args?.cardId ?? '').trim()
+        if (!id) {
+          // 2026-12-07 修（ARG-DIAG 地面真相）：deepseek-flash 在长字符串参数（patch 长文）旁会丢兄弟字段——
+          // 她连发 9 次都「缺 id」但每次都自认带了。救援：唯一进行中的卡自动补位（真话注记随行）。
+          try {
+            const inprog = (taskboard.list() || []).filter((x) => x.status === 'in_progress')
+            if (inprog.length === 1) {
+              id = String(inprog[0].id)
+              log('task_card update 缺 id——按唯一进行中卡补 ' + id + '（模型参数丢失救援）。')
+            }
+          } catch { }
+        }
         if (!id) return clampReceipt('task_card', { ok: false, note: 'update 缺 id——要传任务卡 id（形如 task-1，先 action=list 看板上有哪些卡与各自 revision）。' })
         return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
       }
