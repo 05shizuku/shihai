@@ -1113,8 +1113,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="ni" id="n-work" title="工作台（指挥中心首页——她此刻/今日/团队/正在发生/待办）"><span class="ic">◉</span><span class="nl">工作台</span></div>
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
-  <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
-  <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
+    <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">工作运行</div>
   <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>
@@ -3004,7 +3003,7 @@ async function deleteBook(b, label) {
     try { data = await res.json(); } catch { data = null; }
     if (res.ok && data && data.ok) {
       bookOpMsg = `已删除「${label}」（${data.lines} 行 → .trash/${data.trash}）。`;
-      if (b.sid === curSid) { setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
+      if (b.sid === curSid) { switchView('chat'); setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
     } else {
       bookOpMsg = `删除被拒：${(data && data.error) || `HTTP ${res.status}`}`;
     }
@@ -3044,7 +3043,7 @@ async function purgeTestBooks(testBooks) {
     if (res.ok && data && data.ok) {
       const sk = (data.skipped || []).length;
       bookOpMsg = `清理完成：${(data.purged || []).length} 册${sk ? `，跳过 ${sk}（${(data.skipped || []).map((s) => s.why).join('；')}）` : ''}。`;
-      if (testBooks.some((b) => b.sid === curSid)) { setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
+      if (testBooks.some((b) => b.sid === curSid)) { switchView('chat'); setBookNonce(''); curSid = sidOf(''); syncComposer(); lastTotal = -1; loadSession(true); }
     } else {
       bookOpMsg = `清理没成：${(data && data.error) || `HTTP ${res.status}`}`;
     }
@@ -3707,7 +3706,7 @@ function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（
 }
 const VIEW_TITLES = { work: '工作台', chat: '对话', tasks: '任务卡', traces: '运行轨迹', settings: '设置', memory: '记忆', team: '团队空间', overview: '总览', star: '星图' };
 // Phase 9-B v2：左导航激活态同步（视图 → .ni.on；只改显示，不动路由）
-const NAV_OF_VIEW = { work: 'n-work', chat: 'n-chat', memory: 'n-memory', star: 'n-star', team: 'n-team', tasks: 'n-tasks', traces: 'n-traces', settings: 'n-settings' };
+const NAV_OF_VIEW = { work: 'n-work', memory: 'n-memory', star: 'n-star', team: 'n-team', tasks: 'n-tasks', traces: 'n-traces', settings: 'n-settings' }; // 对话无独立导航项（点册即进）
 function syncNavActive(v) {
   document.querySelectorAll('#nav .ni.on').forEach((x) => x.classList.remove('on'));
   const id = NAV_OF_VIEW[v];
@@ -4601,6 +4600,8 @@ function renderNavBooks() {
         // v1.7.2：切到被折叠组的册 → 自动展开该组（切完要看得见对话）
         const grp = b.sid.startsWith('qq-') || b.sid === 'web-private-companion' ? 'mind' : 'work';
         if (fold[grp]) { fold[grp] = false; try { localStorage.setItem('shihai:navfold', JSON.stringify(fold)); } catch { } }
+        // 2026-12-07 维护者：点册的具体项目 = 直接进对应对话页（对话入口独立导航已撤）
+        switchView('chat');
         loadSession(true);
         renderNavBooks();
       });
