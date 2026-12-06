@@ -1624,6 +1624,27 @@ test('v1.7.1 册树分组钉：/web/books 响应 access 字段（缺省判定 mi
   } finally { await stopStack(stack) }
 })
 
+test('Phase 5-C 资源统计只读投影：/web/usage 401 闸 + 字段形状（total/members/source/skippedLines）+ range 切换', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'GET', '/web/usage')
+    assert.equal(anon.status, 401, '无凭 401')
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/usage', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true)
+    assert.equal(res.json.source, 'shihai-shell/usage.jsonl', '来源标注真实账本')
+    assert.ok(res.json.total && typeof res.json.total.calls === 'number', 'total.calls 存在')
+    assert.ok(Array.isArray(res.json.members), 'members 数组')
+    assert.ok(typeof res.json.skippedLines === 'number', '未归属行数如实（未知不等于零）')
+    assert.match(res.json.note, /无 taskId/, '任务级不分摊声明在')
+    const all = await request(stack.shell.port, 'GET', '/web/usage?range=all', { headers: { cookie } })
+    assert.equal(all.json.range, 'all', 'range 切换生效')
+  } finally { await stopStack(stack) }
+})
+
 test('M-C-4 待办收件箱：/web/inbox 汇总三桶（待认领/进行中/带报告）+ 401 闸', async () => {
   const stack = await startShellOnly()
   try {

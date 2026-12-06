@@ -1417,6 +1417,55 @@ function ensureGroupNames(gids) {
       return true
     }
 
+    // ══ Phase 5-C 只读资源统计（v4.0 §5.6：明确范围/来源/时间/缺失/未归属；不改账本、不复制账本）══
+    if (method === 'GET' && path === '/web/usage') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      try {
+        const usageFile = join(shellDir, 'usage.jsonl') // shellDir = <数据家>/shihai-shell（usage 账本同目录）
+        const txt = existsSync(usageFile) ? readFileSync(usageFile, 'utf8') : ''
+        const lines = txt.trim() ? txt.trim().split('\n') : []
+        const range = url.searchParams.get('range') === 'all' ? 'all' : 'today'
+        const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
+        const bySid = new Map()
+        const total = { calls: 0, inTok: 0, outTok: 0, estTok: 0, lastAt: 0 }
+        let skippedLines = 0
+        for (const l of lines) {
+          let o = null
+          try { o = JSON.parse(l) } catch { skippedLines += 1; continue }
+          const at = Number(o.at) || 0
+          if (range === 'today' && at < todayStart.getTime()) continue
+          const sid = String(o.sid || '')
+          if (!sid) { skippedLines += 1; continue }
+          const cur = bySid.get(sid) || { sid, calls: 0, inTok: 0, outTok: 0, estTok: 0, lastAt: 0 }
+          cur.calls += 1
+          cur.inTok += Number(o.usageIn) || 0
+          cur.outTok += Number(o.usageOut) || 0
+          cur.estTok += Number(o.estTok) || 0
+          if (at > cur.lastAt) cur.lastAt = at
+          bySid.set(sid, cur)
+          total.calls += 1
+          total.inTok += Number(o.usageIn) || 0
+          total.outTok += Number(o.usageOut) || 0
+          total.estTok += Number(o.estTok) || 0
+          if (at > total.lastAt) total.lastAt = at
+        }
+        sendJson(res, 200, {
+          ok: true, range, at: new Date().toISOString(),
+          source: 'shihai-shell/usage.jsonl', // 真实账本只读投影，不复制
+          total,
+          members: [...bySid.values()].sort((a, b) => b.calls - a.calls),
+          skippedLines, // 未归属/坏行如实计数（未知不等于零）
+          note: '只读投影：按会话(册) sid 分账；usage 无 taskId 字段——不提供任务级分摊（不伪造）',
+        })
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 120) })
+      }
+      return true
+    }
+
     if (method === 'GET' && path === '/web/inbox') {
       // M-C-4 待办收件箱（Tobs 式两级收件箱的用户侧）：汇总「需要维护者看/拍板」的事项——
       // v1 = 任务板视角：待认领的卡（pending）+ 进行中的卡（in_progress，她手上）+ 带报告未读的卡。

@@ -3763,6 +3763,29 @@ async function loadTeamView() {
         sa.innerHTML = '<div class="mres"><div class="mt">精力 ' + Math.round(bd.readings.energy / 20) + '/5 · 饱 ' + Math.round(5 - bd.readings.hunger / 20) + '/5</div><div class="mm">心情 ' + Math.round(bd.readings.mood / 20) + '/5 · 心跳正常</div></div>';
       } else { sa.innerHTML = '<div class="hint">身体没起来（真话）。</div>'; }
     } catch { sa.innerHTML = '<div class="hint">状态读不到。</div>'; }
+    // Phase 5-C 资源消耗（真实 usage.jsonl 只读投影；无 taskId 不做任务级分摊；未知不等于零）
+    try {
+      const sr = document.getElementById('tms-res');
+      if (sr) {
+        const uRes = await fetch('/web/usage?range=today');
+        const u = await uRes.json().catch(() => null);
+        if (u && u.ok === true) {
+          const f = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+          const rows = (u.members || []).slice(0, 5).map((m) =>
+            '<div class="mres"><div class="mt">' + esc(m.sid) + ' · ' + m.calls + ' 次</div><div class="mm">in ' + f(m.inTok) + ' · out ' + f(m.outTok) + ' · 合计 ' + f(m.inTok + m.outTok) + '</div></div>'
+          ).join('');
+          sr.innerHTML =
+            '<div class="mres"><div class="mt">今日合计 ' + u.total.calls + ' 次 · in ' + f(u.total.inTok) + ' · out ' + f(u.total.outTok) + '</div><div class="mm">来源 usage.jsonl（真实账本·' + esc(u.range) + '）</div></div>' +
+            rows +
+            (u.skippedLines ? '<div class="mm" style="color:var(--status-warning);">未归属/坏行 ' + u.skippedLines + ' 条（未知不等于零）</div>' : '') +
+            '<div class="mm" style="color:var(--text-muted);">任务级不分摊：usage 无 taskId 字段</div>' +
+            '<div class="mm" style="color:var(--text-muted);">teammate 消耗：暂无 teammate 会话数据</div>';
+        } else {
+          sr.innerHTML = '<div class="hint">用量读不到（真话）。</div>';
+        }
+      }
+    } catch { }
+
     const bRes = await fetch('/web/bridge');
     const bData = await bRes.json().catch(() => null);
     const sid = (bData && bData.ok === true && bData.bridge && bData.bridge.cfg) ? String(bData.bridge.cfg.sessionId || '') : '';
