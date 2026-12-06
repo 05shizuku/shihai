@@ -3280,7 +3280,7 @@ async function renderOverview() {
 function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（曾因 settings/memory 未纳入互斥导致开一次就关不掉）
   closeStar();
   closeTasks();
-  document.body.classList.remove('traces-open', 'settings-open', 'memory-open');
+  document.body.classList.remove('traces-open', 'settings-open', 'memory-open', 'team-open');
 }
 const VIEW_TITLES = { chat: '对话', tasks: '任务卡', traces: '运行轨迹', settings: '设置', memory: '记忆', team: '团队空间', overview: '总览', star: '星图' };
 function switchView(v) {
@@ -3801,13 +3801,13 @@ function renderNavBooks() {
 loadBooks(); // v1.5：init 首拉（bookmenu 隐藏渲染无妨——左栏册树吃同一份数据）
 setInterval(() => { if (document.visibilityState === 'visible') loadBooks(); }, 60000);
 const nDash = document.getElementById('n-dash');
-if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
+if (nDash) nDash.addEventListener('click', () => { closeAllViews(); document.getElementById('m-dash').click(); });
 const nOs = document.getElementById('n-osrules');
-if (nOs) nOs.addEventListener('click', () => { document.getElementById('m-osrules').click(); });
+if (nOs) nOs.addEventListener('click', () => { closeAllViews(); document.getElementById('m-osrules').click(); });
 const nUrge = document.getElementById('n-urge');
-if (nUrge) nUrge.addEventListener('click', () => { document.getElementById('m-urge').click(); });
+if (nUrge) nUrge.addEventListener('click', () => { closeAllViews(); document.getElementById('m-urge').click(); });
 const nBridge = document.getElementById('n-bridge');
-if (nBridge) nBridge.addEventListener('click', () => { document.getElementById('m-bridge').click(); });
+if (nBridge) nBridge.addEventListener('click', () => { closeAllViews(); document.getElementById('m-bridge').click(); });
 const nGear = document.getElementById('n-gear');
 if (nGear) nGear.addEventListener('click', () => { const g = document.getElementById('gear'); if (g) g.open = !g.open; });
 const nStar = document.getElementById('n-star');
