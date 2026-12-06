@@ -1622,6 +1622,7 @@ function ensureGroupNames(gids) {
         else text = readFileSync(logFile.file, 'utf8')
         const members = new Map()
         const tasks = new Map()
+        const events = [] // v4.0 团队空间：协作事件流（全 team/* 事件，时间倒序在客户端排）
         let lastEventAt = 0
         for (const line of text.split('\n')) {
           if (!line.includes('"team/')) continue
@@ -1632,14 +1633,19 @@ function ensureGroupNames(gids) {
           if (t > lastEventAt) lastEventAt = t
           if (ev.type === 'team/member' && ev.data && ev.data.member) {
             members.set(ev.data.member.name ?? ev.data.member.id ?? '?', { at: t, ...ev.data.member })
+            events.push({ type: ev.type, at: t, seq: ev.seq, member: ev.data.member.name ?? ev.data.member.id ?? '', summary: `${ev.data.member.name ?? ''} 成员记录更新`.trim() })
           } else if (ev.type === 'team/task' && ev.data && ev.data.task) {
             tasks.set(ev.data.task.id ?? '?', { at: t, ...ev.data.task }) // CAS 快照：后行覆盖前行（最新 revision）
+            events.push({ type: ev.type, at: t, seq: ev.seq, task: ev.data.task.id ?? '', summary: `${ev.data.task.id ?? ''} ${ev.data.task.subject ?? ''}（rev ${ev.data.task.revision ?? ''} · ${ev.data.task.status ?? ''}）` })
+          } else {
+            events.push({ type: ev.type, at: t, seq: ev.seq, summary: '' })
           }
         }
         sendJson(res, 200, {
           v: 1, ok: true, at: new Date().toISOString(), sid,
           members: [...members.values()],
           tasks: [...tasks.values()].sort((a, b) => (Number(a.id?.replace('task-', '')) || 0) - (Number(b.id?.replace('task-', '')) || 0)),
+          events: events.sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 200),
           lastEventAt,
         })
       } catch (err) {
