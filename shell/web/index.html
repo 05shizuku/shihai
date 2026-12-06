@@ -561,65 +561,6 @@
   }
 
   /* ═══════════════════════════════════════════════════════════════════
-     v2.0 设计语言层（2026-12-06 维护者「整个页面设计功能分布全部重新设计」，
-     参考青云川 v0.8：深色玻璃面板 / 大圆角 / 青蓝强调色 / 圆润控件）——
-     覆盖层追加，既有规则零删除（零逻辑风险；原样式块保留可回滚）。
-     ═══════════════════════════════════════════════════════════════════ */
-  :root {
-    --acc: #5b8cff;              /* 紫 → 青蓝（主强调） */
-    --acc2: #22d3ee;             /* 次强调（高亮/链接） */
-    --ink: #dbe3f4;              /* 正文更亮一档 */
-    --dim: #8b9bc0;
-    --bg0: #0a0f1a;              /* 底色更深 */
-    --panel: rgba(13, 19, 33, .86);
-    --line: rgba(148, 163, 255, .13);   /* 边框柔化为白蓝微光 */
-    --line2: rgba(148, 163, 255, .22);
-    --warn: #ff8a80;
-    --ok: #35d07f;
-    --r-lg: 16px; --r-md: 12px; --r-sm: 9px;
-  }
-  html, body { background: radial-gradient(1200px 800px at 30% -10%, #101a30 0%, #0a0f1a 55%, #070b14 100%); }
-  #top { background: rgba(10, 15, 26, .92); border-bottom: 1px solid var(--line); }
-  #top .brand { font-size: 15px; letter-spacing: .06em; }
-  .pill { background: rgba(91, 140, 255, .08); border-color: var(--line2); border-radius: 999px; }
-  .btn { border-radius: var(--r-sm); border-color: var(--line2); }
-  .btn:hover { background: rgba(91, 140, 255, .14); }
-  #nav { background: rgba(10, 15, 26, .6); backdrop-filter: blur(10px); }
-  #nav .ni { border-radius: var(--r-md); transition: background .15s, box-shadow .15s; }
-  #nav .ni:hover { background: rgba(91, 140, 255, .1); }
-  #nav .ni.on { background: rgba(91, 140, 255, .16); box-shadow: inset 2px 0 0 var(--acc2); }
-  #nav .ngt { color: #6b7ca3; }
-  #side { background: rgba(10, 15, 26, .55); backdrop-filter: blur(10px); border-left: 1px solid var(--line); }
-  #side .st { color: #7c8db3; }
-  #flow { top: 96px; bottom: 24px; padding: 10px 16px 120px; }
-  /* 对话气泡重排：更大圆角 + 更柔的边 */
-  .row { margin-bottom: 10px; }
-  .bubble { border-radius: var(--r-lg); border-color: var(--line); }
-  /* 中栏顶部视图 tabs（v2.0：对齐青云川「对话流/左右分屏」tabs 条） */
-  #viewtabs { position: fixed; top: 52px; left: var(--nav-w); right: var(--side-w); height: 40px;
-    display: flex; align-items: center; gap: 6px; padding: 0 14px; z-index: 19;
-    background: rgba(10, 15, 26, .82); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-  #viewtabs .vt { font-size: 12px; padding: 5px 14px; border-radius: 999px; color: var(--dim);
-    cursor: pointer; user-select: none; border: 1px solid transparent; transition: all .15s; }
-  #viewtabs .vt:hover { color: var(--ink); background: rgba(91, 140, 255, .08); }
-  #viewtabs .vt.on { color: #fff; background: rgba(91, 140, 255, .2); border-color: var(--line2); }
-  #viewtabs .grow { flex: 1; }
-  #viewtabs .vtmeta { font-size: 11px; color: var(--dim); }
-  /* 面板/视图容器统一圆角与底 */
-  #tasksview, #tracesview, #starview { border-radius: 0; }
-  #tasksview .trow, #tracesview .rrow { border-radius: var(--r-md); border-color: var(--line); }
-  #tasksview .trow.sel, #tracesview .rrow.sel { border-color: rgba(91, 140, 255, .7); background: rgba(91, 140, 255, .15); }
-  #tasksview .tab { border-radius: 999px; }
-  #tasksview .tab.on { background: rgba(91, 140, 255, .22); border-color: rgba(91, 140, 255, .55); color: #fff; }
-  #overview .ovcard { border-radius: var(--r-lg); border-color: var(--line); background: rgba(16, 24, 44, .55); }
-  #overview .ovsec { margin: 4px 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; background: rgba(13, 19, 33, .5); }
-  #overview .ovst { font-size: 10px; font-weight: 700; letter-spacing: .14em; color: #8fb0ff; margin-bottom: 6px; }
-  #overview .ovcard .ok { color: #7c8db3; }
-  footer#foot { background: rgba(10, 15, 26, .9); border-top: 1px solid var(--line); }
-  /* 侧栏（#side）各卡统一描边 */
-  #side .sc { border-radius: var(--r-md); }
-
-  /* ═══════════════════════════════════════════════════════════════════
      v2.1 DSH 设计语言对齐层（2026-12-06 维护者「参考电脑现成的 dsh 的整个面板设计，
      设置设计和分布什么的」）——token 直取自本机 DSH Desktop 主题包
      （@deepseek-ai/dsh-client-ui-theme：639 个 CSS 变量）：
@@ -684,6 +625,52 @@
   #settingsview, #memoryview { background: var(--bg-0); }
   #starview { background: var(--bg-0); }
   #tasksview, #tracesview { background: var(--bg-0); }
+
+  /* ═══════════════════════════════════════════════════════════════════
+     v2.3 收敛层（2026-12-06 维护者「好好沉淀设计不要流水糊弄」）：
+     设置页/记忆页的完整样式一次性写全（此前两批插入静默失败导致裸 div
+     在文档流里与 tabs 重叠——布局崩坏的根因）。定位/显示/布局/控件四件套单一权威。
+     ═══════════════════════════════════════════════════════════════════ */
+  #settingsview, #memoryview {
+    position: fixed; top: 96px; left: var(--nav-w); right: var(--side-w); bottom: 22px;
+    z-index: 26; display: none; background: var(--bg-0); color: var(--ink); overflow: hidden;
+  }
+  body.settings-open #settingsview { display: flex; }
+  body.memory-open #memoryview { display: block; overflow-y: auto; padding: 16px 22px 40px; }
+  /* 设置页：左分组导航 + 右表单区（对齐 DSH settings 框架双层） */
+  #settingsview .setnav { width: 200px; flex: none; border-right: 1px solid var(--line-2); padding: 14px 10px; overflow-y: auto; }
+  #settingsview .setnav .sn { font-size: 12.5px; padding: 8px 12px; border-radius: var(--r-sm); color: var(--dim); cursor: pointer; margin-bottom: 2px; transition: all .2s var(--ease); }
+  #settingsview .setnav .sn:hover { background: rgba(255, 255, 255, .05); color: var(--ink); }
+  #settingsview .setnav .sn.on { background: rgba(65, 118, 230, .18); color: #fff; }
+  #settingsview .setbody { flex: 1; overflow-y: auto; padding: 16px 22px 40px; }
+  #settingsview .sgroup, #memoryview .sgroup {
+    border: 1px solid var(--line-3); border-radius: var(--r-lg); padding: 14px 16px; margin-bottom: 14px;
+    background: var(--bg-2); max-width: 880px;
+  }
+  #settingsview .sgt, #memoryview .sgt { font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #8fb0ff; margin-bottom: 10px; }
+  #settingsview .srow { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+  #settingsview .srow .sk { width: 210px; flex: none; font-size: 12.5px; color: var(--ink); padding-top: 6px; }
+  #settingsview .srow .sv { flex: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #settingsview input[type=number], #settingsview input[type=text] {
+    background: var(--bg-1); border: 1px solid var(--line-3); border-radius: var(--r-sm);
+    color: var(--ink); padding: 6px 10px; width: 170px; font-size: 12.5px;
+  }
+  #settingsview input:focus { outline: none; border-color: rgba(65, 118, 230, .6); }
+  #settingsview input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--acc); }
+  #settingsview .snote { font-size: 10.5px; color: var(--dim); line-height: 1.5; }
+  #settingsview .sbtn { margin-top: 4px; }
+  /* 记忆页 */
+  #memoryview .mta {
+    width: 100%; min-height: 220px; background: var(--bg-1); border: 1px solid var(--line-3);
+    border-radius: var(--r-md); color: var(--ink); padding: 10px 12px; font-size: 12.5px; line-height: 1.75;
+    font-family: 'Segoe UI', 'Microsoft YaHei', monospace; resize: vertical;
+  }
+  #memoryview .mta:focus { outline: none; border-color: rgba(65, 118, 230, .6); }
+  #memoryview .mres { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 8px 10px; margin-bottom: 6px; background: var(--bg-1); }
+  #memoryview .mres .mt { font-size: 12px; color: var(--ink); line-height: 1.6; }
+  #memoryview .mres .mm { font-size: 10.5px; color: var(--dim); margin-top: 3px; }
+  #memoryview input[type=text] { background: var(--bg-1); border: 1px solid var(--line-3); border-radius: var(--r-sm); color: var(--ink); padding: 6px 10px; font-size: 12.5px; }
+  #memoryview .srow2 { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 </style>
 </head>
 <body class="has-nav">

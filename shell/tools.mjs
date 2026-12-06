@@ -838,7 +838,13 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     try {
       if (args?.action === 'create') return clampReceipt('task_card', { ok: true, created: taskboard.create({ subject: args.subject, description: args.description, acceptance: args.acceptance, scopePaths: args.scopePaths, forbidden: args.forbidden, blockedBy: args.blockedBy, targetSid: args.targetSid, evidence: args.evidence, owner: 'amikar' }) })
       if (args?.action === 'list') return clampReceipt('task_card', { ok: true, tasks: taskboard.list(), stats: taskboard.stats() })
-      if (args?.action === 'update') return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id: args.id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
+      if (args?.action === 'update') {
+        // 2026-12-06 她实锤修复：模型调 update 时常把 id 传成 taskId/cardId 或漏传——容错别名 +
+        // 报错人话（「任务卡不在: undefined」曾让她卡死）。id 缺 = 直接真话告诉她该传什么。
+        const id = String(args?.id ?? args?.taskId ?? args?.cardId ?? '').trim()
+        if (!id) return clampReceipt('task_card', { ok: false, note: 'update 缺 id——要传任务卡 id（形如 task-1，先 action=list 看板上有哪些卡与各自 revision）。' })
+        return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
+      }
       return clampReceipt('task_card', { ok: false, note: '未知 action——create/list/update。' })
     } catch (err) {
       return clampReceipt('task_card', { ok: false, note: `任务卡没成：${String(err?.message ?? err).slice(0, 200)}` })
