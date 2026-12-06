@@ -147,14 +147,17 @@ test('M-C 复审收尾钉：嵌套深度拒（真分发链） + 墙钟顶 + reop
   const ch3 = mockChannel([{ text: '还在干。', toolCalls: [{ id: 'c', name: 'recall', args: {} }] }])
   const r3 = await runSubLoop({ channel: ch3, tools: mockTools(() => ({ ok: true })), userText: '长活', wallClockMs: 100, now: () => (clock += 60_000) })
   assert.match(r3.note ?? '', /时长到顶/, '墙钟硬顶触发（半程报告真话）')
-  // ③ reopen 清旧报告（复审 F3-②）
-  const f = fixture()
+  // ③ reopen 清旧报告（复审 F3-②）——独立 tmpdir（subloop.test 无 fixture helper，自建）
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { createTaskboard } = await import('../taskboard.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'shihai-tb-'))
   try {
-    const tb = createTaskboard({ shellDir: f.dir, log: () => {} })
+    const tb = createTaskboard({ shellDir: dir, log: () => {} })
     const t = tb.create({ subject: '带旧报告的卡' })
     tb.update({ id: t.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
     tb.update({ id: t.id, expectedRevision: 2, action: 'done', report: '旧报告' })
     const reopened = tb.update({ id: t.id, expectedRevision: 3, action: 'reopen' })
     assert.equal(reopened.execution?.report ?? '', '', '重开清旧报告（防误读）')
-  } finally { f.cleanup() }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
