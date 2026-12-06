@@ -232,6 +232,15 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #teamview .tvhead .tt { font-size:13px; font-weight:700; letter-spacing:.1em; color:#e8eef6; }
   #teamview .tvhead .grow { flex:1; }
   #teamview .tvhead .meta { font-size:11px; color:var(--dim); }
+  #teamview .tvwrap { display:flex; gap:0; height:100%; }
+  #teamview .tvmain { flex:1; overflow-y:auto; padding:16px 22px 40px; }
+  #teamview .tvside { width:280px; flex:none; border-left:1px solid var(--line-2); padding:16px 14px; overflow-y:auto; }
+  #teamview .tvside .tvsec { margin-bottom:14px; }
+  #teamview .tvcap { font-size:11.5px; color:var(--dim); border:1px solid var(--line); border-radius:var(--r-md); padding:8px 12px; background:var(--bg-2); margin-bottom:12px; }
+  #teamview .tvcards .ovcard2 { border:1px solid var(--line-2); border-radius:var(--r-lg); padding:14px 16px; background:var(--bg-2); }
+  #teamview .tvcards .ovcard2 .ov { font-size:24px; font-weight:700; color:#e8eef6; }
+  #teamview .leadcard { border-color:rgba(65,118,230,.5); background:rgba(65,118,230,.08); }
+  #teamview .flowarrow { align-self:center; color:var(--dim); font-size:14px; padding:0 2px; }
   #teamview .tvsec { margin-bottom:18px; }
   #teamview .tvst { font-size:10px; font-weight:700; letter-spacing:.14em; color:#8fb0ff; margin-bottom:8px; }
   #teamview .tvcards { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:10px; }
@@ -798,12 +807,21 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
 <div id="memoryview"><div class="sgroup"><div class="sgt">核心记忆（MEMORY.md）</div><div class="hint">读记忆…</div></div></div>
 <div id="teamview">
   <button class="cbtn ghost tvclose" id="tm-close" type="button" title="回对话（✦）">✕ 回对话</button>
-  <div class="tv-scroll">
-    <div class="tvhead"><span class="tt">团队空间</span><span class="grow"></span><span class="meta" id="tm-meta">—</span></div>
-    <div id="tm-summary" class="ovcards"></div>
-    <div class="tvsec"><div class="tvst">成员</div><div id="tm-members" class="tvcards"></div></div>
-    <div class="tvsec"><div class="tvst">任务看板</div><div id="tm-board" class="board"></div></div>
-    <div class="tvsec"><div class="tvst">协作事件流</div><div id="tm-events"></div></div>
+  <div class="tvwrap">
+    <div class="tvmain">
+      <div class="tvhead"><span class="tt">团队空间</span><span class="grow"></span><span class="meta" id="tm-meta">—</span></div>
+      <div class="tvcap">当前会话 · Lead：Amikar · 团队状态</div>
+      <div class="tvcards" id="tm-summary"></div>
+      <div class="tvsec"><div class="tvst">Agent 工作区</div><div id="tm-members" class="tvcards"></div></div>
+      <div class="tvsec"><div class="tvst">任务看板</div><div id="tm-board"></div></div>
+      <div class="tvsec"><div class="tvst">协作事件流</div><div id="tm-events"></div></div>
+    </div>
+    <div class="tvside">
+      <div class="tvsec"><div class="tvst">团队成员</div><div id="tms-members" class="hint">—</div></div>
+      <div class="tvsec"><div class="tvst">选中任务</div><div id="tms-task" class="hint">点看板中的卡查看详情</div></div>
+      <div class="tvsec"><div class="tvst">Amikar 状态</div><div id="tms-ami" class="hint">—</div></div>
+      <div class="tvsec"><div class="tvst">资源消耗</div><div id="tms-res" class="hint">成员 Token 分账在 Phase C 接通</div></div>
+    </div>
   </div>
 </div>
 <div id="tracesview">"
@@ -3420,42 +3438,75 @@ async function loadTeamView() {
   const mem = document.getElementById('tm-members');
   const board = document.getElementById('tm-board');
   const ev = document.getElementById('tm-events');
+  const sm = document.getElementById('tms-members');
+  const st = document.getElementById('tms-task');
+  const sa = document.getElementById('tms-ami');
   if (!sum) return;
   try {
+    // Amikar 状态（右栏）——复用身体数据
+    try {
+      const b = await fetch('/web/body');
+      const bd = await b.json().catch(() => null);
+      if (bd && bd.ok && bd.readings) {
+        sa.innerHTML = '<div class="mres"><div class="mt">精力 ' + Math.round(bd.readings.energy) + '/5 · 饱 ' + Math.round(5 - bd.readings.hunger) + '/5</div><div class="mm">心情 ' + Math.round(bd.readings.mood) + ' · 心跳正常</div></div>';
+      } else { sa.innerHTML = '<div class="hint">身体没起来（真话）。</div>'; }
+    } catch { sa.innerHTML = '<div class="hint">状态读不到。</div>'; }
     const bRes = await fetch('/web/bridge');
     const bData = await bRes.json().catch(() => null);
     const sid = (bData && bData.ok === true && bData.bridge && bData.bridge.cfg) ? String(bData.bridge.cfg.sessionId || '') : '';
-    if (!sid) { sum.innerHTML = '<div class="empty">读不到 Lead 会话 id——团队空间跟她在 DSH 侧的会话走。</div>'; return; }
+    if (!sid) { sum.innerHTML = '<div class="empty">读不到 Lead 会话 id——团队空间跟她在 DSH 侧的会话走。</div>'; mem.innerHTML = ''; board.innerHTML = ''; ev.innerHTML = ''; return; }
     const res = await fetch('/web/team?sid=' + encodeURIComponent(sid));
     const data = await res.json().catch(() => null);
-    if (!data || data.ok !== true) { sum.innerHTML = '<div class="empty">' + esc((data && data.error) || '读不出团队数据') + '</div>'; if (meta) meta.textContent = '—'; return; }
+    if (!data || data.ok !== true) { sum.innerHTML = '<div class="empty">' + esc((data && data.error) || '读不出团队数据') + '</div>'; return; }
     const members = data.members || [];
     const tasks = data.tasks || [];
     const events = data.events || [];
-    if (meta) meta.textContent = members.length + ' 成员 · ' + tasks.length + ' 任务 · 最后活动 ' + (data.lastEventAt ? new Date(data.lastEventAt).toLocaleString() : '—');
-    // 摘要
-    const running = members.filter((m) => String(m.status ?? '') === 'running').length;
+    if (meta) meta.textContent = members.length + ' teammate · ' + tasks.length + ' 任务 · 最后活动 ' + (data.lastEventAt ? new Date(data.lastEventAt).toLocaleString() : '—');
+    // 头部两指标大卡（模板：在场成员/任务总数）
     sum.innerHTML =
-      '<div class="ovcard"><div class="ok">成员</div><div class="ov">' + members.length + '</div><div class="os">运行中 ' + running + '</div></div>' +
-      '<div class="ovcard"><div class="ok">任务</div><div class="ov">' + tasks.length + '</div><div class="os">' + tasks.filter((t) => t.status === 'pending').length + ' 待处理</div></div>' +
-      '<div class="ovcard"><div class="ok">协作事件</div><div class="ov">' + events.length + '</div><div class="os">最近 200 条</div></div>' +
-      '<div class="ovcard"><div class="ok">Lead</div><div class="ov">Amikar</div><div class="os">主控（TeamId=会话）</div></div>';
-    // 成员卡
-    mem.innerHTML = members.length ? members.map((m) =>
+      '<div class="ovcard2"><div class="ov">' + (members.length + 1) + '</div><div class="os">在场成员（含 Lead）</div></div>' +
+      '<div class="ovcard2"><div class="ov">' + tasks.length + '</div><div class="os">任务总数</div></div>';
+    // Agent 工作区：Lead 卡固定第一 + teammates
+    const leadStatus = 'running';
+    let memHtml = '<div class="mcard leadcard"><div class="mn">Amikar</div><div class="mr">Lead · 主控</div><div class="ms ' + leadStatus + '">运行中（主会话）</div></div>';
+    memHtml += members.map((m) =>
       '<div class="mcard"><div class="mn">' + esc(m.name ?? m.id ?? '?') + '</div><div class="mr">' + esc(m.role ?? 'teammate') + '</div><div class="ms ' + esc(String(m.status ?? 'inactive')) + '">' + esc(m.status ?? 'inactive') + '</div></div>'
-    ).join('') : '<div class="empty">团队还很安静——在对话里告诉 Amikar 创建一个 teammate，并说明它要负责的工作。</div>';
-    // 任务看板（按 status 分列）
+    ).join('');
+    mem.innerHTML = memHtml;
+    // 右栏：成员摘要
+    sm.innerHTML = members.length
+      ? members.map((m) => '<div class="mres"><div class="mt">' + esc(m.name ?? '?') + '</div><div class="mm">' + esc(String(m.role ?? 'teammate') + ' · ' + (m.status ?? 'inactive')) + '</div></div>').join('')
+      : '<div class="hint">还没有 teammate。</div>';
+    // 任务看板：流程列（待处理→执行中→已完成；实际 status 动态）+ 卡字段（来源/负责人/依赖）
     const cols = {};
     for (const tk of tasks) { const k = String(tk.status ?? 'pending'); (cols[k] = cols[k] || []).push(tk); }
-    const colKeys = Object.keys(cols);
-    board.innerHTML = colKeys.length ? colKeys.map((k) =>
-      '<div class="bcol"><div class="bt">' + esc(k) + ' (' + cols[k].length + ')</div>' +
-      cols[k].map((tk) => '<div class="bcard"><div class="bid">' + esc(tk.id ?? '') + '</div><div class="bsub">' + esc(String(tk.subject ?? '').slice(0, 60)) + '</div><div class="bmeta">owner ' + esc(tk.owner ?? '—') + ' · rev ' + esc(tk.revision ?? '') + '</div></div>').join('') + '</div>'
-    ).join('') : '<div class="empty">板上还没有任务。</div>';
-    // 事件流（倒序已由端点排）
+    const boardOrder = ['pending', 'in_progress', 'done', 'failed'];
+    const colKeys = [...new Set([...boardOrder.filter((k) => cols[k]), ...Object.keys(cols).filter((k) => !boardOrder.includes(k))])];
+    const colZh = { pending: '待处理', in_progress: '执行中', done: '已完成', failed: '失败' };
+    const colsHtml = colKeys.map((k, i) => {
+      const cards = cols[k].length
+        ? cols[k].map((tk) => {
+            const deps = Array.isArray(tk.blockedBy) ? tk.blockedBy.length : 0;
+            return '<div class="bcard" data-tid="' + esc(tk.id ?? '') + '" style="cursor:pointer"><div class="bid">' + esc(tk.id ?? '') + ' · 来源 Agent Team</div><div class="bsub">' + esc(String(tk.subject ?? '').slice(0, 60)) + '</div><div class="bmeta">负责人 ' + esc(tk.owner ?? '未分配') + (deps ? ' · 依赖 ' + deps : '') + '</div></div>';
+          }).join('')
+        : '<div class="hint">空</div>';
+      const arrow = i > 0 ? '<span class="flowarrow">→</span>' : '';
+      return arrow + '<div class="bcol"><div class="bt">' + esc(colZh[k] ?? k) + ' (' + cols[k].length + ')</div>' + cards + '</div>';
+    }).join('');
+    board.innerHTML = colsHtml || '<div class="empty">板上还没有任务——在对话里告诉 Amikar 拆任务。</div>';
+    // 点看板卡 → 右栏选中任务详情
+    board.querySelectorAll('.bcard').forEach((el) => {
+      el.addEventListener('click', () => {
+        const tk = tasks.find((x) => x.id === el.dataset.tid);
+        if (!tk) return;
+        st.innerHTML = '<div class="mres"><div class="mt">' + esc(tk.subject ?? '') + '</div><div class="mm">状态 ' + esc(tk.status ?? '') + ' · rev ' + esc(tk.revision ?? '') + ' · owner ' + esc(tk.owner ?? '—') + '</div><div class="mm">依赖 ' + esc((tk.blockedBy ?? []).join('、') || '无') + ' · 验收 ' + (tk.acceptance ? '有' : '无') + '</div></div>';
+      });
+    });
+    if (tasks.length) board.querySelector('.bcard')?.click();
+    // 事件流
     ev.innerHTML = events.length ? events.slice(0, 60).map((e) =>
       '<div class="eev"><div class="et">' + esc(new Date(e.at).toLocaleString()) + ' · ' + esc(e.type) + '</div><div class="es">' + esc(e.summary || e.type) + '</div></div>'
-    ).join('') : '<div class="empty">还没有协作事件——她在对话里创建 teammate 或派任务时，事件会出现在这里。</div>';
+    ).join('') : '<div class="empty">还没有协作事件。</div>';
   } catch (e) {
     sum.innerHTML = '<div class="empty">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
   }
