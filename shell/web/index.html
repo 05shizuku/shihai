@@ -723,10 +723,8 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
     <summary class="pill" id="health" title="壳健康（/health 三项：进程 / 锁 / 会话账可写）——点开身体面板（三层）"><span class="dot" id="hdot"></span><span id="htext">…</span></summary>
     <div id="bodypane"><div class="hint">展开后读身体…（数据走壳的服务代理，页面零密钥）</div></div>
   </details>
-  <a class="btn" id="star" href="#" target="_blank" rel="noopener" title="识海星图（服务 /ui?token= 入口，新开页）">星图</a>
   <button class="btn" id="sidebtn" type="button" title="上下文栏（她 / 家族 / 消耗）">◫</button>
-  <button class="btn" id="newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="full">+新册</span><span class="min">+</span></button>
-  <details id="gear">
+  <details id="gear" style="display:none">
     <summary class="btn" title="设置（低频入口）">⚙</summary>
     <div class="menu" id="gearmenu">
       <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：唯一配置入口 =「通道仪表盘」；
@@ -764,7 +762,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div id="navbooks" aria-label="会话册列表"><div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div></div>
   <div class="grow"></div>
   <div class="ni" id="n-me" title="维护者"><span class="ic">◉</span><span class="nl">维护者</span></div>
-  <div class="ni" id="n-me" title="维护者"><span class="ic">◉</span><span class="nl">维护者</span></div>\r?\n  <div class="ni" id="n-gear" title="更多"><span class="ic">⛭</span><span class="nl">更多</span></div>
+  <div class="ni" id="n-gear" title="更多"><span class="ic">⛭</span><span class="nl">更多</span></div>
 </nav>
 <aside id="side" aria-label="上下文">
   <div class="st">她</div>
@@ -965,6 +963,15 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
 <!-- v1.5 布局审意：R11 悬浮状态条（#statusbar）退役——全量状态并入底部家族栏 #foot（f-stat） -->
 <script>
 'use strict';
+// v4.0 全局 JS 错误外显（诊断：未捕获异常直接画在页面上——含文件名:行号）
+window.addEventListener('error', (e) => {
+  try {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:52px;left:2%;right:2%;z-index:99999;background:#5a1a1a;color:#ffd7d7;border:1px solid #a33;border-radius:10px;padding:10px 14px;font-size:12px;font-family:monospace;max-height:40vh;overflow:auto;white-space:pre-wrap';
+    d.textContent = 'JS 错误：' + String(e.message || e.error) + '\n位置：' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno;
+    document.body.appendChild(d);
+  } catch { }
+});
 /* R6 壳批 D：聊天页逻辑（原生 JS，零依赖）。数据面 = /web/session（册尾回放）+ /chat（同一循环）。 */
 const SCENE = 'private:companion'; // 同伴白名单场（§0.3 受众显式传参——页上说话的是同伴，§五批 D）
 const flow = document.getElementById('flow');
