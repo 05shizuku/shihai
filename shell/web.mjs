@@ -1432,6 +1432,7 @@ function ensureGroupNames(gids) {
         const bySid = new Map()
         const total = { calls: 0, inTok: 0, outTok: 0, estTok: 0, lastAt: 0 }
         let skippedLines = 0
+        const subtasks = []
         for (const l of lines) {
           let o = null
           try { o = JSON.parse(l) } catch { skippedLines += 1; continue }
@@ -1451,6 +1452,10 @@ function ensureGroupNames(gids) {
           total.outTok += Number(o.usageOut) || 0
           total.estTok += Number(o.estTok) || 0
           if (at > total.lastAt) total.lastAt = at
+          if (String(o.note ?? '') === 'subtask') {
+            // Phase 6-D：子任务执行明细（真实账本，来源标识 note=subtask；无 taskId 不做任务级关联）
+            subtasks.push({ at, sid, channel: String(o.channel ?? ''), model: String(o.model ?? ''), usageIn: Number(o.usageIn) || 0, usageOut: Number(o.usageOut) || 0, latencyMs: Number(o.latencyMs) || 0 })
+          }
         }
         sendJson(res, 200, {
           ok: true, range, at: new Date().toISOString(),
@@ -1458,6 +1463,7 @@ function ensureGroupNames(gids) {
           total,
           members: [...bySid.values()].sort((a, b) => b.calls - a.calls),
           skippedLines, // 未归属/坏行如实计数（未知不等于零）
+          subtasks: subtasks.sort((a, b) => b.at - a.at).slice(0, 100), // 子任务执行明细（note=subtask 真实记录，倒序 100 条）
           note: '只读投影：按会话(册) sid 分账；usage 无 taskId 字段——不提供任务级分摊（不伪造）',
         })
       } catch (err) {

@@ -1624,6 +1624,30 @@ test('v1.7.1 册树分组钉：/web/books 响应 access 字段（缺省判定 mi
   } finally { await stopStack(stack) }
 })
 
+test('Phase 6-C/D 子任务摘要与轨迹区块钉（真实字段渲染，不伪造）：/web/usage 返回 subtasks 明细（note=subtask）+ 前端摘要卡渲染逻辑在场', async () => {
+  const stack = await startShellOnly()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/usage?range=all', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.ok(Array.isArray(res.json.subtasks), 'subtasks 数组在场（真实账本 note=subtask 明细）')
+    // 每条 subtask 字段形状（有值才出现）
+    for (const s of res.json.subtasks.slice(0, 3)) {
+      assert.equal(typeof s.at, 'number', 'subtask.at 时间戳')
+      assert.equal(typeof s.usageIn, 'number', 'subtask.usageIn 消耗')
+      assert.ok('channel' in s && 'model' in s, 'subtask 来源字段在')
+    }
+    // 前端渲染逻辑在场（文件断言：不伪造 goal/report 的诚实标注）
+    const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'index.html'), 'utf8')
+    assert.match(html, /子任务摘要卡（v4.0 §6.3）/, '摘要卡渲染逻辑在')
+    assert.match(html, /结果摘要未落账/, '未落账内容如实标注（不伪造 goal/report）')
+    assert.match(html, /子任务执行（/, '轨迹页子任务区块在')
+    assert.match(html, /无 taskId 不做任务级分摊/, '任务级分摊声明在')
+  } finally { await stopStack(stack) }
+})
+
 test('Phase 5-C 资源统计只读投影：/web/usage 401 闸 + 字段形状（total/members/source/skippedLines）+ range 切换', async () => {
   const stack = await startShellOnly()
   try {
