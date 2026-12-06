@@ -113,3 +113,15 @@ test('预算闸：CNY 维度配置可进、v1 不参与判定（不造假闸）'
     assert.equal(typeof f.budgetGate.preflight(f.now()).truth, 'string')
   } finally { f.cleanup() }
 })
+
+test('预算闸：无参调用（status/record 缺省 now）不误判跨日——NaN dayKey 回归钉（2026-12-06 实案：used 被 NaN 重置清零）', async () => {
+  const f = fixture({ usageLines: [line(7_500_000, 0)], budget: { dailyTokenLimit: 25_000_000 } })
+  try {
+    const st1 = f.budgetGate.status() // server 侧 budgetStatus() 无参调用——曾致 rollIfNeeded(undefined) → NaN 跨日误清零
+    assert.equal(st1.used, 7_500_000, '回放累计不得被 NaN dayKey 清零')
+    assert.equal(st1.dayKey.includes('NaN'), false)
+    f.budgetGate.record(100_000, 0) // 无参 record 同理
+    assert.equal(f.budgetGate.status().used, 7_600_000)
+    assert.equal(f.budgetGate.preflight().ok, true)
+  } finally { f.cleanup() }
+})

@@ -68,7 +68,7 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   }
 
   function preflight(nw) {
-    rollIfNeeded(nw)
+    rollIfNeeded(nw ?? now())
     if (!enabled) return { ok: true }
     if (st.tripped || st.used >= limit) {
       if (!st.tripped) {
@@ -90,7 +90,7 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   }
 
   function record(inTok, outTok, nw) {
-    rollIfNeeded(nw)
+    rollIfNeeded(nw ?? now())
     if (!enabled) return
     st.used += (Number(inTok) || 0) + (Number(outTok) || 0)
     if (st.used >= limit && !st.tripped) {
@@ -100,7 +100,7 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   }
 
   function status(nw) {
-    rollIfNeeded(nw)
+    rollIfNeeded(nw ?? now())
     const pct = Math.min(999, Math.round((st.used / limit) * 100))
     return {
       enabled,
