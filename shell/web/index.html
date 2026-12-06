@@ -3808,7 +3808,7 @@ async function loadMemoryView() {
         '<div class="srow" style="margin-top:8px;"><button class="btn" id="mem-save" type="button">保存（下一轮生效）</button><span class="snote" id="mem-msg"></span></div>' +
       '</div>' +
       '<div class="sgroup"><div class="sgt">账本检索（12741 recall）</div>' +
-        '<div class="srow"><input type="text" id="mem-q" placeholder="关键词——查她账本里记了什么" style="flex:1;max-width:420px;"><button class="btn" id="mem-search" type="button">检索</button></div>' +
+        '<div class="srow"><input type="text" id="mem-q" placeholder="关键词——查她账本里记了什么" style="flex:1;max-width:420px;"><button class="btn" id="mem-search" type="button">检索</button><button class="btn" id="mem-star" type="button" title="打开星图（记忆关系可视化——识海独有）">◈ 星图</button></div>' +
         '<div id="mem-results"></div>' +
       '</div>';
     const save = document.getElementById('mem-save');
@@ -3837,6 +3837,8 @@ async function loadMemoryView() {
         box2.innerHTML = items.map((x) => { const txt = (typeof x === 'string') ? x : String(x.text ?? x.summary ?? ''); const meta = (typeof x === 'string') ? '' : String((x.kind ?? '') + ' · ' + (x.at ? new Date(x.at).toLocaleString() : '')); return '<div class="mres"><div class="mt">' + esc(txt.slice(0, 240)) + '</div>' + (meta ? '<div class="mm">' + esc(meta) + '</div>' : '') + '</div>'; }).join('');
       } catch (e) { box2.innerHTML = '<div class="hint">壳连不上</div>'; }
     });
+    const starBtn = document.getElementById('mem-star');
+    if (starBtn) starBtn.addEventListener('click', () => switchView('star'));
   } catch (e) { box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆</div><div class="hint">壳连不上</div></div>'; }
 }
 document.getElementById('n-work')?.addEventListener('click', () => switchView('work'));
@@ -3914,8 +3916,10 @@ async function loadWorkView() {
   if (okOf(bodyR) && bodyR.readings) {
     const r = bodyR.readings;
     const five = (v) => Math.max(0, Math.min(5, Math.round(Number(v) / 20)));
-    const hbAt = Number(bodyR.heartbeat || r.heartbeatAt || 0);
-    const hb = hbAt ? '心跳 ' + Math.round((Date.now() - hbAt) / 1000) + 's 前' : '心跳 —';
+    const hbInfo = bodyR.heartbeat;
+    const hb = (hbInfo && Number.isFinite(Number(hbInfo.ageMs)))
+      ? '心跳 ' + Math.round(Number(hbInfo.ageMs) / 1000) + 's 前'
+      : '心跳 —';
     focus =
       '<div class="f-row"><span class="f-name">◉ Amikar</span><span class="f-meta">Lead · 主控 · 对话面</span></div>' +
       '<div class="f-body">' +
@@ -4340,7 +4344,8 @@ function renderUnifiedTaskDetail(r) {
       sec('任务 ID / 状态', (tk.id ?? '') + ' · ' + (tk.status ?? '') + ' · rev ' + (tk.revision ?? '')) +
       sec('负责人', tk.owner ?? '—') +
       sec('依赖', (tk.blockedBy ?? []).join('、') || '无') +
-      sec('说明', '团队任务来自 Lead 会话 team/task 事件；本页只读，不改 tasks.json。');
+      sec('说明', '团队任务来自 Lead 会话 team/task 事件；本页只读，不改 tasks.json。') +
+      '<div class="srow" style="margin-top:10px;"><button class="btn" type="button" onclick="switchView(\'team\')">打开团队空间 →</button></div>';
     return;
   }
   // sub
