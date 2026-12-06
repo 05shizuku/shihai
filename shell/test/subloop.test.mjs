@@ -127,3 +127,33 @@ test('M-C 复审缺口修复钉：onRecord 落账回调（子循环消耗挂 usa
   assert.equal(rec[1].note, 'subtask', 'note 标记 subtask（回放/分账可辨识）')
   assert.equal(r.usage.input, 1200, '内存累计照旧')
 })
+
+test('M-C 复审收尾钉：嵌套深度拒（真分发链） + 墙钟顶 + reopen 清旧报告', async () => {
+  // ① 嵌套深度：走真 tools.mjs 分发——depth=1 的 ctx 调 sub_task → 被拒（防失控递归）
+  const { createTools } = await import('../tools.mjs')
+  let spawnedGoal = ''
+  const toolsReal = createTools({
+    serviceUrl: 'http://127.0.0.1:12741', token: 'TEST', log: () => {},
+    taskboard: { list: () => [], create: () => ({}), update: () => ({}) },
+    subTaskRunner: ({ goal }) => { spawnedGoal = goal; return { ok: true, text: '跑完' } },
+  })
+  const rNested = await toolsReal.runTool('sub_task', { goal: '小弟的小弟' }, { subDepth: 1 })
+  assert.equal(spawnedGoal, '', 'depth=1 不真派（嵌套拒——小弟的小弟不允许）')
+  assert.match(rNested.note ?? '', /嵌套深度限制/)
+  await toolsReal.runTool('sub_task', { goal: '正经小弟' }, { subDepth: 0 })
+  assert.equal(spawnedGoal, '正经小弟', 'depth=0 正常派发')
+  // ② 墙钟顶：wallClockMs 已过 → 第一轮即半程报告
+  const ch3 = mockChannel([{ text: '还在干。', toolCalls: [{ id: 'c', name: 'recall', args: {} }] }])
+  const r3 = await runSubLoop({ channel: ch3, tools: mockTools(() => ({ ok: true })), userText: '长活', wallClockMs: 1, now: () => Date.now() + 10_000_000 })
+  assert.match(r3.note ?? '', /时长到顶/, '墙钟硬顶触发（半程报告真话）')
+  // ③ reopen 清旧报告（复审 F3-②）
+  const f = fixture()
+  try {
+    const tb = createTaskboard({ shellDir: f.dir, log: () => {} })
+    const t = tb.create({ subject: '带旧报告的卡' })
+    tb.update({ id: t.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    tb.update({ id: t.id, expectedRevision: 2, action: 'done', report: '旧报告' })
+    const reopened = tb.update({ id: t.id, expectedRevision: 3, action: 'reopen' })
+    assert.equal(reopened.execution?.report ?? '', '', '重开清旧报告（防误读）')
+  } finally { f.cleanup() }
+})

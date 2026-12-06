@@ -35,12 +35,15 @@ export async function runSubLoop({
   maxRounds = SUBLOOP_DEFAULTS.maxRounds,
   readonly = false,
   onRecord = null, // M-C 复审缺口修复：子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——不落则重启回放低估当日用量
+  depth = 0, // M-C 复审 F2-①：嵌套深度（0=她派的小弟；≥1=小弟的小弟——被 tools.sub_task 分支拒绝，防失控递归）
+  wallClockMs = 300_000, // M-C 复审 F2-②：墙钟时长硬顶（同步阻塞主循环的时长闸——到顶交半程报告真话）
   log = () => {},
   now = () => Date.now(),
 } = {}) {
   if (!channel) throw new Error('子循环：channel 缺——没有模型通道跑不了。')
   if (!userText || !String(userText).trim()) throw new Error('子循环：目标（userText）缺——子智能体要知道干什么。')
   const rounds = Math.min(SUBLOOP_DEFAULTS.maxRoundsLimit, Math.max(1, Math.floor(Number(maxRounds) || SUBLOOP_DEFAULTS.maxRounds)))
+  const deadline = now() + Math.max(10_000, Math.floor(Number(wallClockMs) || 300_000))
   const messages = [{ role: 'user', content: String(userText) }]
   const system = String(systemText ?? '').trim()
   const usageTotal = { input: 0, output: 0 }
@@ -48,6 +51,10 @@ export async function runSubLoop({
   let lastText = ''
 
   for (let round = 0; round < rounds; round++) {
+    // M-C 复审 F2-②：墙钟闸——同步阻塞主循环的时长硬顶（到顶交半程报告，真话不假装跑完）
+    if (now() > deadline) {
+      return { ok: true, text: lastText, rounds: round, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `时长到顶（${Math.round(wallClockMs / 1000)}s）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
+    }
     if (budgetGate) {
       const pf = budgetGate.preflight(now())
       if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' })
@@ -78,7 +85,7 @@ export async function runSubLoop({
       if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
       else if (readonly) receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）。' }
       else {
-        try { receipt = await tools.runTool(tc.name, tc.args ?? {}) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
+        try { receipt = await tools.runTool(tc.name, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
       }
       messages.push({ role: 'tool', toolCallId: tc.id ?? `call-${round}-${toolCallCount}`, content: [{ type: 'text', text: JSON.stringify(receipt).slice(0, 16_000) }] })
     }

@@ -784,9 +784,11 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
   if (name === 'sendPrivate') return clampReceipt('sendPrivate', await executes.sendPrivate(args ?? {}))
   if (name === 'sub_task') {
+    // M-C 复审 F2-①：嵌套深度限制——小弟的小弟不允许（防失控递归：子循环再派子循环层层烧 token）
+    if (Number(ctx?.subDepth ?? 0) >= 1) return clampReceipt('sub_task', { ok: false, note: '嵌套深度限制：子智能体不能再派子智能体（防失控递归）——把要办的事汇总后交回主循环派下一轮。' })
     if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
     try {
-      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sid })
+      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
       return clampReceipt('sub_task', r)
     } catch (err) {
       const msg = String(err?.message ?? err)

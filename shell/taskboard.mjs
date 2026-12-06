@@ -110,6 +110,10 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       t.owner = owner
       if (targetSid) t.targetSid = String(targetSid).slice(0, 120) // 认领时可指定派给哪个会话
     }
+    if ((act === 'reopen' || act === 'reopenCancel') && t.execution) {
+      delete t.execution.report // M-C 复审 F3-②：重开的卡不带上一轮的旧报告（防误读——新一轮干完再写新的）
+      delete t.execution.finishedAt
+    }
     t.status = tr[1]
     if (act === 'done') {
       // M-C-4 报告回卡：完成时附执行报告（她/子循环干了什么、结果如何——卡上留档，维护者在视图里看）
