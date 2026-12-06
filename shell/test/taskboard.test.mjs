@@ -89,3 +89,13 @@ test('任务卡：subject 缺 → 拒（目标是最小可执行单元第一要�
     assert.equal(f.tb.list().length, 0)
   } finally { f.cleanup() }
 })
+
+test('任务卡：中文 subject 全链保真（UTF-8 语义——PS5.1 Invoke-RestMethod 客户端曾按 Latin-1 发送致 ??? 实案）', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: '连接器可插拔（M2.5 第三件）', description: '飞书/TG 适配器骨架——手机端审批卡片与汇报。' })
+    assert.equal(t.subject, '连接器可插拔（M2.5 第三件）')
+    const list = f.tb.list()
+    assert.equal(list[0].description.includes('飞书/TG'), true)
+  } finally { f.cleanup() }
+})
