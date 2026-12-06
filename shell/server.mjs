@@ -186,6 +186,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
     taskboard,
+    repoRoot: decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\//, ''), // 仓库根（写文件工具白名单；Windows 去前导斜杠）
     subtaskStore, // Phase 8-B/C：子任务持久化（tools.mjs 的 allocSubtaskId/persistSubtask 用）
     // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
     // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；

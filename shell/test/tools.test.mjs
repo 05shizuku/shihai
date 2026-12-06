@@ -123,7 +123,7 @@ test('临时识海服务：九工具转译 + 信封剥离 + 对拍钉（HTTP 回
     // schema 面给模型：name/description/parameters 与 toolSpecs 一致（output/schema 不出去）
     // R11 批 F 二批：本地两件 look/act 追加给模型（眼和手）→ 11 = 9 + 2
     const listed = tools.listTools()
-    assert.equal(listed.length, 20, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2）')
+    assert.equal(listed.length, 23, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2） + 文件三件（listDir/readFile/writeFile，2026-12-07 维护者批准）')
     assert.ok(listed.every((t) => t.name && t.description && t.parameters?.type === 'object'))
 
     // 对拍钉：命令层直调（service/server.mjs 同一组装式）vs 壳走 HTTP
@@ -318,4 +318,34 @@ test('R11 批 F 二批：本地两件（眼/手）——look 真 C# 编译核截
     await svc.close()
     rmSync(home, { recursive: true, force: true })
   }
+})
+
+test('文件三件钉（2026-12-07 维护者批准：她改前端所需 listDir/readFile/writeFile）：schema 在场 + 越界拒绝 + 目录/读/写真实往返', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'repo-'))
+  try {
+    const tools = createTools({ serviceUrl: 'http://127.0.0.1:1', token: 't', repoRoot: dir })
+    const names = tools.listTools().map((x) => x.name)
+    assert.ok(names.includes('listDir') && names.includes('readFile') && names.includes('writeFile'), '三工具 schema 在场')
+    // 越界拒绝
+    const out = await tools.runTool('readFile', { path: 'C:/Windows/win.ini' })
+    assert.equal(out.ok, false)
+    assert.match(out.note, /越界/)
+    // 写 → 读 → 列 真实往返
+    const target = join(dir, 'a.txt')
+    const w = await tools.runTool('writeFile', { path: target, content: 'hello 识海' })
+    assert.equal(w.ok, true, '写成功')
+    const r = await tools.runTool('readFile', { path: target })
+    assert.equal(r.ok, true)
+    assert.match(r.text, /hello 识海/)
+    const l = await tools.runTool('listDir', { path: dir })
+    assert.equal(l.ok, true)
+    assert.ok(l.items.some((x) => x.name === 'a.txt'))
+    // 禁区
+    const bad = await tools.runTool('writeFile', { path: join(dir, '.git', 'x'), content: 'x' })
+    assert.equal(bad.ok, false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

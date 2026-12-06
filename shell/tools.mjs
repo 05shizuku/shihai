@@ -217,6 +217,44 @@ const LOCAL_SPECS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'listDir',
+    description: '列目录（按路径——改前端/查仓库时用）。path 必须在识海仓库内（E:\\大肥鱼\\shihai）。返回 name/type/size，最多 200 项。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '目录绝对路径（如 E:\\大肥鱼\\shihai\\shell\\web）' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'readFile',
+    description: '按路径读文件（UTF-8 文本——代码/文档/配置）。path 必须在识海仓库内。默认读前 20000 字，可传 offset 续读。二进制/图片请用 readDoc 或 look。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件绝对路径（必须在 E:\\大肥鱼\\shihai 内）' },
+        offset: { type: 'integer', description: '可选：从第几个字符开始读（续读用）' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'writeFile',
+    description: '按路径写文件（整文件覆盖——改前端/改代码用）。path 必须在识海仓库内；禁止写 .git/node_modules；单文件 ≤300KB。写前请先 readFile 看清原文再写完整内容。会真实改磁盘——谨慎。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件绝对路径（必须在 E:\\大肥鱼\\shihai 内）' },
+        content: { type: 'string', description: '完整文件内容（整文件覆盖，不是追加）' },
+      },
+      required: ['path', 'content'],
+      additionalProperties: false,
+    },
+  }
 ]
 
 const OUT_OF_SCOPE_NOTE = '这条会话不在允许读写账本的目录里（设置里的 targetRoot／allowRoots）。'
@@ -316,7 +354,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
@@ -801,6 +839,66 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
    */
   async function runTool(name, args, ctx = {}) {
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
+    // ══ 2026-12-07 维护者批准：给她补「改前端」所需的三件（listDir/readFile/writeFile）══
+    // 安全边界：只允许识海仓库内（repoRoot 白名单）+ 禁 .git/node_modules + 大小限制
+    if (name === 'listDir' || name === 'readFile' || name === 'writeFile') {
+      const REPO = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      if (!REPO) return clampReceipt(name, { ok: false, note: '仓库根未接线（repoRoot 缺）——真话不假装。' })
+      const pathMod = await import('node:path')
+      const resolve = pathMod.resolve
+      const psep = pathMod.sep
+      const deny = /(^|[\\/])(\.git|node_modules|dist|build)([\\/]|$)/
+      const guard = (raw) => {
+        const abs = resolve(String(raw ?? ''))
+        if (!(abs === REPO || abs.startsWith(REPO + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + REPO + '）——真话不假装。' }
+        if (deny.test(abs)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' }
+        return { ok: true, abs }
+      }
+      if (name === 'listDir') {
+        const g = guard(args?.path)
+        if (!g.ok) return clampReceipt('listDir', { ok: false, note: g.note })
+        try {
+          const fsMod = await import('node:fs')
+          const ents = fsMod.readdirSync(g.abs, { withFileTypes: true }).slice(0, 200)
+          const items = ents.map((e) => {
+            let size = null
+            try { if (e.isFile()) size = fsMod.statSync(g.abs + psep + e.name).size } catch { }
+            return { name: e.name, type: e.isDirectory() ? 'dir' : 'file', size }
+          })
+          return clampReceipt('listDir', { ok: true, path: g.abs, count: items.length, items, note: '真实目录内容（最多 200 项）。' })
+        } catch (err) {
+          return clampReceipt('listDir', { ok: false, note: '列目录失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+        }
+      }
+      if (name === 'readFile') {
+        const g = guard(args?.path)
+        if (!g.ok) return clampReceipt('readFile', { ok: false, note: g.note })
+        try {
+          const fsMod = await import('node:fs')
+          const full = fsMod.readFileSync(g.abs, 'utf8')
+          const offset = Math.max(0, Number(args?.offset) || 0)
+          const CAP = 20000
+          const part = full.slice(offset, offset + CAP)
+          return clampReceipt('readFile', { ok: true, path: g.abs, totalChars: full.length, offset, text: part, note: 'UTF-8 文本（' + part.length + '/' + full.length + ' 字）。' + (full.length > offset + CAP ? '还有后续——传 offset=' + (offset + CAP) + ' 续读。' : '已读完。') })
+        } catch (err) {
+          return clampReceipt('readFile', { ok: false, note: '读文件失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+        }
+      }
+      // writeFile
+      const g = guard(args?.path)
+      if (!g.ok) return clampReceipt('writeFile', { ok: false, note: g.note })
+      const content = String(args?.content ?? '')
+      if (content.length > 300_000) return clampReceipt('writeFile', { ok: false, note: '拒绝：内容 ' + content.length + ' 字超过 300KB 上限。' })
+      try {
+        const fsMod = await import('node:fs')
+        const before = fsMod.existsSync(g.abs) ? fsMod.statSync(g.abs).size : 0
+        fsMod.writeFileSync(g.abs, content, 'utf8')
+        log('writeFile：' + g.abs + '（' + before + ' → ' + content.length + ' 字）')
+        return clampReceipt('writeFile', { ok: true, path: g.abs, bytesBefore: before, bytesAfter: Buffer.byteLength(content, 'utf8'), note: '已写盘（整文件覆盖）。改的是真实文件——回滚用 git checkout。' })
+      } catch (err) {
+        return clampReceipt('writeFile', { ok: false, note: '写文件失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
     if (name === 'look') return clampReceipt('look', await localLook(args ?? {}))
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
