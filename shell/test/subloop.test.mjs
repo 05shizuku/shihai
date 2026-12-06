@@ -22,6 +22,9 @@ function mockChannel(script) {
   return {
     seen,
     call: async (req) => {
+      // M-C 契约钉（她实测实锤修）：调用方必须传 history（数组）——channel.call 真实签名 {system, history, tools}；
+      // 传 messages 会让 model 层 history.map 崩「history is not iterable」（sub_task 从落地即坏，本钉防回归）
+      if (req && !Array.isArray(req.history)) throw new Error('CHANNEL_CONTRACT: history 必须是数组（收到 ' + typeof (req && req.history) + '）')
       seen.push(req)
       const step = script[Math.min(i, script.length - 1)]
       i += 1
@@ -48,7 +51,7 @@ test('M-C-1 ①：纯文本子任务——单轮返回报告（零工具即收�
   assert.equal(r.text, '报告：查完了，结论是 A。')
   assert.equal(r.rounds, 1)
   assert.equal(r.toolCalls, 0)
-  assert.equal(ch.seen[0].messages.length, 1, 'fresh history——只有任务消息（零主会话泄漏）')
+  assert.equal(ch.seen[0].history.length, 1, 'fresh history——只有任务消息（零主会话泄漏）')
   assert.equal(ch.seen[0].system, '你是子智能体。')
 })
 
@@ -62,7 +65,7 @@ test('M-C-1 ②：工具轮——子循环跑工具并继续想（结果回灌�
   assert.equal(r.rounds, 2)
   assert.equal(r.toolCalls, 1)
   assert.equal(r.text, '查完了：X 的结论是 B。')
-  const round2 = ch.seen[1].messages
+  const round2 = ch.seen[1].history
   assert.equal(round2.length, 3, 'user + assistant(toolCalls) + tool(结果回灌)')
   assert.equal(round2[2].role, 'tool')
   assert.match(round2[2].content[0].text, /查到 X 的记录 3 条/)
@@ -78,7 +81,7 @@ test('M-C-1 ③：readonly=true 冷上下文审核——工具调用被拒（只
   const r = await runSubLoop({ channel: ch, tools, userText: '审这段材料', readonly: true })
   assert.equal(toolRan, false, 'readonly 子循环的工具**没有真跑**（冷上下文审核——写/执行不进场）')
   assert.match(r.text, /只读评审/)
-  assert.ok(ch.seen.every((s) => s.messages.every((m) => m.role !== 'tool' || m.content[0].text.includes('只读子循环'))), '拒答真话回灌（小弟知道自己被限了）')
+  assert.ok(ch.seen.every((s) => s.history.every((m) => m.role !== 'tool' || m.content[0].text.includes('只读子循环'))), '拒答真话回灌（小弟知道自己被限了）')
 })
 
 test('M-C-1 ④：轮数硬顶——到顶交半程报告（真话 note，不假装跑完）', async () => {

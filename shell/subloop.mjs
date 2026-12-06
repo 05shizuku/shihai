@@ -59,7 +59,7 @@ export async function runSubLoop({
       const pf = budgetGate.preflight(now())
       if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' })
     }
-    const result = await channel.call({ messages, system, tools })
+    const result = await channel.call({ system, history: messages, tools }) // 修（她实测实锤）：channel.call 契约是 {system, history, tools}——此前传 messages 致 history.map 崩「history is not iterable」；sub_task 从落地即坏，mock 测试（自收 {messages}）掩盖了参数名错误
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
