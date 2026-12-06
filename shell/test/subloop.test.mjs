@@ -142,9 +142,10 @@ test('M-C 复审收尾钉：嵌套深度拒（真分发链） + 墙钟顶 + reop
   assert.match(rNested.note ?? '', /嵌套深度限制/)
   await toolsReal.runTool('sub_task', { goal: '正经小弟' }, { subDepth: 0 })
   assert.equal(spawnedGoal, '正经小弟', 'depth=0 正常派发')
-  // ② 墙钟顶：wallClockMs 已过 → 第一轮即半程报告
+  // ② 墙钟顶：流逝假钟（每次 now() 推进 60s）→ deadline 算完下一查即超 → 半程报告
+  let clock = 0
   const ch3 = mockChannel([{ text: '还在干。', toolCalls: [{ id: 'c', name: 'recall', args: {} }] }])
-  const r3 = await runSubLoop({ channel: ch3, tools: mockTools(() => ({ ok: true })), userText: '长活', wallClockMs: 1, now: () => Date.now() + 10_000_000 })
+  const r3 = await runSubLoop({ channel: ch3, tools: mockTools(() => ({ ok: true })), userText: '长活', wallClockMs: 100, now: () => (clock += 60_000) })
   assert.match(r3.note ?? '', /时长到顶/, '墙钟硬顶触发（半程报告真话）')
   // ③ reopen 清旧报告（复审 F3-②）
   const f = fixture()
