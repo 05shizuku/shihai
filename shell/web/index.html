@@ -105,7 +105,7 @@
      图标只触发现有元素（n-dash→m-dash 等零逻辑重写）；底栏数据复用现有轮询（/health、
      /web/family 监督器心跳、/web/bridge、updateStatusBar 的今日消耗）。窄屏（≤640px）
      隐藏增强回退原布局。 */
-  #nav { position:fixed; top:0; left:0; bottom:0; width:var(--nav-w); z-index:21;
+  #nav { position:fixed; top:0; overflow-y:auto; overflow-x:hidden; left:0; bottom:0; width:var(--nav-w); z-index:21;
     display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 0;
     background:rgba(7,11,24,.92); border-right:1px solid var(--line); backdrop-filter:blur(8px); overflow:hidden; }
   #nav .ni { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
@@ -135,8 +135,7 @@
     border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
   body.nav-wide #nav .nbrand .bn, body.nav-wide #nav .nbrand .bb { display:inline; }
 body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { display:none; }
-  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; flex:1 1 auto; min-height:0;
-    overflow-y:auto; overflow-x:hidden; } /* v1.7.2 审意：册多可下滚（flex 滚动三件套——双 grow 让位，min-height:0 允许收缩） */
+  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; flex:0 0 auto; overflow:visible; } /* v1.7.2 审意：册多可下滚（flex 滚动三件套——双 grow 让位，min-height:0 允许收缩） */
   #navbooks::-webkit-scrollbar { width:5px; }
   #navbooks::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
   #navbooks .nbrow { display:none; width:100%; box-sizing:border-box; padding:6px 8px; border-radius:9px;
