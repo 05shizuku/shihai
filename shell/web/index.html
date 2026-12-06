@@ -221,6 +221,45 @@
   #tasksview .empty { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:10px; color:var(--dim); font-size:12.5px; text-align:center; padding:0 24px; }
   #tasksview .empty .eic { font-size:34px; opacity:.7; }
+  /* v2.0-1 运行轨迹视图（参考青云川「运行与轨迹」：左运行列表 | 右轨迹详情） */
+  #tracesview { position:fixed; top:52px; left:var(--nav-w); right:var(--side-w); bottom:22px;
+    z-index:26; display:none; background:#070b18; color:var(--ink); }
+  body.traces-open #tracesview { display:flex; }
+  #tracesview .rlist { width:min(40%, 420px); border-right:1px solid var(--line); overflow-y:auto; padding:12px; }
+  #tracesview .rdetail { flex:1; overflow-y:auto; padding:16px 18px; }
+  #tracesview .rhead { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  #tracesview .rhead .tt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; }
+  #tracesview .rhead .grow { flex:1; }
+  #tracesview .rhead .meta { font-size:11px; color:var(--dim); }
+  #tracesview .rrow { border:1px solid var(--line); border-radius:10px; padding:9px 11px; margin-bottom:8px;
+    cursor:pointer; transition:all .15s; }
+  #tracesview .rrow:hover { background:rgba(108,92,231,.12); }
+  #tracesview .rrow.sel { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.16); }
+  #tracesview .rrow .r1 { display:flex; align-items:center; gap:8px; }
+  #tracesview .rrow .rid { font-size:10.5px; color:var(--dim); font-family:ui-monospace,Consolas,monospace; flex:none; }
+  #tracesview .rrow .rsub { font-size:12.5px; color:var(--ink); flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #tracesview .rrow .rst { font-size:10.5px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--dim); flex:none; }
+  #tracesview .rrow .rst.in_progress { color:#f0b429; border-color:rgba(240,180,41,.4); }
+  #tracesview .rrow .rst.done { color:#2ee66b; border-color:rgba(46,230,107,.4); }
+  #tracesview .rrow .r2 { font-size:10.5px; color:var(--dim); margin-top:4px; }
+  #tracesview .rdetail .dt { font-size:15px; font-weight:650; color:#e8eef6; margin-bottom:10px; }
+  #tracesview .rdetail .dsec { margin-top:12px; }
+  #tracesview .rdetail .dsec .dk { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:5px; }
+  #tracesview .rdetail .dsec .dv { font-size:12px; line-height:1.75; color:var(--ink); white-space:pre-wrap; word-break:break-word; }
+  #tracesview .empty { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; color:var(--dim); font-size:12.5px; text-align:center; padding:0 24px; }
+  #tracesview .empty .eic { font-size:34px; opacity:.7; }
+  /* v2.0-1 总览升级：四指标卡行 */
+  #overview .ovcards { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin:10px 0; }
+  #overview .ovcard { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:rgba(16,22,40,.6); }
+  #overview .ovcard .ok { font-size:10px; font-weight:700; letter-spacing:.12em; color:var(--dim); margin-bottom:6px; }
+  #overview .ovcard .ov { font-size:22px; font-weight:700; color:#e8eef6; }
+  #overview .ovcard .os { font-size:10.5px; color:var(--dim); margin-top:4px; }
+  /* v2.0 任务卡筛选 tabs */
+  #tasksview .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  #tasksview .tab { font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid var(--line);
+    color:var(--dim); cursor:pointer; user-select:none; }
+  #tasksview .tab.on { background:rgba(108,92,231,.2); border-color:rgba(108,92,231,.6); color:var(--ink); }
   /* v1.3 拖拽手柄（左右栏缘，col-resize；窄屏隐藏） */
   #nav-handle, #side-handle { position:fixed; top:52px; bottom:22px; width:7px; z-index:23;
     cursor:col-resize; background:transparent; transition:background .15s; touch-action:none; }
@@ -566,7 +605,8 @@
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">运行面</div>
-  <div class="ni" id="n-tasks" title="任务卡（她在 DSH 侧带队的任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
+  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
+  <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告——谁在跑、跑完交了什么）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
   <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
   <div class="ni" id="n-bridge" title="桥状态（QQ / NapCat）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
   <div class="ngt">配置</div>
@@ -600,9 +640,23 @@
   <button class="cbtn ghost tvclose" id="tv-close" type="button" title="回对话（✦）">✕ 回对话</button>
   <div class="tlist">
     <div class="thead"><span class="tt">任务卡</span><span class="grow"></span><span class="meta" id="tv-meta">—</span></div>
+    <div class="tabs" id="tv-tabs">
+      <span class="tab on" data-f="all">全部</span>
+      <span class="tab" data-f="pending">排队</span>
+      <span class="tab" data-f="in_progress">进行中</span>
+      <span class="tab" data-f="done">完成</span>
+      <span class="tab" data-f="cancelled">已取消</span>
+    </div>
     <div id="tv-rows"><div class="hint">读任务板…</div></div>
   </div>
-  <div class="tdetail" id="tv-detail"><div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div><div style="font-size:11.5px;color:var(--dim)">任务卡是最小可执行单元：目标、验收、作用域与禁止项——她在 DSH 侧带队时，卡会出现在这里。</div></div></div>
+  <div class="tdetail" id="tv-detail"><div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div><div style="font-size:11.5px;color:var(--dim)">任务卡是最小可执行单元：目标、验收、作用域与禁止项——她与维护者共看同一块板。</div></div></div>
+</div>
+<div id="tracesview">
+  <div class="rlist">
+    <div class="rhead"><span class="tt">运行轨迹</span><span class="grow"></span><span class="meta" id="rv-meta">—</span></div>
+    <div id="rv-rows"><div class="hint">读运行记录…</div></div>
+  </div>
+  <div class="rdetail" id="rv-detail"><div class="empty"><div class="eic">▷</div><div>在左侧选一次运行，看它的轨迹与报告。</div><div style="font-size:11.5px;color:var(--dim)">每次认领触发 / 她手动开干都算一次运行——执行报告与证据（SHA-256）都会留在这里。</div></div></div>
 </div>
 <div id="flow"></div>
 <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：「模型密钥」（#keys，R8 批 D 建）与「模型管理」
@@ -2965,7 +3019,7 @@ if (deskState.sideOn) loadBodySide();
   if (!p || !n || !chat) return;
   const sync = () => {
     n.classList.toggle('on', p.open);
-    if (p.open) { closeStar(); closeTasks(); } // v1.3.1+v1.8 面板开 = 星图/任务卡视图收（中栏单视图互斥）
+    if (p.open) { closeStar(); closeTasks(); document.body.classList.remove('traces-open'); } // v1.3.1+v1.8+v2.0 面板开 = 星图/任务卡/轨迹视图收（中栏单视图互斥）
     chat.classList.toggle('on', !['overview', 'dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; })); // v1.4 审修 F2：总览入列（曾致双亮）
   };
   p.addEventListener('toggle', sync);
@@ -2979,12 +3033,36 @@ function closeAllPanels(exceptId) {
     if (p) p.open = false;
   });
 }
-function renderOverview() {
+async function renderOverview() {
   const box = document.getElementById('ovbody');
   if (!box) return;
   const ds = deskStat || {};
   const lf = lastFoot;
   const body = lastBody && lastBody.readings ? lastBody : null;
+  // v2.0-1 总览升级（参考青云川「今日要点」四指标卡 + 待办收件箱 + 最近运行）——读 /web/inbox
+  let inbox = null;
+  try { const r = await fetch('/web/inbox'); const d = await r.json().catch(() => null); if (d && d.ok === true) inbox = d; } catch { /* 指标行缺省空——真话见底栏 */ }
+  const st = (inbox && inbox.stats) || {};
+  const todayTok = ds.todayToks ? (ds.todayToks).toLocaleString() : '—';
+  const metricRow = inbox
+    ? '<div class="ovcards">' +
+        `<div class="ovcard"><div class="ok">任务总数</div><div class="ov">${st.total ?? 0}</div><div class="os">排队 ${st.pending ?? 0} · 进行 ${st.inProgress ?? 0} · 完成 ${st.done ?? 0}</div></div>` +
+        `<div class="ovcard"><div class="ok">进行中</div><div class="ov">${(inbox.inProgress || []).length}</div><div class="os">她手上在干</div></div>` +
+        `<div class="ovcard"><div class="ok">待认领</div><div class="ov">${(inbox.awaitingClaim || []).length}</div><div class="os">等她或你认领</div></div>` +
+        `<div class="ovcard"><div class="ok">今日 TOKENS</div><div class="ov">${todayTok}</div><div class="os">${ds.todayCalls ? ds.todayCalls + ' 次调用' : '—'}</div></div>` +
+      '</div>' +
+      ((inbox.awaitingClaim || []).length || (inbox.inProgress || []).length
+        ? '<div class="ovsec"><div class="ovst">待办收件箱</div>' +
+            (inbox.awaitingClaim || []).slice(0, 5).map((t) => `<div class="skv"><span class="k">排队 ${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 36))}</span></div>`).join('') +
+            (inbox.inProgress || []).slice(0, 5).map((t) => `<div class="skv"><span class="k">进行 ${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 36))}</span></div>`).join('') +
+          '</div>'
+        : '') +
+      ((inbox.withReport || []).length
+        ? '<div class="ovsec"><div class="ovst">最近完成（带报告）</div>' +
+            (inbox.withReport || []).slice(0, 4).map((t) => `<div class="skv"><span class="k">${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 30))} · ${esc(String(t.execution?.report ?? '').slice(0, 40))}</span></div>`).join('') +
+          '</div>'
+        : '')
+    : '';
   const beat = body && body.heartbeat && body.heartbeat.ageMs != null ? (body.heartbeat.ageMs < 90000 ? `${Math.max(1, Math.round(body.heartbeat.ageMs / 1000))}s 前` : `${Math.round(body.heartbeat.ageMs / 60000)}m 前`) : '—';
   const cards =
     `<div class="ovcard"><div class="ovt">家族</div>` +
@@ -3012,7 +3090,7 @@ function renderOverview() {
       `<div class="skv"><span class="k">当前册</span><span class="v">${ds.bookLines != null ? ds.bookLines + ' 行' : '—'}</span></div>` +
       `<div class="skv"><span class="k">册列表</span><span class="v">顶栏册名 ▾（切走的随时切回）</span></div>` +
     `</div>`;
-  box.innerHTML = `<div class="ovgrid">${cards}</div>`;
+  box.innerHTML = metricRow + `<div class="ovgrid">${cards}</div>`;
 }
 const overviewPanel = document.getElementById('overview');
 const nTasks = document.getElementById('n-tasks');
@@ -3030,6 +3108,68 @@ if (tvClose) tvClose.addEventListener('click', () => {
   document.body.classList.remove('tasks-open');
   const d = document.getElementById('tv-detail'); if (d) d.innerHTML = '<div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div></div>';
 });
+// v2.0-1 运行轨迹视图（参考青云川「运行与轨迹」）：读 /web/inbox——进行中+带报告=运行记录
+const nTraces = document.getElementById('n-traces');
+let traceFilter = 'all';
+if (nTraces) nTraces.addEventListener('click', () => {
+  const open = !document.body.classList.contains('traces-open');
+  closeStar();
+  closeTasks();
+  closeAllPanels(open ? 'none' : null);
+  document.body.classList.toggle('traces-open', open);
+  if (open) loadTracesView();
+});
+async function loadTracesView() {
+  const rowsBox = document.getElementById('rv-rows');
+  const meta = document.getElementById('rv-meta');
+  if (!rowsBox) return;
+  rowsBox.innerHTML = '<div class="hint">读运行记录…</div>';
+  try {
+    const res = await fetch('/web/inbox');
+    const data = await res.json().catch(() => null);
+    if (!data || data.ok !== true) { rowsBox.innerHTML = '<div class="hint">' + esc((data && data.error) || ('读不出（HTTP ' + res.status + '）')) + '</div>'; return; }
+    const runs = []
+      .concat((data.inProgress || []).map((t) => ({ ...t, _phase: 'in_progress' })))
+      .concat((data.withReport || []).map((t) => ({ ...t, _phase: 'done' })));
+    if (meta) meta.textContent = runs.length + ' 次运行';
+    if (!runs.length) { rowsBox.innerHTML = '<div class="hint">还没有运行记录——任务卡认领开干后，运行会出现在这里（带执行报告与证据）。</div>'; return; }
+    rowsBox.innerHTML = '';
+    for (const t of runs) {
+      const row = el('div', 'rrow');
+      const r1 = el('div', 'r1');
+      r1.appendChild(el('span', 'rid', t.id ?? ''));
+      r1.appendChild(el('span', 'rsub', t.subject ?? '（无标题）'));
+      const stEl = el('span', 'rst ' + t._phase, t._phase === 'in_progress' ? '进行中' : '完成');
+      r1.appendChild(stEl);
+      row.appendChild(r1);
+      const when = t.execution?.finishedAt || t.execution?.startedAt;
+      row.appendChild(el('div', 'r2', (t.targetSid || '默认同伴册') + (when ? ' · ' + new Date(when).toLocaleString() : '')));
+      row.addEventListener('click', () => {
+        rowsBox.querySelectorAll('.rrow.sel').forEach((x) => x.classList.remove('sel'));
+        row.classList.add('sel');
+        renderTraceDetail(t);
+      });
+      rowsBox.appendChild(row);
+    }
+    const first = rowsBox.querySelector('.rrow');
+    if (first) first.click();
+  } catch (e) {
+    rowsBox.innerHTML = '<div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
+  }
+}
+function renderTraceDetail(t) {
+  const d = document.getElementById('rv-detail');
+  if (!d) return;
+  const sec = (k, v) => '<div class="dsec"><div class="dk">' + esc(k) + '</div><div class="dv">' + esc(v ?? '—') + '</div></div>';
+  const ev = Array.isArray(t.execution?.evidence) ? t.execution.evidence : [];
+  d.innerHTML =
+    '<div class="dt">' + esc(t.subject ?? '（无标题）') + '</div>' +
+    sec('状态', (t._phase === 'in_progress' ? '进行中（她手上）' : '完成') + ' · owner ' + (t.owner ?? '—')) +
+    sec('执行报告', t.execution?.report) +
+    (ev.length ? sec('证据（SHA-256）', ev.map((e) => e.path + '\n  ' + e.sha256).join('\n')) : '') +
+    sec('时间', '下发 ' + (t.execution?.startedAt ? new Date(t.execution.startedAt).toLocaleString() : '—') + (t.execution?.finishedAt ? ' · 完成 ' + new Date(t.execution.finishedAt).toLocaleString() : '')) +
+    '<div class="dsec"><div class="dk">说明</div><div class="dv">这里是她每次干活的轨迹（报告与证据）——要看她此刻在说什么，去 ✦ 对话。</div></div>';
+}
 function closeTasks() { document.body.classList.remove('tasks-open'); }
 let lastTeamDataBak = null;
 async function loadTasksView() {
@@ -3161,6 +3301,7 @@ if (nOver && overviewPanel) nOver.addEventListener('click', () => {
   const next = !overviewPanel.open;
   closeAllPanels(next ? 'overview' : null);
   closeTasks(); // v1.8 视图互斥对称：总览开 = 任务卡/星图收
+  document.body.classList.remove('traces-open'); // v2.0：轨迹视图同收
   overviewPanel.open = next;
   if (next) { renderOverview(); loadBodySide(); }
 });
