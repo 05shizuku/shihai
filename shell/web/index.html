@@ -752,7 +752,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">运行面</div>
-  <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>\r?\n  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
+  <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
   <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告——谁在跑、跑完交了什么）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
   <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
   <div class="ni" id="n-bridge" title="桥状态（QQ / NapCat）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
@@ -2664,7 +2664,7 @@ async function loadBooks() {
     bar.appendChild(pexportLabel);
     bookmenu.appendChild(bar);
     if (bookOpMsg) { bookmenu.appendChild(el('div', 'hint', bookOpMsg)); bookOpMsg = ''; }
-    if (res.status === 401) { bookmenu.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); return; }
+    if (res.status === 401) { bookmenu.appendChild(el('div', 'hint', '会话过期：带 ?token= 重开本页。')); const _nb401 = document.getElementById('navbooks'); if (_nb401) _nb401.innerHTML = '<div class="hint" style="color:#e6926f;padding:0 8px;">册树诊断：/web/books 401——会话过期，带 ?token= 重开本页。</div>'; return; }
     if (!data || data.ok !== true) {
       bookmenu.appendChild(el('div', 'hint', (data && data.error) || `读不出册列表（HTTP ${res.status}）。`));
       return;
@@ -2672,6 +2672,7 @@ async function loadBooks() {
     const cur = curSid;
     const books = data.books || [];
     lastBooksData = data; renderNavBooks(); // v1.5 册树同步（左栏册列表同源复用）
+    try { const _nb = document.getElementById('navbooks'); if (_nb) { const _d = el('div', 'hint', '诊断：' + (data.books || []).length + ' 册载入 · 渲染 ' + _nb.children.length + ' 节点 · 当前 ' + curSid.slice(0, 30)); _d.style.cssText = 'font-size:9.5px;color:#5a6b8f;padding:2px 8px;'; _nb.prepend(_d); } } catch { }
     const shown = bookQuery ? books.filter((b) => b.hits > 0) : books; // 搜索时只显命中的册（命中数在 bsub）
     if (!shown.some((b) => b.sid === cur) && !bookQuery) {
       // 当前册还没落第一行（新册未开口）——如实占位，不假装它在列表里
@@ -3403,6 +3404,9 @@ async function loadMemoryView() {
   } catch (e) { box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆</div><div class="hint">壳连不上</div></div>'; }
 }
 document.getElementById('n-settings')?.addEventListener('click', () => switchView('settings'));
+document.getElementById('n-newbook')?.addEventListener('click', () => { const nb = document.getElementById('newbook'); if (nb) nb.click(); });
+document.getElementById('n-gear')?.addEventListener('click', () => switchView('settings'));
+document.getElementById('n-me')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
 document.getElementById('tm-close')?.addEventListener('click', () => { closeAllViews(); updateViewTabs('chat'); });
 document.getElementById('n-memory')?.addEventListener('click', () => switchView('memory'));
