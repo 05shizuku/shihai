@@ -135,7 +135,7 @@
     border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
   body.nav-wide #nav .nbrand .bn, body.nav-wide #nav .nbrand .bb { display:inline; }
 body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { display:none; }
-  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; flex:0 0 auto; overflow:visible; } /* v1.7.2 审意：册多可下滚（flex 滚动三件套——双 grow 让位，min-height:0 允许收缩） */
+  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; flex:1 1 0; min-height:180px; overflow-y:auto; overflow-x:hidden; } /* v1.7.2 审意：册多可下滚（flex 滚动三件套——双 grow 让位，min-height:0 允许收缩） */
   #navbooks::-webkit-scrollbar { width:5px; }
   #navbooks::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
   #navbooks .nbrow { display:none; width:100%; box-sizing:border-box; padding:6px 8px; border-radius:9px;
@@ -742,26 +742,29 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
 <nav id="nav" aria-label="识海导航">
   <div class="nbrand"><span class="bic">✦</span><span class="bn">识海</span><span class="bb">AMIKAR</span></div>
   <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="ic">＋</span><span class="nl">新册</span></button>
-  <div class="grow"></div><!-- v1.4 布局审意：窄图标态主图标组垂直居中（双 grow 夹持），宽展开态 grow 压缩回贴顶流 -->
+  <div class="grow"></div>
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
   <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">工作运行</div>
-  <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
-  <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告——谁在跑、跑完交了什么）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
-  <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
-  <div class="ni" id="n-bridge" title="桥状态（QQ / NapCat）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
+  <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>
+  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
+  <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
   <div class="ngt">配置</div>
-  <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
-  <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
-  <div class="ni" id="n-settings" title="设置中心（预算闸/熔断/执行面参数——保存即生效）"><span class="ic">⚙</span><span class="nl">设置</span></div>
+  <div class="ni" id="n-settings" title="设置中心（预算闸/熔断/执行面参数）"><span class="ic">⚙</span><span class="nl">设置</span></div>
+  <div class="ni" id="n-gear" title="更多（仪表盘/OS 规则/Urge 灯/桥状态）"><span class="ic">⛭</span><span class="nl">更多</span></div>
+  <div id="morelist" style="display:none">
+    <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
+    <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
+    <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
+    <div class="ni" id="n-bridge" title="桥状态（QQ / NapCat）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
+  </div>
   <div class="ngt">册子</div>
   <div id="navbooks" aria-label="会话册列表"><div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div></div>
   <div class="grow"></div>
   <div class="ni" id="n-me" title="维护者"><span class="ic">◉</span><span class="nl">维护者</span></div>
-  <div class="ni" id="n-gear" title="更多"><span class="ic">⛭</span><span class="nl">更多</span></div>
 </nav>
 <aside id="side" aria-label="上下文">
   <div class="st">她</div>
@@ -3415,7 +3418,7 @@ async function loadMemoryView() {
 }
 document.getElementById('n-settings')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-newbook')?.addEventListener('click', () => newBookFlow());
-document.getElementById('n-gear')?.addEventListener('click', () => switchView('settings'));
+document.getElementById('n-gear')?.addEventListener('click', () => { const ml = document.getElementById('morelist'); if (ml) ml.style.display = ml.style.display === 'none' ? 'block' : 'none'; });
 document.getElementById('n-me')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
 document.getElementById('tm-close')?.addEventListener('click', () => { closeAllViews(); updateViewTabs('chat'); });
