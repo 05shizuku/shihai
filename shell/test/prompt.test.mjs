@@ -36,8 +36,8 @@ function fixture(files = {}) {
 
 test('M-B-4 ①（纠偏版）：MEMORY 索引注入 + **SOUL 不注入**（人格不设档案——她的性格从账本长出来）', async () => {
   const f = fixture({
-    'SOUL.md': '# 她是谁\n\n你是 Amikar。维护者：猫羽雫（猫猫）。',
-    'MEMORY.md': '# 核心记忆索引\n\n- 维护者=猫羽雫=猫猫（同一人）。',
+    'SOUL.md': '# 她是谁\n\n你是 Amikar。维护者（称呼见账本 identity 条目）。',
+    'MEMORY.md': '# 核心记忆索引\n\n- 维护者（同一人，称呼见账本 identity 条目）。',
   })
   try {
     const prompt = createPrompt({ serviceUrl: 'http://127.0.0.1:12741', token: 'TEST', fetchImpl: mockSections(), soulDir: f.dir })

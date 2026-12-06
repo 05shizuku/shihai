@@ -60,7 +60,7 @@ export const TOOL_RECEIPT_MAX_BYTES = 16_384
 export const SYNC_TIMEOUT_MS = 120_000
 /** failover 常数（dsh-model-failover README 同名键同默认：breaker 5 / cooldown 10 / maxSwitches 8）。 */
 export const FAILOVER_DEFAULTS = { breakerMinutes: 5, cooldownMinutes: 10, maxSwitches: 8 }
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 400_000 } // M2.5 双维熔断闸（CNY 维度预留）+ M-B-1 单轮闸（双定义由 equality 钉锁同值；400k=量测修正——她单轮实测 144k，80k 拍脑袋缺省曾误伤日常）
+export const BUDGET_DEFAULTS = { enabled: true, dailyEnabled: false, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 2_000_000 } // M2.5 双维熔断闸（CNY 维度预留）+ M-B-1 单轮闸（双定义由 equality 钉锁同值；400k=量测修正——她单轮实测 144k，80k 拍脑袋缺省曾误伤日常）
 /** retry 常数（dsh-llm-retry normal mode 照抄：可重试名单 / 最多 5 次 / 500ms→10s / 10% 对称抖动）。 */
 export const RETRY_DEFAULTS = {
   retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
@@ -155,11 +155,13 @@ export function sanitizeConfig(raw) {
       const b = src.budget && typeof src.budget === 'object' && !Array.isArray(src.budget) ? src.budget : {}
       return {
         enabled: b.enabled !== false,
+        // M-B 单日总闸开关（维护者 2026-12-06 拍板：缺省不启用——她与群友的真实协作量大，等量测数据再定阈值）
+        dailyEnabled: b.dailyEnabled === true,
         dailyTokenLimit: Math.max(100_000, Math.floor(num(b.dailyTokenLimit, BUDGET_DEFAULTS.dailyTokenLimit))),
         dailyBudgetCny: Math.max(0, num(b.dailyBudgetCny, 0)), // v1 预留：价格表落地前不参与判定
         warnPct: Math.min(100, Math.max(1, Math.floor(num(b.warnPct, BUDGET_DEFAULTS.warnPct)))),
-        // M-B-1 单轮硬闸（任务书单任务维度）：20k 下限 / 500k 上限；缺省 400k=量测修正（她单轮实测 144k，2026-12-06 生产实案——80k 拍脑袋缺省曾误伤日常群聊）
-        maxTurnTokens: Math.min(500_000, Math.max(20_000, Math.floor(num(b.maxTurnTokens, BUDGET_DEFAULTS.maxTurnTokens)))),
+        // M-B-1 单轮硬闸（任务书单任务维度）：20k 下限 / 5M 上限；缺省 2M=维护者拍板（群友图纸/长文档场景——纯防失控不防工作）
+        maxTurnTokens: Math.min(5_000_000, Math.max(20_000, Math.floor(num(b.maxTurnTokens, BUDGET_DEFAULTS.maxTurnTokens)))),
       }
     })(),
     // R11 批 F 二批：act 工具总闸（她的手——鼠标键盘；缺省开，维护者点名的能力；false=她只能看不能动）
@@ -323,4 +325,5 @@ export function loadShellConfig(home) {
   const credentials = createDynamicCredentials({ local, refs, channels: cfg.channels })
   return { cfg, credentials, refs, local, shellDir }
 }
+
 

@@ -24,7 +24,9 @@ function fixture({ usageLines = [], dayOffsetMs = 0, budget = {} } = {}) {
   const base = Date.now() + dayOffsetMs
   const now = () => base
   const logs = []
-  const budgetGate = createBudget({ cfg: budget, shellDir: dir, log: (m) => logs.push(m), now })
+  // M-B 拍板后缺省 dailyEnabled:false——但**旧单日闸行为测试**要测的就是单日闸启用语义：
+  // fixture 层缺省 dailyEnabled:true（测试显式传的优先），直传 cfg 的测试（拍板钉等）不受影响。
+  const budgetGate = createBudget({ cfg: { dailyEnabled: true, ...budget }, shellDir: dir, log: (m) => logs.push(m), now })
   return { budgetGate, logs, dir, now, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -156,7 +158,7 @@ test('M2.5 端到端钉：server 接线形状（完整 sanitized cfg → cfg.bud
 test('M-B-1 单轮硬闸：checkTurn 超 maxTurnTokens 拒绝（单日闸之外的单轮闸）', async () => {
   const f = fixture({ usageLines: [] })
   try {
-    const g = createBudget({ cfg: { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 50_000 }, shellDir: f.dir, log: () => {}, now: f.now })
+    const g = createBudget({ cfg: { enabled: true, dailyEnabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 50_000 }, shellDir: f.dir, log: () => {}, now: f.now })
     assert.equal(g.checkTurn(30_000).ok, true)
     assert.equal(g.checkTurn(30_000).pct, 60)
     const over = g.checkTurn(60_000)
@@ -171,21 +173,39 @@ test('M-B-1 单轮硬闸：checkTurn 超 maxTurnTokens 拒绝（单日闸之外�
     const cfgLo = sanitizeConfig({ ...testShellConfig({}), budget: { maxTurnTokens: 1000 } })
     assert.equal(cfgLo.budget.maxTurnTokens, 20_000)
     const cfgHi = sanitizeConfig({ ...testShellConfig({}), budget: { maxTurnTokens: 9_999_999 } })
-    assert.equal(cfgHi.budget.maxTurnTokens, 500_000)
+    assert.equal(cfgHi.budget.maxTurnTokens, 5_000_000)
   } finally { f.cleanup() }
 })
 
-test('M-B-1 缺省量测钉：maxTurnTokens 缺省 400k（2026-12-06 生产实案——她单轮实测 144k，80k 拍脑袋缺省曾误伤日常群聊；常数必须有量测依据）', async () => {
+test('M-B-1 缺省量测钉：maxTurnTokens 缺省 2M（维护者拍板：群友图纸/长文档场景；此前 80k 拍脑袋缺省曾误伤日常群聊——常数必须有量测依据）', async () => {
   const cfgMod = await import('../config.mjs')
-  assert.equal(cfgMod.BUDGET_DEFAULTS.maxTurnTokens, 400_000)
+  assert.equal(cfgMod.BUDGET_DEFAULTS.maxTurnTokens, 2_000_000)
   const { sanitizeConfig } = await import('../config.mjs')
   const cfg = sanitizeConfig({ ...testShellConfig({}) })
-  assert.equal(cfg.budget.maxTurnTokens, 400_000, '未配置时走缺省 400k（她的正常工作形态不被单轮闸误伤）')
+  assert.equal(cfg.budget.maxTurnTokens, 2_000_000, '未配置时走缺省 2M（群友图纸/长文档场景——维护者拍板）')
   // 她的真实形态回放：144k 单轮在新缺省下放行
   const f = fixture({ usageLines: [] })
   try {
     const g = createBudget({ cfg: cfg.budget, shellDir: f.dir, log: () => {}, now: f.now })
     assert.equal(g.checkTurn(144_346).ok, true, '实测 144k 单轮放行（生产实案回归钉）')
-    assert.equal(g.checkTurn(450_000).ok, false, '450k 仍被刹（飞跑保护在）')
+    assert.equal(g.checkTurn(450_000).ok, true, '450k 放行（2M 缺省内——群友图纸/长文档场景）')
+    assert.equal(g.checkTurn(2_500_000).ok, false, '2.5M 仍刹（失控保护在）')
   } finally { f.cleanup() }
 })
+
+
+test('M-B 维护者拍板钉：单日总闸缺省停用（dailyEnabled:false——只记不闸），单轮闸 2M 在岗', async () => {
+  const f = fixture({ usageLines: [line(20_000_000, 0)] }) // 当日已 20M（若单日闸在早已熔断）
+  try {
+    const g = createBudget({ cfg: { enabled: true, dailyEnabled: false, dailyTokenLimit: 25_000_000 }, shellDir: f.dir, log: () => {}, now: f.now })
+    const pf = g.preflight(f.now())
+    assert.equal(pf.ok, true, '单日闸停用：20M 累计照放行（只记不闸）')
+    assert.equal(g.checkTurn(1_500_000).ok, true, '单轮 1.5M 放行（2M 缺省内——群友图纸场景）')
+    assert.equal(g.checkTurn(2_500_000).ok, false, '单轮 2.5M 仍刹（失控保护在）')
+    const st = g.status(f.now())
+    assert.equal(st.dailyEnabled, false, 'status 透传 dailyEnabled（底栏灯隐藏熔断态）')
+    assert.equal(st.tripped, false, 'tripped 恒 false（单日闸停用语义）')
+    assert.ok(st.used >= 20_000_000, '累计照记（可见当日总量）')
+  } finally { f.cleanup() }
+})
+

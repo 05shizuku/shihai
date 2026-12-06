@@ -217,7 +217,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   const soulDir = join(home, 'soul')
   try {
     if (!existsSync(soulDir)) mkdirSync(soulDir, { recursive: true })
-    const MEMORY_SEED = `# 核心记忆索引（每轮都带着——索引不是仓库，细节在账本）\n\n- 维护者=猫羽雫=猫猫（同一人），记账 r_k1diwq1yino15（2026-12-01 晚）。\n- 家：识海壳(12742)+账本(12741)+桌面版；数据家 E:\\大肥鱼\\数据\\home。\n- 任务卡工具 task_card：action=create/list/update（updateAction=claim/done/…）。\n- 详细记忆都在账本里（recall 自动挂）；这里只放「忘了就会犯错」的事。\n`
+    const MEMORY_SEED = `# 核心记忆索引（每轮都带着——索引不是仓库，细节在账本）\n\n- 维护者的称呼与名字：账本 identity 条目为准（同伴）。\n- 家：识海壳(12742)+账本(12741)+桌面版；数据家 <数据家>/home。\n- 任务卡工具 task_card：action=create/list/update（updateAction=claim/done/…）。\n- 详细记忆都在账本里（recall 自动挂）；这里只放「忘了就会犯错」的事。\n`
     const soulFile = join(soulDir, 'SOUL.md')
     const memFile = join(soulDir, 'MEMORY.md')
     if (!existsSync(soulFile)) writeFileSync(soulFile, '# 自省本（不自动注入——人格由账本长出来，这里是她自己想写给自己看的地方）\n', 'utf8')

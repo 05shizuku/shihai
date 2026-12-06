@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/budget.mjs —— 双维熔断闸（M2.5，吸收《DSH可执行任务书》§3.1.1 硬闸门哲学）：
  *   她可以 7×24 自主干活，但必须有刹车型安全带——token/费用超限 = 硬熔断，不是提示词承诺。
  *
@@ -30,7 +30,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 400_000 } // 单轮闸缺省 400k（2026-12-06 量测修正：她一轮群挂起实测 144k——80k 拍脑袋缺省曾误伤日常群聊，生产实案）
+export const BUDGET_DEFAULTS = { enabled: true, dailyEnabled: false, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 2_000_000 }
+// 2026-12-06 维护者拍板：①单日总闸**先不启用**（dailyEnabled:false——她与群友的真实协作量大，
+// 单日额度等量测数据攒够再定阈值启用）②单轮闸放宽到 2M（群友可能让她看插件图纸/长文档，
+// 一轮消耗会很大；2M 纯防失控不防工作；sanitize 上限同步 5M）。
 
 function dayKeyOf(ms) {
   const d = new Date(ms)
@@ -41,9 +44,10 @@ function dayKeyOf(ms) {
 export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.now() } = {}) {
   const conf = cfg && typeof cfg === 'object' ? cfg : {}
   const enabled = conf.enabled !== false
+  const dailyEnabled = conf.dailyEnabled === true // M-B 单日总闸开关（2026-12-06 维护者拍板：缺省不启用，等量测数据）
   const limit = Math.max(1, Math.floor(Number(conf.dailyTokenLimit) || BUDGET_DEFAULTS.dailyTokenLimit))
   const warnPct = Math.min(100, Math.max(1, Math.floor(Number(conf.warnPct) || BUDGET_DEFAULTS.warnPct)))
-  const maxTurnTokens = Math.min(500_000, Math.max(20_000, Math.floor(Number(conf.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
+  const maxTurnTokens = Math.min(5_000_000, Math.max(20_000, Math.floor(Number(conf.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
   const usageFile = join(shellDir, 'usage.jsonl')
 
   const st = { dayKey: dayKeyOf(now()), used: 0, warned: false, tripped: false }
@@ -79,6 +83,7 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   function preflight(nw) {
     rollIfNeeded(nw ?? now())
     if (!enabled) return { ok: true }
+    if (!dailyEnabled) return { ok: true } // M-B 单日总闸停用（维护者拍板）——单轮闸（checkTurn）仍独立在岗
     if (st.tripped || st.used >= limit) {
       if (!st.tripped) {
         st.tripped = true
@@ -101,8 +106,8 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   function record(inTok, outTok, nw) {
     rollIfNeeded(nw ?? now())
     if (!enabled) return
-    st.used += (Number(inTok) || 0) + (Number(outTok) || 0)
-    if (st.used >= limit && !st.tripped) {
+    st.used += (Number(inTok) || 0) + (Number(outTok) || 0) // 单日闸停用（dailyEnabled:false）时**照常累计**——status 仍可见当日总量，只是不触顶
+    if (dailyEnabled && st.used >= limit && !st.tripped) {
       st.tripped = true
       log(`预算闸：调用后触顶（今日 ${st.used.toLocaleString()} / ${limit.toLocaleString()} tok）——下一次调用起拒绝。`)
     }
@@ -129,12 +134,13 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
     const pct = Math.min(999, Math.round((st.used / limit) * 100))
     return {
       enabled,
+      dailyEnabled, // M-B：单日总闸开关（false=只记不闸——底栏灯据此隐藏预警/熔断态）
       dayKey: st.dayKey,
       used: st.used,
       limit,
       pct,
-      tripped: st.tripped || (enabled && st.used >= limit),
-      warned: st.warned || pct >= warnPct,
+      tripped: dailyEnabled && (st.tripped || st.used >= limit),
+      warned: dailyEnabled && (st.warned || pct >= warnPct),
       warnPct,
       maxTurnTokens,
     }
@@ -142,3 +148,4 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
 
   return { preflight, record, checkTurn, status }
 }
+
