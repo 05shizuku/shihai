@@ -27,7 +27,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 
 import { claimInstance, instanceStillOwner, atomicWriteJson, makeFileLogger, readJsonSafe } from '../dsh-remember/lib/store.js'
-import { loadShellConfig, resolveShihaiHome, shellHome } from './config.mjs'
+import { loadShellConfig, resolveShihaiHome, shellHome, sanitizeConfig } from './config.mjs' // 2026-12-07 修：L551 用 sanitizeConfig 但未 import（设置保存即 ReferenceError）
 import { createBus } from './bus.mjs'
 import { createSessions } from './sessions.mjs'
 import { createChannel } from './model-channel.mjs'
