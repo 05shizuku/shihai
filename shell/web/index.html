@@ -634,6 +634,9 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #workview .wb-head h2, #workview .wb-head h3 { margin:4px 0 0; font-size:16px; font-weight:650; color:var(--text-primary); }
   #workview .wb-eyebrow { color:#818CF8; font-size:10px; letter-spacing:.12em; font-weight:700; }
   #workview .wb-state { border:1px solid var(--border-active); color:#A5B4FC; background:rgba(99,102,241,.12); padding:5px 10px; border-radius:20px; font-size:12px; }
+  /* Phase 9-F 右栏页感知：工作台自带 aside，全局右栏在此页隐藏（避免双右栏重复） */
+  body.work-open #side { display:none; }
+  body.work-open #workview { right:0; }
   #workview .wb-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
   #workview .wb-metric { background:var(--bg-card); border:1px solid var(--border-default); border-radius:var(--r-md); padding:16px; min-width:0; }
   #workview .wb-metric-label { color:var(--text-secondary); font-size:12px; }
@@ -1111,7 +1114,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
   <div class="ngt">配置</div>
   <div class="ni" id="n-settings" title="设置中心（预算闸/熔断/执行面参数）"><span class="ic">⚙</span><span class="nl">设置</span></div>
-  <div class="ni" id="n-gear" title="更多（仪表盘/OS 规则/Urge 灯/桥状态）"><span class="ic">⛭</span><span class="nl">更多</span></div>
+  <div class="ni" id="n-gear" title="更多（已并入设置页「识海能力」分组——此处保留快捷入口）"><span class="ic">⛭</span><span class="nl">更多</span></div>
   <div id="morelist" style="display:none">
     <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
     <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
@@ -3717,6 +3720,7 @@ const SETTINGS_SCHEMA = [
     { key: 'toolTimeoutMs', label: '工具超时（ms）', type: 'number', min: 5000, step: 5000, hint: '单次工具调用超时（改后需重启壳生效）' },
     { key: 'toolReceiptMaxBytes', label: '回执上限（字节）', type: 'number', min: 1024, step: 1024, hint: '工具回执超长截断到 spill 文件（改后需重启）' },
   ] },
+  { group: 'capabilities', title: '识海能力', items: [] }, // Phase 9-G：更多四项并入设置（保留独立入口）
   { group: 'about', title: '关于识海', items: [] },
 ]
 let settingsTab = 'budget'
@@ -3727,6 +3731,19 @@ async function loadSettingsView() {
   nav.innerHTML = SETTINGS_SCHEMA.map((g) => '<div class="sn' + (g.group === settingsTab ? ' on' : '') + '" data-g="' + g.group + '">' + esc(g.title) + '</div>').join('')
   nav.querySelectorAll('.sn').forEach((el) => el.addEventListener('click', () => { settingsTab = el.dataset.g; loadSettingsView() }))
   const cur = SETTINGS_SCHEMA.find((g) => g.group === settingsTab) || SETTINGS_SCHEMA[0]
+  if (cur.group === 'capabilities') {
+    // Phase 9-G：识海能力四项独立入口（仪表盘/OS规则/Urge灯/桥状态——不降格为普通配置项）
+    const caps = [
+      ['▦ 通道仪表盘', '模型通道/主力/延迟/今日消耗', 'dash'],
+      ['▤ OS 规则', '回答规则列表 + 新增追记 + 编译预览', 'osrules'],
+      ['⏱ Urge 灯', '主动性 7×24 灯态与今日消费', 'urge'],
+      ['🔗 桥状态', 'QQ / NapCat 桥运行状态', 'bridge'],
+    ];
+    const btns = caps.map(([label, desc, panel]) => '<div class="srow"><span class="sk">' + esc(label) + '</span><span class="sv"><button class="btn" type="button" data-panel="' + panel + '">打开</button><span class="snote">' + esc(desc) + '</span></span></div>').join('');
+    box.innerHTML = '<div class="sgroup"><div class="sgt">识海能力</div>' + btns + '<div class="srow"><span class="snote">这些是识海的独有能力入口——收进设置只为精简导航，功能与数据语义不变。</span></div></div>';
+    box.querySelectorAll('[data-panel]').forEach((b) => { b.addEventListener('click', () => { const p2 = b.dataset.panel; const m = document.getElementById('m-' + p2); if (m) m.click(); }); });
+    return;
+  }
   if (cur.group === 'about') {
     let health = null
     try { const r = await fetch('/health'); health = await r.json().catch(() => null) } catch { /* 真话缺省 */ }
