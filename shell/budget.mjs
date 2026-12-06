@@ -17,6 +17,12 @@
  *   · status()：{ enabled, dayKey, used, limit, pct, tripped, warned }（/web/budget + 底栏灯）。
  *
  * 零依赖；审计走 log（壳日志）——audit.jsonl 写面留在 server 接线（v1.1）。
+ *
+ * ★覆盖边界（M2.5 复审②）：本闸只闸**壳对话引擎自身**的模型调用（agent-loop 三处挂点）。
+ *   DSH 侧消耗（teammate 会话、DSH 宿主内模型调用）不在本闸——那本账在 DSH 侧，别把
+ *   「识海熔断了她还烧」当错觉，它是设计边界；立项书「usage.jsonl 按 sid 分账」说的是
+ *   壳账本内部维度，两本账不混。BUDGET_DEFAULTS 与 config.mjs 双定义同值——护栏真源在
+ *   config.sanitize（下限 100_000），本文件的 Math.max(1,…) 只是直调兜底。
  */
 
 import { existsSync, readFileSync } from 'node:fs'

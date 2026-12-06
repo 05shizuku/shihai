@@ -1545,3 +1545,20 @@ test('v1.4/v1.5 结构钉：总览视图基础定位（审修 F1）+ 册树/星�
     await stopStack(stack)
   }
 })
+
+test('M2.5 熔断闸：/web/budget 状态端点（enabled/used/limit/pct 字段齐全，复审⑦端点钉）', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/budget', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true)
+    assert.equal(res.json.budget.enabled, true)
+    assert.ok(Number.isFinite(res.json.budget.used))
+    assert.ok(Number.isFinite(res.json.budget.limit) && res.json.budget.limit >= 100_000)
+    assert.ok(Number.isFinite(res.json.budget.pct))
+    assert.equal(res.json.budget.dayKey.includes('NaN'), false)
+  } finally { await stopStack(stack) }
+})

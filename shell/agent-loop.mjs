@@ -179,6 +179,8 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     const sum = await channel.call({ system: SUMMARY_PROMPT, history: [{ role: 'user', content: transcript }], tools: [] })
     if (budgetGate) budgetGate.record(sum.usage?.input ?? 0, sum.usage?.output ?? 0, now())
     sessions.markFold(sid, { summary: sum.text, coversAt: covered[covered.length - 1]?.at ?? 0, keepTail })
+    // M2.5 复审①：压缩消耗落 usage.jsonl（note=summary）——否则重启回放低估当日用量，与「usage.jsonl 当日真源」声明不一致
+    sessions.appendUsage({ sid, channel: 'compaction', model: '', estTok: 0, water: 0, usageIn: sum.usage?.input ?? 0, usageOut: sum.usage?.output ?? 0, latencyMs: 0, note: 'summary' })
     log(`压缩（${sid}）：折叠 ${covered.length} 行，保尾 ${keepTail} 行，摘要 ${sum.text.length} 字落账（遮蔽不删除）。`)
     return sum.text
   }

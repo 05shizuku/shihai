@@ -209,6 +209,7 @@
   #side .skv .v, #overview .skv .v { text-align:right; word-break:break-all; }
   #side .sdot, #overview .sdot { width:7px; height:7px; border-radius:999px; display:inline-block; background:var(--dim); margin-right:6px; flex:none; }
   #side .sdot.ok, #overview .sdot.ok { background:var(--ok); } #side .sdot.bad, #overview .sdot.bad { background:var(--warn); }
+  #foot .fdot.warn, #side .sdot.warn, #overview .sdot.warn { background:#f0b429; } /* M2.5 复审③：预警黄色档（与绿灯健康/红灯熔断三档分明） */
   #side .slink, #overview .slink { color:var(--dim); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
   #side .slink:hover, #overview .slink:hover { color:var(--ink); }
   /* v1.4 总览视图卡网格 */
@@ -2791,7 +2792,7 @@ function updateFoot() {
     if (!b.enabled || (b.pct < b.warnPct && !b.tripped)) { wrap.style.display = 'none'; return; }
     wrap.style.display = '';
     const tripped = b.tripped || b.pct >= 100;
-    dot.className = 'fdot ' + (tripped ? 'bad' : 'ok');
+    dot.className = 'fdot ' + (tripped ? 'bad' : 'warn'); // M2.5 复审③：预警黄档（不再复用绿灯健康色）
     lbl.textContent = tripped ? '熔断' : `预算 ${b.pct}%`;
     wrap.title = `今日预算 ${b.pct}%（${(b.used || 0).toLocaleString()} / ${(b.limit || 0).toLocaleString()} tok）${tripped ? '——已熔断，跨日自动解锁' : '——预警'}`;
   }).catch(() => { /* 预算读不出：灯保持现状（不误报） */ });
