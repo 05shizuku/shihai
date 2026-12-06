@@ -75,7 +75,7 @@ const LOCAL_SPECS = [
   {
     name: 'sub_task',
     description:
-      '派子智能体（子循环）：起一个有独立上下文的小弟去干一件具体的事——它看不到主对话历史（冷上下文），只带你去办的目标；可以动工具（查账/读文档/跑测试），跑完交报告回来。适合：查一堆资料再汇总、跑验证命令、审一段内容（readonly=true 时小弟只有只读眼——冷上下文审核，连工具都不给写）。耗时任务请拆小（子循环最多 12 轮）。',
+      '派子智能体（子循环）：起一个有独立上下文的小弟去干一件具体的事——它看不到主对话历史（冷上下文），只带你去办的目标；可以动工具（查账/读文档/跑测试），跑完交报告回来。适合：查一堆资料再汇总、跑验证命令、审一段内容（readonly=true 时小弟只有只读眼——冷上下文审核，连工具都不给写）。耗时任务请拆小（子循环最多 12 轮）。mode=async 时立刻返回 taskId 后台跑（可以连派多个并行），用 sub_status 查进度与报告。',
     parameters: {
       type: 'object',
       properties: {
@@ -83,8 +83,21 @@ const LOCAL_SPECS = [
         context: { type: 'string', description: '可选：背景材料/要审的原文/相关事实（进它的独立上下文）' },
         readonly: { type: 'boolean', description: '可选：true=只读模式（冷上下文审核——小弟不带写/执行工具，纯看纯评）' },
         maxRounds: { type: 'integer', description: '可选：最多几轮（缺省 6，上限 12——到顶交半程报告）' },
+        mode: { type: 'string', enum: ['sync', 'async'], description: '可选：sync=等结果（缺省）；async=后台跑立刻回 taskId（可并行连派多个，用 sub_status 查）' },
       },
       required: ['goal'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'sub_status',
+    description:
+      '查子智能体的进度与报告：mode=async 派出去的活，用 taskId 查——running=还在跑（note 给已跑轮数/时长），done=完成（report 全文带回）。不带 taskId 时列出所有后台子任务的概览。',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskId: { type: 'string', description: 'sub_task(async) 返回的任务 id（sub-<n>）；省略=列全部' },
+      },
       additionalProperties: false,
     },
   },
@@ -306,6 +319,8 @@ function receiptOf(key, got) {
 export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
+  const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
+  let subTaskSeq = 0
   const executes = {
     async remember(args, ctx) {
       const got = await svcJson(serviceUrl, token, '/remember', {
@@ -788,6 +803,16 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     // M-C 复审 F2-①：嵌套深度限制——小弟的小弟不允许（防失控递归：子循环再派子循环层层烧 token）
     if (Number(ctx?.subDepth ?? 0) >= 1) return clampReceipt('sub_task', { ok: false, note: '嵌套深度限制：子智能体不能再派子智能体（防失控递归）——把要办的事汇总后交回主循环派下一轮。' })
     if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
+    // M-C-v2 async 并行：mode=async → 后台跑立刻回 taskId（她可连派多个并行）；Map 记进度，sub_status 查
+    if (args?.mode === 'async') {
+      const taskId = `sub-${++subTaskSeq}`
+      const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
+      subTasks.set(taskId, entry)
+      entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
+        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; return r })
+        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200) })
+      return clampReceipt('sub_task', { ok: true, taskId, status: 'running', note: '后台跑起来了——用 sub_status(taskId) 查进度与报告；可以继续派下一个（真并行）。' })
+    }
     try {
       const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
       return clampReceipt('sub_task', r)
@@ -795,6 +820,18 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const msg = String(err?.message ?? err)
       return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）` })
     }
+  }
+  if (name === 'sub_status') {
+    if (args?.taskId) {
+      const e = subTasks.get(String(args.taskId))
+      if (!e) return clampReceipt('sub_status', { ok: false, note: `没有这个后台子任务：${String(args.taskId).slice(0, 40)}` })
+      const out = { ok: true, taskId: e.id, status: e.status, goal: e.goal, startedAt: e.startedAt }
+      if (e.status === 'done') { out.report = e.report; out.rounds = e.rounds }
+      if (e.status === 'failed') out.error = e.error
+      return clampReceipt('sub_status', out)
+    }
+    const all = [...subTasks.values()].map((e) => ({ id: e.id, status: e.status, goal: e.goal }))
+    return clampReceipt('sub_status', { ok: true, tasks: all, count: all.length })
   }
   if (name === 'task_card') {
     if (!taskboard) return clampReceipt('task_card', { ok: false, note: '任务板未接线（taskboard 缺）——真话不假装。' })

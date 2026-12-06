@@ -162,3 +162,32 @@ test('M-C 复审收尾钉：嵌套深度拒（真分发链） + 墙钟顶 + reop
     assert.equal(reopened.execution?.report ?? '', '', '重开清旧报告（防误读）')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('M-C-v2 async 并行钉：mode=async 立回 taskId + sub_status 查到 done（真并行不阻塞）', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const resolvers = []
+  const slowRunner = ({ goal }) => new Promise((resolve) => { resolvers.push(() => resolve({ ok: true, text: `报告：${goal} 干完了`, rounds: 2 })) })
+  const tools = createTools({
+    serviceUrl: 'http://127.0.0.1:12741', token: 'TEST', log: () => {},
+    taskboard: { list: () => [], create: () => ({}), update: () => ({}) },
+    subTaskRunner: slowRunner,
+  })
+  // 连派两个 async（立刻返回 running——不阻塞）
+  const p1 = await tools.runTool('sub_task', { goal: '并行活一', mode: 'async' })
+  const p2 = await tools.runTool('sub_task', { goal: '并行活二', mode: 'async' })
+  assert.equal(p1.ok, true)
+  assert.match(p1.note ?? '', /后台跑起来了/)
+  assert.notEqual(p1.taskId, p2.taskId, '两个 taskId 独立（真并行连派）')
+  // 列表概览：两个 running
+  const list = await tools.runTool('sub_status', {})
+  assert.equal(list.count, 2)
+  // 放行完成（两个都 resolve）→ sub_status 查到 done + 报告
+  resolvers.forEach((fn) => fn())
+  await new Promise((r) => setTimeout(r, 30))
+  const s1 = await tools.runTool('sub_status', { taskId: p1.taskId })
+  assert.equal(s1.status, 'done')
+  assert.match(s1.report ?? '', /并行活一 干完了/, '报告全文带回')
+  // 未知 taskId → 真话
+  const miss = await tools.runTool('sub_status', { taskId: 'sub-999' })
+  assert.equal(miss.ok, false)
+})
