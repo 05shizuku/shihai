@@ -268,6 +268,12 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         usageTotal.input += result.usage?.input ?? 0
         usageTotal.output += result.usage?.output ?? 0
         if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
+        // M-B-1 单轮硬闸：tool loop 每轮查累计——超 budget.maxTurnTokens 即刹（单日总闸之外的单轮闸，
+        // 防一轮对话的工具循环无限烧；BUDGET_TRIPPED 族不进断供竿，人话进对话流）
+        if (budgetGate) {
+          const ct = budgetGate.checkTurn(usageTotal.input + usageTotal.output)
+          if (!ct.ok) throw new ChannelError(ct.truth, ct.code, { channel: 'budget' })
+        }
         calls.push({ channel: result.channel, model: result.model, latencyMs: result.latencyMs, usage: result.usage })
         sessions.appendUsage({
           sid,

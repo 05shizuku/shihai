@@ -152,3 +152,25 @@ test('M2.5 端到端钉：server 接线形状（完整 sanitized cfg → cfg.bud
     assert.equal(g2.status(f.now()).enabled, false)
   } finally { f.cleanup() }
 })
+
+test('M-B-1 单轮硬闸：checkTurn 超 maxTurnTokens 拒绝（单日闸之外的单轮闸）', async () => {
+  const f = fixture({ usageLines: [] })
+  try {
+    const g = createBudget({ cfg: { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 50_000 }, shellDir: f.dir, log: () => {}, now: f.now })
+    assert.equal(g.checkTurn(30_000).ok, true)
+    assert.equal(g.checkTurn(30_000).pct, 60)
+    const over = g.checkTurn(60_000)
+    assert.equal(over.ok, false)
+    assert.equal(over.code, 'BUDGET_TRIPPED')
+    assert.match(over.truth, /单轮用量已超限/)
+    // 关闸时 checkTurn 恒放行（enabled:false）
+    const g2 = createBudget({ cfg: { enabled: false }, shellDir: f.dir, log: () => {}, now: f.now })
+    assert.equal(g2.checkTurn(9_999_999).ok, true)
+    // sanitize 边界：maxTurnTokens 下限 20k / 上限 500k
+    const { sanitizeConfig } = await import('../config.mjs')
+    const cfgLo = sanitizeConfig({ ...testShellConfig({}), budget: { maxTurnTokens: 1000 } })
+    assert.equal(cfgLo.budget.maxTurnTokens, 20_000)
+    const cfgHi = sanitizeConfig({ ...testShellConfig({}), budget: { maxTurnTokens: 9_999_999 } })
+    assert.equal(cfgHi.budget.maxTurnTokens, 500_000)
+  } finally { f.cleanup() }
+})

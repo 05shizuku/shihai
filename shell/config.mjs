@@ -60,7 +60,7 @@ export const TOOL_RECEIPT_MAX_BYTES = 16_384
 export const SYNC_TIMEOUT_MS = 120_000
 /** failover 常数（dsh-model-failover README 同名键同默认：breaker 5 / cooldown 10 / maxSwitches 8）。 */
 export const FAILOVER_DEFAULTS = { breakerMinutes: 5, cooldownMinutes: 10, maxSwitches: 8 }
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80 } // M2.5 双维熔断闸（CNY 维度预留）
+export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 80_000 } // M2.5 双维熔断闸（CNY 维度预留）+ M-B-1 单轮闸（双定义由 equality 钉锁同值）
 /** retry 常数（dsh-llm-retry normal mode 照抄：可重试名单 / 最多 5 次 / 500ms→10s / 10% 对称抖动）。 */
 export const RETRY_DEFAULTS = {
   retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
@@ -158,6 +158,8 @@ export function sanitizeConfig(raw) {
         dailyTokenLimit: Math.max(100_000, Math.floor(num(b.dailyTokenLimit, BUDGET_DEFAULTS.dailyTokenLimit))),
         dailyBudgetCny: Math.max(0, num(b.dailyBudgetCny, 0)), // v1 预留：价格表落地前不参与判定
         warnPct: Math.min(100, Math.max(1, Math.floor(num(b.warnPct, BUDGET_DEFAULTS.warnPct)))),
+        // M-B-1 单轮硬闸（任务书单任务维度）：20k 下限 / 500k 上限（20 万级上下文模型的单轮合理量）
+        maxTurnTokens: Math.min(500_000, Math.max(20_000, Math.floor(num(b.maxTurnTokens, BUDGET_DEFAULTS.maxTurnTokens)))),
       }
     })(),
     // R11 批 F 二批：act 工具总闸（她的手——鼠标键盘；缺省开，维护者点名的能力；false=她只能看不能动）

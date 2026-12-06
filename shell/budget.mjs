@@ -30,7 +30,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80 }
+export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 80_000 }
 
 function dayKeyOf(ms) {
   const d = new Date(ms)
@@ -43,6 +43,7 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
   const enabled = conf.enabled !== false
   const limit = Math.max(1, Math.floor(Number(conf.dailyTokenLimit) || BUDGET_DEFAULTS.dailyTokenLimit))
   const warnPct = Math.min(100, Math.max(1, Math.floor(Number(conf.warnPct) || BUDGET_DEFAULTS.warnPct)))
+  const maxTurnTokens = Math.min(500_000, Math.max(20_000, Math.floor(Number(conf.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
   const usageFile = join(shellDir, 'usage.jsonl')
 
   const st = { dayKey: dayKeyOf(now()), used: 0, warned: false, tripped: false }
@@ -107,6 +108,22 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
     }
   }
 
+  /** M-B-1 单轮熔断（任务书 §3.1.1 单任务维度）：tool loop 每轮结束后拿累计用量查——
+   *  超 maxTurnTokens（缺省 80k）即拒（人话真话，BUDGET_TRIPPED 族，不进断供竿）。
+   *  防「一轮对话里的工具循环无限烧」——单日闸管总量，这把管单轮。 */
+  function checkTurn(turnTokens) {
+    if (!enabled) return { ok: true }
+    const used = Number(turnTokens) || 0
+    if (used > maxTurnTokens) {
+      return {
+        ok: false,
+        code: 'BUDGET_TRIPPED',
+        truth: `单轮用量已超限（${used.toLocaleString()} / ${maxTurnTokens.toLocaleString()} tok）——这一轮的工具循环被刹住（单日总闸之外的单轮硬闸；提额见 config.json 的 budget.maxTurnTokens，或把任务拆小）。`,
+      }
+    }
+    return { ok: true, pct: Math.min(999, Math.round((used / maxTurnTokens) * 100)) }
+  }
+
   function status(nw) {
     rollIfNeeded(nw ?? now())
     const pct = Math.min(999, Math.round((st.used / limit) * 100))
@@ -119,8 +136,9 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
       tripped: st.tripped || (enabled && st.used >= limit),
       warned: st.warned || pct >= warnPct,
       warnPct,
+      maxTurnTokens,
     }
   }
 
-  return { preflight, record, status }
+  return { preflight, record, checkTurn, status }
 }
