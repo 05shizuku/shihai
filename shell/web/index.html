@@ -3868,7 +3868,7 @@ document.getElementById('n-newbook')?.addEventListener('click', () => newBookFlo
 document.getElementById('n-gear')?.addEventListener('click', () => { const ml = document.getElementById('morelist'); if (ml) ml.style.display = ml.style.display === 'none' ? 'block' : 'none'; });
 document.getElementById('n-me')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
-document.getElementById('tm-close')?.addEventListener('click', () => { closeAllViews(); updateViewTabs('chat'); });
+document.getElementById('tm-close')?.addEventListener('click', () => { switchView('chat'); }); // 2026-12-07 修：此前调用从未定义的 updateViewTabs（点「回对话」即 ReferenceError）
 document.getElementById('wb-close')?.addEventListener('click', () => switchView('chat'));
 document.getElementById('tm-spawn')?.addEventListener('click', spawnWebSubtask);
 document.getElementById('n-memory')?.addEventListener('click', () => switchView('memory'));
