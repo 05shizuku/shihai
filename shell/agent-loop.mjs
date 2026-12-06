@@ -127,7 +127,7 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
  *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
  * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
  */
-export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null, imageOf = null } = {}) {
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null, imageOf = null, budgetGate = null } = {}) {
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
@@ -175,7 +175,9 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       })
       .filter(Boolean)
       .join('\n')
+    if (budgetGate) { const pf = budgetGate.preflight(now()); if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' }); } // 压缩也烧 token——同闸
     const sum = await channel.call({ system: SUMMARY_PROMPT, history: [{ role: 'user', content: transcript }], tools: [] })
+    if (budgetGate) budgetGate.record(sum.usage?.input ?? 0, sum.usage?.output ?? 0, now())
     sessions.markFold(sid, { summary: sum.text, coversAt: covered[covered.length - 1]?.at ?? 0, keepTail })
     log(`压缩（${sid}）：折叠 ${covered.length} 行，保尾 ${keepTail} 行，摘要 ${sum.text.length} 字落账（遮蔽不删除）。`)
     return sum.text
@@ -248,12 +250,14 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         const budget = MAX_TOOL_ROUNDS * (autoContinued ? 2 : 1)
         let result
         try {
+          if (budgetGate) { const pf = budgetGate.preflight(now()); if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' }); } // M2.5 熔断闸：每次模型调用前 preflight（跨日重置/80% 预警/100% 拒绝）
           result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= budget ? [] : toolsSchema, prefer })
         } catch (err) {
           if (err instanceof ChannelError && err.code === 'CONTEXT_WINDOW_EXCEEDED' && toolRounds === 0) {
             // 溢出 → 压缩后重试一次（compaction-basic 同行为）
             await compress(sid, m)
             m = measure(sid, asm.system, toolsSchema)
+            if (budgetGate) { const pf = budgetGate.preflight(now()); if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' }); }
             result = await channel.call({ system: asm.system, history: m.history, tools: toolsSchema, prefer })
           } else {
             throw err
@@ -261,6 +265,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         }
         usageTotal.input += result.usage?.input ?? 0
         usageTotal.output += result.usage?.output ?? 0
+        if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
         calls.push({ channel: result.channel, model: result.model, latencyMs: result.latencyMs, usage: result.usage })
         sessions.appendUsage({
           sid,

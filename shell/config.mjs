@@ -60,6 +60,7 @@ export const TOOL_RECEIPT_MAX_BYTES = 16_384
 export const SYNC_TIMEOUT_MS = 120_000
 /** failover 常数（dsh-model-failover README 同名键同默认：breaker 5 / cooldown 10 / maxSwitches 8）。 */
 export const FAILOVER_DEFAULTS = { breakerMinutes: 5, cooldownMinutes: 10, maxSwitches: 8 }
+export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80 } // M2.5 双维熔断闸（CNY 维度预留）
 /** retry 常数（dsh-llm-retry normal mode 照抄：可重试名单 / 最多 5 次 / 500ms→10s / 10% 对称抖动）。 */
 export const RETRY_DEFAULTS = {
   retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
@@ -147,6 +148,18 @@ export function sanitizeConfig(raw) {
     // R11 批 F：图片入上下文（维护者拍板「一两张可以」）——上下文最多携带的图片张数（1~4，缺省 2；
     // 预算按 1100 tok/张计入水位）。图源：QQ 桥 photos + 壳 photos（[图:…] 占位解析，server 接线）。
     images: { maxInContext: Math.max(1, Math.min(4, Math.floor(num(src.images && typeof src.images === 'object' ? src.images.maxInContext : 2, 2)))) },
+    // M2.5 双维熔断闸（吸收《DSH可执行任务书》§3.1.1）：单日全局 token 硬上限（usage.jsonl
+    // 当日 usageIn+usageOut 求和为真源）；80% 预警一次、100% 硬熔断锁新调用，跨日自动解锁。
+    // CNY 维度缺价格表——配置位预留（dailyBudgetCny）不造假闸。enabled 缺省开（安全带本位）。
+    budget: (() => {
+      const b = src.budget && typeof src.budget === 'object' && !Array.isArray(src.budget) ? src.budget : {}
+      return {
+        enabled: b.enabled !== false,
+        dailyTokenLimit: Math.max(100_000, Math.floor(num(b.dailyTokenLimit, BUDGET_DEFAULTS.dailyTokenLimit))),
+        dailyBudgetCny: Math.max(0, num(b.dailyBudgetCny, 0)), // v1 预留：价格表落地前不参与判定
+        warnPct: Math.min(100, Math.max(1, Math.floor(num(b.warnPct, BUDGET_DEFAULTS.warnPct)))),
+      }
+    })(),
     // R11 批 F 二批：act 工具总闸（她的手——鼠标键盘；缺省开，维护者点名的能力；false=她只能看不能动）
     actEnabled: src.actEnabled !== false,
     toolTimeoutMs: Math.max(1000, num(src.toolTimeoutMs, TOOL_TIMEOUT_MS)),

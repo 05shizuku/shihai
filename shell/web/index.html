@@ -552,6 +552,7 @@
   <span class="fitem" title="壳健康（/health 三项）"><span class="fdot" id="f-shell"></span>壳</span>
   <span class="fitem" title="识海服务（12741，监督器心跳）"><span class="fdot" id="f-svc"></span>服务</span>
   <span class="fitem" title="QQ 桥（/web/bridge）"><span class="fdot" id="f-bridge"></span>桥</span>
+  <span class="fitem" id="f-budget-wrap" style="display:none" title="今日预算"><span class="fdot" id="f-budget"></span><span class="fl">预算</span></span>
   <span class="grow"></span>
   <span class="fitem" id="f-stat" title="册行数 · 累计 · 今日 · 主力 · 上下文占用（usage.jsonl 真账）">…</span>
 </footer>
@@ -2780,6 +2781,20 @@ function updateFoot() {
     } else { fBridge.className = 'fdot'; fBridge.title = 'QQ 桥 · 状态读不出（' + ((d && d.error) || '过渡期') + '）'; lastFoot.bridge = null; }
     renderSideFam();
   }).catch(() => { if (fBridge) fBridge.className = 'fdot bad'; });
+  // M2.5 预算灯：≥warnPct 亮黄、熔断亮红，常态隐藏（底栏不加噪音）
+  fetch('/web/budget').then((r) => r.json()).then((d) => {
+    const wrap = document.getElementById('f-budget-wrap');
+    const dot = document.getElementById('f-budget');
+    const lbl = document.getElementById('f-budget-wrap')?.querySelector('.fl');
+    if (!wrap || !dot || !lbl || !d || d.ok !== true || !d.budget) return;
+    const b = d.budget;
+    if (!b.enabled || (b.pct < b.warnPct && !b.tripped)) { wrap.style.display = 'none'; return; }
+    wrap.style.display = '';
+    const tripped = b.tripped || b.pct >= 100;
+    dot.className = 'fdot ' + (tripped ? 'bad' : 'ok');
+    lbl.textContent = tripped ? '熔断' : `预算 ${b.pct}%`;
+    wrap.title = `今日预算 ${b.pct}%（${(b.used || 0).toLocaleString()} / ${(b.limit || 0).toLocaleString()} tok）${tripped ? '——已熔断，跨日自动解锁' : '——预警'}`;
+  }).catch(() => { /* 预算读不出：灯保持现状（不误报） */ });
 }
 setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible' && (document.body.classList.contains('side-open') || (() => { const o = document.getElementById('overview'); return !!(o && o.open); })())) loadBodySide(); }, 60000); // v1.3 审修① + v1.4：右栏/总览任一开则「她」区跟随刷新（bodySideLoading 防重入）

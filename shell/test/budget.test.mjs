@@ -1,0 +1,115 @@
+/**
+ * shell/test/budget.test.mjs —— M2.5 双维熔断闸钉（budget.mjs 纯逻辑，零依赖零壳）：
+ *   · 回放钉：usage.jsonl 当日行求和（usageIn+usageOut）为初始累计，坏行真话跳过；
+ *   · 放行钉：未达限 preflight ok；
+ *   · 熔断钉：达 100% preflight 拒（code=BUDGET_TRIPPED，truth 人话含「熔断」与限额）；
+ *     调用后触顶 → 下一次 preflight 拒；
+ *   · 跨日钉：dayKey 翻转 → 累计清零 + 解锁 + warned/tripped 复位；
+ *   · 预警钉：达 warnPct 一次性预警（warned 置位，不重复）；
+ *   · 关闭钉：enabled=false 全放行；
+ *   · CNY 维度：dailyBudgetCny 配置可进（v1 不参与判定——不造假闸）。
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createBudget } from '../budget.mjs'
+
+function fixture({ usageLines = [], dayOffsetMs = 0, budget = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'shihai-budget-'))
+  if (usageLines.length) writeFileSync(join(dir, 'usage.jsonl'), usageLines.join('\n') + '\n', 'utf8')
+  const base = Date.now() + dayOffsetMs
+  const now = () => base
+  const logs = []
+  const budgetGate = createBudget({ cfg: budget, shellDir: dir, log: (m) => logs.push(m), now })
+  return { budgetGate, logs, dir, now, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+const dayMs = () => { const d = new Date(); d.setHours(12, 0, 0, 0); return d.getTime() }
+const line = (tokIn, tokOut, at) => JSON.stringify({ at: at ?? dayMs(), sid: 's1', channel: 'c', model: 'm', usageIn: tokIn, usageOut: tokOut })
+
+test('预算闸：当日回放求和 + 未达限放行', async () => {
+  const f = fixture({ usageLines: [line(1_000_000, 50_000), line(2_000_000, 80_000), '{bad json line'] , budget: { dailyTokenLimit: 25_000_000 } })
+  try {
+    const pf = f.budgetGate.preflight(f.now())
+    assert.equal(pf.ok, true)
+    const st = f.budgetGate.status(f.now())
+    assert.equal(st.used, 3_130_000) // 1,050,000 + 2,080,000（坏行不计——真话跳过）
+    assert.equal(st.pct, Math.round((3_130_000 / 25_000_000) * 100))
+    assert.equal(st.tripped, false)
+  } finally { f.cleanup() }
+})
+
+test('预算闸：回放即超限 → 启动即熔断（tripped）', async () => {
+  const f = fixture({ usageLines: [line(12_000_000, 400_000)], budget: { dailyTokenLimit: 10_000_000 } })
+  try {
+    const pf = f.budgetGate.preflight(f.now())
+    assert.equal(pf.ok, false)
+    assert.equal(pf.code, 'BUDGET_TRIPPED')
+    assert.match(pf.truth, /熔断/)
+    assert.match(pf.truth, /10,000,000/)
+    assert.equal(f.budgetGate.status(f.now()).tripped, true)
+  } finally { f.cleanup() }
+})
+
+test('预算闸：record 累加 + 调用后触顶 → 下一次 preflight 拒', async () => {
+  const f = fixture({ usageLines: [], budget: { dailyTokenLimit: 1_000_000 } })
+  try {
+    assert.equal(f.budgetGate.preflight(f.now()).ok, true)
+    f.budgetGate.record(600_000, 300_000, f.now())
+    assert.equal(f.budgetGate.status(f.now()).used, 900_000)
+    assert.equal(f.budgetGate.preflight(f.now()).ok, true) // 90% < 100%
+    f.budgetGate.record(200_000, 50_000, f.now())
+    assert.equal(f.budgetGate.status(f.now()).used, 1_150_000)
+    const pf = f.budgetGate.preflight(f.now())
+    assert.equal(pf.ok, false)
+    assert.equal(pf.code, 'BUDGET_TRIPPED')
+  } finally { f.cleanup() }
+})
+
+test('预算闸：跨日自动重置（累计清零 + 解锁 + 预警/熔断复位）', async () => {
+  const f = fixture({ usageLines: [line(12_000_000, 0)], budget: { dailyTokenLimit: 10_000_000 } })
+  try {
+    assert.equal(f.budgetGate.preflight(f.now()).ok, false) // 今日已熔断
+    const tomorrow = f.now() + 24 * 3600 * 1000
+    const pf = f.budgetGate.preflight(tomorrow)
+    assert.equal(pf.ok, true, '跨日解锁——昨日累计清零')
+    const st = f.budgetGate.status(tomorrow)
+    assert.equal(st.used, 0)
+    assert.equal(st.tripped, false)
+    assert.equal(st.warned, false)
+  } finally { f.cleanup() }
+})
+
+test('预算闸：warnPct 预警一次性（warned 置位不重复）', async () => {
+  const f = fixture({ usageLines: [line(7_500_000, 0)], budget: { dailyTokenLimit: 10_000_000, warnPct: 70 } })
+  try {
+    const st1 = f.budgetGate.status(f.now())
+    assert.equal(st1.warned, true) // 75% ≥ 70%
+    f.budgetGate.preflight(f.now()) // 第一次 preflight：发预警
+    const warns1 = f.logs.filter((m) => m.includes('%（')).length
+    assert.equal(warns1, 1, '首拍恰发一条预警')
+    f.budgetGate.preflight(f.now()) // 第二次：不应再发
+    const warns2 = f.logs.filter((m) => m.includes('%（')).length
+    assert.equal(warns2, warns1, '预警只发一次（不重复刷）')
+  } finally { f.cleanup() }
+})
+
+test('预算闸：enabled=false 全放行（即使爆量）', async () => {
+  const f = fixture({ usageLines: [line(99_000_000, 0)], budget: { enabled: false, dailyTokenLimit: 10_000_000 } })
+  try {
+    assert.equal(f.budgetGate.preflight(f.now()).ok, true)
+    assert.equal(f.budgetGate.status(f.now()).enabled, false)
+  } finally { f.cleanup() }
+})
+
+test('预算闸：CNY 维度配置可进、v1 不参与判定（不造假闸）', async () => {
+  const f = fixture({ usageLines: [line(99_000_000, 0)], budget: { dailyTokenLimit: 10_000_000, dailyBudgetCny: 5 } })
+  try {
+    const st = f.budgetGate.status(f.now())
+    assert.equal(st.tripped, true) // token 维度独立判定
+    assert.equal(typeof f.budgetGate.preflight(f.now()).truth, 'string')
+  } finally { f.cleanup() }
+})

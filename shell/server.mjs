@@ -34,6 +34,7 @@ import { createChannel } from './model-channel.mjs'
 import { createTools } from './tools.mjs'
 import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
+import { createBudget } from './budget.mjs' // M2.5 双维熔断闸
 import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
@@ -221,7 +222,11 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     } catch { /* 读不出 = null 如实 */ }
     return null
   }
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf })
+  // M2.5 双维熔断闸：预算快照/回放/判定全在 budget.mjs（usage.jsonl 当日真源）；闸挂 loop 的
+  // 三处模型调用前（主/压缩/重试）——BUDGET_TRIPPED 走 responder「通道活着、错在请求」族，
+  // 人话原样进对话流，不触发断供竿。
+  const budgetGate = createBudget({ cfg, shellDir, log, now: () => Date.now() })
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf, budgetGate })
 
   // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑计数——
   // /web/session 带出 busy 旗，看册的人（尤其 QQ 册只读视图）实时知道她这轮有没有在跑。
@@ -457,7 +462,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   } else {
     log('主动子系统挂载位在、未接：cfg.proactive.enabled=true 才构造（阶段 B 观察模式缺省关）。')
   }
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, budgetStatus: () => budgetGate.status(), busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**

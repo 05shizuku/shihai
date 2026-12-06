@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/responder.mjs —— 断供规则应答器（R6 壳批 E，说明书十四⑥ L306–311 / 施工稿 §五批 E 行 / §3.3 断供数据流）。
  *
  * 十四⑥处方（本文件逐条兑现）：
@@ -41,7 +41,7 @@ export const OUTAGE_REPLY_DAILY_LIMIT = 3
 export const OUTAGE_PROBE_EVERY_MS = 10 * 60_000
 
 /** 非断供型失败（请求形状/上下文溢出/图片卸载/超时取消——通道活着，修的是请求不是通道）。 */
-const NOT_OUTAGE_CODES = new Set(['CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED', 'ABORTED']) // R8 复审四修（R8E-01）：ABORTED=请求超时取消（通道层 IGNORE 族原样上抛，通道活着）——漏了它会让一次慢推理超时误立断供竿且跨重启持久（2026-12-01 壳首跑 60.1s 实证；与 model-channel.IGNORE_CODES 的差集归零）
+const NOT_OUTAGE_CODES = new Set(['CONTEXT_WINDOW_EXCEEDED', 'INVALID_REQUEST', 'IMAGE_OFFLOAD_REQUIRED', 'ABORTED', 'BUDGET_TRIPPED']) // R8 复审四修（R8E-01）：ABORTED=请求超时取消（通道层 IGNORE 族原样上抛，通道活着）——漏了它会让一次慢推理超时误立断供竿且跨重启持久（2026-12-01 壳首跑 60.1s 实证；与 model-channel.IGNORE_CODES 的差集归零）
 
 /** 本地日键（防轰炸限额的日界；本地时区——她按她的日子过）。 */
 function dayKey(ms) {
