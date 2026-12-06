@@ -916,6 +916,10 @@ function ensureGroupNames(gids) {
         // tool 无 text 不扫）的 includes，大小写不敏感 → hits = 命中行数
         let hits = 0
         if (qlc) for (const r of rows) if (rowTextOf(r).toLowerCase().includes(qlc)) hits += 1
+        // v1.7.1 per-book 接入标记：access='mind'（接入识海——她的认知场，记忆/意图层认它）|
+        // 'work'（工作会话——维护者的施工/测试册，不进她的世界）。缺省判定：QQ 册与默认册
+        // = mind（她的社交与同伴主场）；web-<nonce> = work（维护者的壳页会话）。显式 access 覆盖。
+        const access = String(meta[sid]?.access ?? (sid.startsWith('qq-') || sid === 'web-private-companion' ? 'mind' : 'work'))
         books.push({
           sid,
           title: bookTitle(rows, sid, readGroupNames()),
@@ -926,6 +930,7 @@ function ensureGroupNames(gids) {
           lastAt: rows.length ? rows[rows.length - 1].at : null,
           hits, // R9 D-4：命中行数（无 q = 0，形状稳定——页面据此过滤显示）
           test: meta[sid]?.test === true, // R9 D-4：测试标记（「标记为测试 / 清理测试册」的数据源）
+          access, // v1.7.1：接入标记（mind=接入识海 / work=工作会话）——册树分组的数据源
           model: String(meta[sid]?.model ?? ''), // R11 册级模型（空 = 跟随全局链）
         })
       }
@@ -1352,6 +1357,35 @@ function ensureGroupNames(gids) {
         const code = err?.code === 'TASK_STALE' ? 409 : 400
         sendJson(res, code, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
+      return true
+    }
+
+    if (method === 'POST' && path === '/web/books/access') {
+      // v1.7.1 per-book 接入标记切换：{sid, access:'mind'|'work'}——册树分组的数据源（显式覆盖缺省判定）
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      const sid = String(body?.sid ?? '')
+      const access = String(body?.access ?? '')
+      if (!sid || !['mind', 'work'].includes(access)) {
+        sendJson(res, 400, { ok: false, error: 'sid 与 access（mind=接入识海 / work=工作会话）都要给。' })
+        return true
+      }
+      const accMeta = readBooksMeta(shellDir)
+      accMeta[sid] = { ...(accMeta[sid] ?? {}), access }
+      try {
+        writeBooksMeta(shellDir, accMeta)
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `接入标记没写上（${String(err?.code ?? '盘面错误')}）——详情在壳日志。` })
+        return true
+      }
+      if (!appendAudit(shellDir, { action: 'book.access', sid, access })) log(`册接入标记：审计行写失败——标记已生效，痕迹补在日志。`)
+      log(`册接入标记：${sid} → ${access === 'mind' ? '接入识海' : '工作会话'}。`)
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), sid, access })
       return true
     }
 
