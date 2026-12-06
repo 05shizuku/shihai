@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>识海 · 正在醒来</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; color: #c7d0dc;
+    font: 13px/1.7 "Microsoft YaHei UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  .wrap { height: 100%; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; padding: 0 30px; box-sizing: border-box; }
+  .star { font-size: 44px; color: #6fd3ff; text-shadow: 0 0 24px rgba(111,211,255,.55);
+    animation: pulse 2.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity:.65; transform:scale(.96) } 50% { opacity:1; transform:scale(1.04) } }
+  h1 { font-size: 18px; font-weight: 600; margin: 12px 0 2px; color: #e8eef6; letter-spacing: 6px; }
+  .sub { color: #5d6b7d; font-size: 12px; margin-bottom: 16px; }
+  #lines { width: 100%; max-width: 360px; height: 138px; overflow: hidden; background: #0e1420;
+    border: 1px solid #1c2534; border-radius: 8px; padding: 10px 12px; box-sizing: border-box;
+    font-size: 12px; color: #8fa0b5; }
+  #lines div { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  #lines .ok { color: #7ddba3; }
+  #lines .err { color: #e6926f; }
+  #btns { display: none; margin-top: 16px; gap: 10px; }
+  #btns.show { display: flex; }
+  button { background: #16202f; color: #c7d0dc; border: 1px solid #27334a; border-radius: 6px;
+    padding: 6px 16px; cursor: pointer; font-size: 12px; }
+  button:hover { background: #1c2940; border-color: #3a4a6a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="star">✦</div>
+  <h1>识 海</h1>
+  <div class="sub">Amikar 桌面版 <span id="ver"></span></div>
+  <div id="lines"></div>
+  <div id="btns">
+    <button id="retry">重试</button>
+    <button id="logs">打开日志</button>
+    <button id="data">数据目录</button>
+    <button id="quit">退出</button>
+  </div>
+</div>
+<script>
+  const api = window.shihaiDesktop
+  const lines = document.getElementById('lines')
+  const btns = document.getElementById('btns')
+  function addLine(msg, kind) {
+    const d = document.createElement('div')
+    if (kind) d.className = kind
+    d.textContent = '· ' + msg
+    lines.appendChild(d)
+    while (lines.childNodes.length > 7) lines.removeChild(lines.firstChild)
+  }
+  if (api) {
+    api.onBoot(addLine)
+    api.status().then((s) => { document.getElementById('ver').textContent = 'v' + (s && s.version ? s.version : '') })
+    document.getElementById('retry').onclick = () => { btns.classList.remove('show'); lines.textContent = ''; api.retry() }
+    document.getElementById('logs').onclick = () => api.openPath('logs')
+    document.getElementById('data').onclick = () => api.openPath('data')
+    document.getElementById('quit').onclick = () => api.quit()
+    // 出错行出现 = 显示按钮排（err kind 一到就常驻，等真人决定）
+    api.onBoot((msg, kind) => { if (kind === 'err') btns.classList.add('show') })
+  } else {
+    addLine('桌面桥（preload）不在——真话：安装包可能不完整。', 'err')
+  }
+</script>
+</body>
+</html>

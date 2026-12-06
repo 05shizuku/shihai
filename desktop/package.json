@@ -1,0 +1,57 @@
+{
+  "name": "shihai-desktop",
+  "productName": "识海",
+  "version": "1.0.0",
+  "description": "识海桌面版 —— Amikar 的桌面壳：单实例、托盘、自动拉起服务家族、NSIS 安装包；token 零存储（每次从数据家凭据文件现读）。",
+  "main": "src/main.js",
+  "author": "YG",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^38.2.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "fun.shihai.desktop",
+    "productName": "识海",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.ico",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Shihai-Desktop-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "识海"
+    }
+  },
+  "allowScripts": {
+    "electron@38.2.2": true,
+    "electron-winstaller@5.4.0": true
+  }
+}
