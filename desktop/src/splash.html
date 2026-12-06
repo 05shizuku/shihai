@@ -6,24 +6,38 @@
 <style>
   html, body { margin: 0; height: 100%; background: #0b0d12; color: #c7d0dc;
     font: 13px/1.7 "Microsoft YaHei UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  /* task-10（Amikar 2026-12-07）：frame:false 窗口给拖拽区——整面可拖，按钮独立 no-drag */
   .wrap { height: 100%; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; padding: 0 30px; box-sizing: border-box; }
+    justify-content: center; padding: 0 30px; box-sizing: border-box;
+    -webkit-app-region: drag; }
+  /* v2.0 醒来三拍（Amikar 2026-12-07，task-10）：星先亮（原呼吸保留）→ 标题浮现 → 日志窗亮起。
+     错峰淡入上浮，一次性不循环；主窗 ready 后整窗淡出接力（main.js fadeWindow）。
+     回滚 = splash.html.bak（原文全量备份）。 */
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .star { font-size: 44px; color: #6fd3ff; text-shadow: 0 0 24px rgba(111,211,255,.55);
     animation: pulse 2.2s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity:.65; transform:scale(.96) } 50% { opacity:1; transform:scale(1.04) } }
-  h1 { font-size: 18px; font-weight: 600; margin: 12px 0 2px; color: #e8eef6; letter-spacing: 6px; }
-  .sub { color: #5d6b7d; font-size: 12px; margin-bottom: 16px; }
-  #lines { width: 100%; max-width: 360px; height: 138px; overflow: hidden; background: #0e1420;
-    border: 1px solid #1c2534; border-radius: 8px; padding: 10px 12px; box-sizing: border-box;
-    font-size: 12px; color: #8fa0b5; }
-  #lines div { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  h1 { font-size: 18px; font-weight: 600; margin: 12px 0 2px; color: #e8eef6; letter-spacing: 6px;
+    animation: rise .7s ease-out .3s backwards; }
+  .sub { color: #5d6b7d; font-size: 12px; margin-bottom: 16px;
+    animation: rise .7s ease-out .45s backwards; }
+  #lines { width: 100%; max-width: 360px; height: 138px; overflow: hidden;
+    background: linear-gradient(180deg, #0e1420, #0c1119);
+    border: 1px solid #1c2534; border-radius: 10px; padding: 10px 12px; box-sizing: border-box;
+    font-size: 12px; color: #8fa0b5;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 8px 24px rgba(0,0,0,.35);
+    animation: rise .7s ease-out .6s backwards; }
+  #lines div { white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+    animation: rise .3s ease-out backwards; }
   #lines .ok { color: #7ddba3; }
   #lines .err { color: #e6926f; }
   #btns { display: none; margin-top: 16px; gap: 10px; }
-  #btns.show { display: flex; }
+  #btns.show { display: flex; animation: rise .4s ease-out backwards; }
   button { background: #16202f; color: #c7d0dc; border: 1px solid #27334a; border-radius: 6px;
-    padding: 6px 16px; cursor: pointer; font-size: 12px; }
+    padding: 6px 16px; cursor: pointer; font-size: 12px; -webkit-app-region: no-drag;
+    transition: background .15s, border-color .15s, transform .1s; }
   button:hover { background: #1c2940; border-color: #3a4a6a; }
+  button:active { transform: translateY(1px); }
 </style>
 </head>
 <body>

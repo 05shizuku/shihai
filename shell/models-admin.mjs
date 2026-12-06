@@ -76,7 +76,7 @@
  */
 
 import { join } from 'node:path'
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
+import { existsSync, closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs' // R1 修：existsSync 曾漏 import——usageTotals 增量聚合 ReferenceError 被吞，恒零
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 import { minChannelTest, createHealthCache, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3/M0-5/M0-7 单实现
 
