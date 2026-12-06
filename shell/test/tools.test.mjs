@@ -378,3 +378,24 @@ test('子任务终态叫醒钉（2026-12-07 维护者批准·她的缺口提案�
   assert.ok(failedRec, '失败也回调（不静默）')
   assert.match(failedRec.error, /炸了/)
 })
+
+
+test('并发上限钉（评审 M2）：subtaskStore.stats().running >= 6 时 async 派活真话拒绝（不假装排队）', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const cap = createTools({
+    serviceUrl: 'http://127.0.0.1:1', token: 't',
+    subtaskStore: { stats: () => ({ running: 6, total: 10 }), allocId: () => 'sub-x', upsert: () => {} },
+    subTaskRunner: async () => ({ ok: true, text: 'r' }),
+  })
+  const r = await cap.runTool('sub_task', { goal: '再派一个', mode: 'async' })
+  assert.equal(r.ok, false)
+  assert.match(r.note, /并发上限/)
+  // 有余量时正常派出
+  const ok = createTools({
+    serviceUrl: 'http://127.0.0.1:1', token: 't',
+    subtaskStore: { stats: () => ({ running: 2 }), allocId: () => 'sub-y', upsert: () => {} },
+    subTaskRunner: async () => ({ ok: true, text: 'r' }),
+  })
+  const r2 = await ok.runTool('sub_task', { goal: '正常派', mode: 'async' })
+  assert.equal(r2.ok, true)
+})
