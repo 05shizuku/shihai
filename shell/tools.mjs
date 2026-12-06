@@ -842,15 +842,18 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     // ══ 2026-12-07 维护者批准：给她补「改前端」所需的三件（listDir/readFile/writeFile）══
     // 安全边界：只允许识海仓库内（repoRoot 白名单）+ 禁 .git/node_modules + 大小限制
     if (name === 'listDir' || name === 'readFile' || name === 'writeFile') {
-      const REPO = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      const REPO = repoRoot ? String(repoRoot) : ''
       if (!REPO) return clampReceipt(name, { ok: false, note: '仓库根未接线（repoRoot 缺）——真话不假装。' })
       const pathMod = await import('node:path')
       const resolve = pathMod.resolve
       const psep = pathMod.sep
       const deny = /(^|[\\/])(\.git|node_modules|dist|build)([\\/]|$)/
+      // 2026-12-07 修（她实测 listDir 三次没成）：REPO 与目标必须同法归一（resolve 统一分隔符 + Windows 小写比较）
+      const REPO_N = resolve(String(repoRoot || '')).replace(/[\\/]+$/, '').toLowerCase()
       const guard = (raw) => {
         const abs = resolve(String(raw ?? ''))
-        if (!(abs === REPO || abs.startsWith(REPO + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + REPO + '）——真话不假装。' }
+        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
+        if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
         if (deny.test(abs)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' }
         return { ok: true, abs }
       }
