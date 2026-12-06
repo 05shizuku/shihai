@@ -850,6 +850,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
    * 超时 → fallback 形状 + 真话 note（不挂起整轮）。
    */
   async function runTool(name, args, ctx = {}) {
+    log('ARG-DIAG ' + String(name) + ': ' + JSON.stringify(args ?? null).slice(0, 800)) // 2026-12-07 临时诊断：参数丢失实案（task_card 缺 id/subject ×6）——看到真相再拆
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
     // ══ 2026-12-07 维护者批准：给她补「改前端」所需的三件（listDir/readFile/writeFile）══
     // 安全边界：只允许识海仓库内（repoRoot 白名单）+ 禁 .git/node_modules + 大小限制
