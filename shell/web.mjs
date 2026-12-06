@@ -1638,7 +1638,9 @@ function ensureGroupNames(gids) {
             tasks.set(ev.data.task.id ?? '?', { at: t, ...ev.data.task }) // CAS 快照：后行覆盖前行（最新 revision）
             events.push({ type: ev.type, at: t, seq: ev.seq, task: ev.data.task.id ?? '', summary: `${ev.data.task.id ?? ''} ${ev.data.task.subject ?? ''}（rev ${ev.data.task.revision ?? ''} · ${ev.data.task.status ?? ''}）` })
           } else {
-            events.push({ type: ev.type, at: t, seq: ev.seq, summary: '' })
+            // Phase 4 修（v4.0 施工总图 B-1 核验实案）：非 member/task 事件给人话类型名（此前 summary 空串→前端显示「team/modeteam/mode」重复）
+            const typeZh = { 'team/mode': '团队模式设置', 'team/lead': 'Lead 事件' }[ev.type] ?? ev.type
+            events.push({ type: ev.type, at: t, seq: ev.seq, summary: typeZh })
           }
         }
         sendJson(res, 200, {

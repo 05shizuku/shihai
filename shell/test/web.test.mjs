@@ -783,6 +783,26 @@ test('身体面板人话钉（R9 D-2）：服务不在 → 502 固定人话（D0
   }
 })
 
+/* ---------------- ⑯ Phase 4 团队空间只读钉（v4.0 施工总图 B-1）：无写 UI / 真实数据源 / 空态 / 不伪造 Token ⸺ */
+
+test('Phase 4 团队空间只读钉（v4.0 施工总图 B-1）：无写操作按钮 / 数据源只读投影 / 空态引导 / Token 不伪造', () => {
+  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
+  // 只读：团队视图内唯一按钮 = 回对话（tm-close），无创建/派活/删除/认领类按钮
+  assert.match(html, /id="tm-close"/, '团队页回对话按钮在（唯一交互）')
+  assert.ok(!/id="tm-(create|spawn|dispatch|delete|claim|assign|update)/.test(html), '团队页无写操作按钮（只读红线）')
+  // 数据源：/web/team 只读投影（sid 来自 bridge cfg）
+  assert.match(html, /fetch\('\/web\/team\?sid=' \+ encodeURIComponent\(sid\)\)/, '团队数据走 /web/team 只读端点')
+  assert.match(html, /当前会话 · Lead：Amikar/, '头卡 Lead 语义在')
+  // 空态：无 teammate 时引导去对话，不直接创建
+  assert.match(html, /还没有 teammate/, '成员空态在（真实空态，不直接创建）')
+  assert.match(html, /板上还没有任务/, '任务空态在')
+  // Token 不伪造：Phase C 前显示占位
+  assert.match(html, /成员 Token 分账在 Phase C 接通/, 'Token 分账未接时不伪造数字')
+  // 团队任务与识海任务卡来源分离
+  assert.match(html, /来源 Agent Team/, '团队任务卡标来源')
+})
+
 /* ---------------- ⑮ 页面钉（R9 D-1/D-2）：顶栏新布局 + 身体三层 + 新册 + 乱码横幅 + 移动端（纯文件断言） ---------------- */
 
 test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星图/+新册）+ 身体三层移植 + 册列表 + 乱码横幅 + 草稿/生成中 + 移动端；零依赖不变', () => {
