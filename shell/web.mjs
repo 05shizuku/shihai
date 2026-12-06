@@ -612,7 +612,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null, subtaskStore = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null, subtaskStore = null, subTaskRunner = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1414,6 +1414,59 @@ function ensureGroupNames(gids) {
       } catch (err) {
         sendJson(res, 502, { ok: false, error: `识海服务连不上（${String(err?.message ?? err).slice(0, 100)}）` })
       }
+      return true
+    }
+
+    // ══ Phase 10-A 网页派壳子任务（维护者批准：只派识海自己的 sub_task，不碰 DSH team；后台跑 202）══
+    if (method === 'POST' && path === '/web/subtask') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      let body = {}
+      try { body = JSON.parse(await readBody(req) || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON' }); return true }
+      const goal = String(body.goal ?? '').trim().slice(0, 4000)
+      if (!goal) { sendJson(res, 400, { ok: false, error: '缺 goal（要派什么活）' }); return true }
+      if (typeof subTaskRunner !== 'function') { sendJson(res, 503, { ok: false, error: '子循环未接线（旧壳进程？）——重启壳。' }); return true }
+      const id = subtaskStore ? subtaskStore.allocId() : 'sub-web-' + Date.now().toString(36)
+      const startedAt = Date.now()
+      const readonly = body.readonly === true
+      const sid = String(body.sid ?? '').slice(0, 120)
+      try { if (subtaskStore) subtaskStore.upsert({ id, status: 'running', goal, createdAt: startedAt, startedAt, sid, readonly, source: 'web' }) } catch { }
+      subTaskRunner({ goal, readonly, sid, subtaskId: id })
+        .then((r) => { try { if (subtaskStore) subtaskStore.upsert({ id, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - startedAt }) } catch { } })
+        .catch((e) => { try { if (subtaskStore) subtaskStore.upsert({ id, status: 'failed', error: String(e?.message ?? e).slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - startedAt }) } catch { } })
+      log('网页派子任务：' + id + '（' + goal.slice(0, 40) + '）')
+      sendJson(res, 202, { ok: true, taskId: id, status: 'running', note: '后台跑起来了——轨迹页/团队页看进度与结果（结果落 subtasks.json，真实返回值）' })
+      return true
+    }
+    // ══ Phase 10-B 任务区间消耗（维护者批准：claim→done 区间的 usage 过滤，区间近似非独占）══
+    if (method === 'GET' && path === '/web/task-usage') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (typeof taskboardOps !== 'function') { sendJson(res, 503, { ok: false, error: '任务板未接线' }); return true }
+      const tid = String(url.searchParams.get('task') ?? '').trim()
+      if (!tid) { sendJson(res, 400, { ok: false, error: '缺 task 参数' }); return true }
+      const all = taskboardOps().list()
+      const tk = all.find((x) => String(x.id) === tid)
+      if (!tk) { sendJson(res, 404, { ok: false, error: '没有这张任务卡：' + tid }); return true }
+      const from = Number(tk.execution?.startedAt) || 0
+      const to = Number(tk.execution?.finishedAt) || Number(tk.updatedAt) || 0
+      if (!from) { sendJson(res, 200, { ok: true, taskId: tid, window: null, total: null, note: '该任务未认领过（无 execution.startedAt）——没有可统计的区间。' }); return true }
+      try {
+        const usageFile = join(shellDir, 'usage.jsonl')
+        const txt = existsSync(usageFile) ? readFileSync(usageFile, 'utf8') : ''
+        let calls = 0; let inTok = 0; let outTok = 0
+        for (const l of (txt.trim() ? txt.trim().split(String.fromCharCode(10)) : [])) {
+          let o = null
+          try { o = JSON.parse(l) } catch { continue }
+          const at = Number(o.at) || 0
+          if (at < from || (to && at > to)) continue
+          calls += 1; inTok += Number(o.usageIn) || 0; outTok += Number(o.usageOut) || 0
+        }
+        sendJson(res, 200, {
+          ok: true, taskId: tid,
+          window: { from, to: to || null, status: tk.status },
+          total: { calls, inTok, outTok },
+          note: '区间近似：任务 claim→done（或最后更新）期间的全部账本调用——非任务独占（她可能顺手聊了别的）；无 taskId 字段故不做独占分摊。',
+        })
+      } catch (err) { sendJson(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 120) }) }
       return true
     }
 

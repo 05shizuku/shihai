@@ -1182,6 +1182,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
         <section class="wb-panel">
           <div class="wb-head"><div><span class="wb-eyebrow">快捷动作</span><h2>快捷动作</h2></div></div>
           <div class="wb-actions">
+            <button type="button" id="wb-spawn" title="派一个壳子智能体干一件事（识海自己的 sub_task——不碰 DSH team）">⚡ 派子任务</button>
             <button type="button" data-go="chat">进入对话</button>
             <button type="button" data-go="tasks">任务卡</button>
             <button type="button" data-go="team">团队空间</button>
@@ -1200,7 +1201,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <button class="cbtn ghost tvclose" id="tm-close" type="button" title="回对话（✦）">✕ 回对话</button>
   <div class="tvwrap">
     <div class="tvmain">
-      <div class="tvhead"><span class="tt">团队空间</span><span class="grow"></span><span class="meta" id="tm-meta">—</span></div>
+      <div class="tvhead"><span class="tt">团队空间</span><span class="grow"></span><button class="cbtn ghost" id="tm-spawn" type="button" title="派壳子智能体（sub_task——识海自己的，不碰 DSH team）">⚡ 派子任务</button><span class="meta" id="tm-meta">—</span></div>
       <div class="tvcap">当前会话 · Lead：Amikar · 团队状态</div>
       <div class="tvcards" id="tm-summary"></div>
       <div class="tvsec"><div class="tvst">Agent 工作区</div><div id="tm-members" class="tvcards"></div></div>
@@ -3849,6 +3850,7 @@ document.getElementById('n-me')?.addEventListener('click', () => switchView('set
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
 document.getElementById('tm-close')?.addEventListener('click', () => { closeAllViews(); updateViewTabs('chat'); });
 document.getElementById('wb-close')?.addEventListener('click', () => switchView('chat'));
+document.getElementById('tm-spawn')?.addEventListener('click', spawnWebSubtask);
 document.getElementById('n-memory')?.addEventListener('click', () => switchView('memory'));
 const overviewPanel = document.getElementById('overview');
 const nTasks = document.getElementById('n-tasks');
@@ -3886,6 +3888,17 @@ if (nTraces) nTraces.addEventListener('click', () => {
      /web/subtasks  {ok, tasks[{id,status,goal,report,rounds,completedAt,elapsedMs,...}], stats}
    原则：某端点失败 → 该区显示错误，不当零数据；无数据 → 空态；无时间 → 不补当前时间。
    ═══════════════════════════════════════════════════════════════════ */
+// Phase 10-A：网页派壳子任务（POST /web/subtask——只派识海自己的 sub_task；后台跑，202 返回 taskId）
+async function spawnWebSubtask() {
+  const goal = window.prompt('派个小子去干什么？（只做这一件事——它看不到主对话）', '只读检查 E:\\大肥鱼\\shihai\\docs 下最新一份报告，用三句话总结');
+  if (!goal || !goal.trim()) return;
+  try {
+    const r = await fetch('/web/subtask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal: goal.trim() }) });
+    const d = await r.json().catch(() => null);
+    if (r.status === 202 && d && d.ok) { window.alert('已派出：' + d.taskId + '\n后台跑着——轨迹页/团队页看进度与结果。'); if (document.body.classList.contains('team-open')) loadTeamView(); }
+    else window.alert('没派成：' + ((d && d.error) || ('HTTP ' + r.status)));
+  } catch (e) { window.alert('壳连不上：' + String(e && e.message || e)); }
+}
 async function loadWorkView() {
   const setHtml = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html };
   const errBox = (name, msg) => '<div class="wb-error">' + esc(name + ' 读取失败：' + msg) + '</div>';
@@ -4050,6 +4063,8 @@ async function loadWorkView() {
   setHtml('wb-usage', useHtml);
 
   // 跳转按钮（data-go 统一委托）
+  const wbSpawn = document.getElementById('wb-spawn');
+  if (wbSpawn && !wbSpawn.__wired) { wbSpawn.__wired = true; wbSpawn.addEventListener('click', spawnWebSubtask); }
   document.querySelectorAll('#workview [data-go]').forEach((b) => {
     if (b.__wbWired) return;
     b.__wbWired = true;
@@ -4396,6 +4411,21 @@ function renderTaskDetail(t) {
   const d = document.getElementById('tv-detail');
   if (!d) return;
   const sec = (k, v) => '<div class="dsec"><div class="dk">' + esc(k) + '</div><div class="dv">' + esc(v ?? '—') + '</div></div>';
+  // Phase 10-B：区间消耗（claim→done 期间的 usage 过滤——区间近似，非独占；异步补渲染）
+  setTimeout(async () => {
+    try {
+      const r = await fetch('/web/task-usage?task=' + encodeURIComponent(t.id || ''));
+      const u = await r.json().catch(() => null);
+      if (!u || u.ok !== true || !u.window) return;
+      const d2 = document.getElementById('tv-detail');
+      if (!d2 || !document.querySelector('#tasksview .trow.sel')) return;
+      const fmt = (x) => { const v = Number(x) || 0; return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v) };
+      const box = document.createElement('div');
+      box.className = 'dsec';
+      box.innerHTML = '<div class="dk">区间消耗（近似）</div><div class="dv">' + (u.total ? (u.total.calls + ' 次调用 · in ' + fmt(u.total.inTok) + ' / out ' + fmt(u.total.outTok)) : '无记录') + '</div><div class="dv" style="color:var(--text-muted);font-size:11px;">' + esc(u.note || '') + '</div>';
+      d2.appendChild(box);
+    } catch { }
+  }, 50);
   const ops = [];
   if (t.status === 'pending') ops.push(['claim', '认领开干']);
   if (t.status === 'in_progress') ops.push(['done', '标记完成']);

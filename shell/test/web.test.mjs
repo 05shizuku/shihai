@@ -790,7 +790,9 @@ test('Phase 4 团队空间只读钉（v4.0 施工总图 B-1）：无写操作按
   const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
   // 只读：团队视图内唯一按钮 = 回对话（tm-close），无创建/派活/删除/认领类按钮
   assert.match(html, /id="tm-close"/, '团队页回对话按钮在（唯一交互）')
-  assert.ok(!/id="tm-(create|spawn|dispatch|delete|claim|assign|update)/.test(html), '团队页无写操作按钮（只读红线）')
+  // Phase 10-A（维护者批准）：团队页新增「⚡ 派子任务」——派的是壳自己的 sub_task（不碰 DSH team）；其余写操作仍禁止
+  assert.match(html, /id="tm-spawn"/, '派子任务按钮（10-A 批准）')
+  assert.ok(!/id="tm-(create|dispatch|delete|claim|assign|update)/.test(html), '团队页无 DSH team 写操作按钮（只读红线）')
   // 数据源：/web/team 只读投影（sid 来自 bridge cfg）
   assert.match(html, /fetch\('\/web\/team\?sid=' \+ encodeURIComponent\(sid\)\)/, '团队数据走 /web/team 只读端点')
   assert.match(html, /当前会话 · Lead：Amikar/, '头卡 Lead 语义在')
@@ -1702,5 +1704,25 @@ test('Phase 8-E 子任务持久化只读视图钉：/web/subtasks 401 闸 + task
     assert.ok(Array.isArray(res.json.tasks), 'tasks 数组')
     assert.ok(res.json.stats && typeof res.json.stats.total === 'number', 'stats.total 数字')
     assert.match(res.json.note, /不补造/, '无 report 如实为空声明在')
+  } finally { await stopStack(stack) }
+})
+
+test('Phase 10-A/B 网页派子任务 + 任务区间消耗钉：/web/subtask 401/400/202 闸 + /web/task-usage 404/形状', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'POST', '/web/subtask', { body: { goal: 'x' } })
+    assert.equal(anon.status, 401, 'subtask 无凭 401')
+    const anon2 = await request(stack.shell.port, 'GET', '/web/task-usage?task=task-1')
+    assert.equal(anon2.status, 401, 'task-usage 无凭 401')
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const noGoal = await request(stack.shell.port, 'POST', '/web/subtask', { headers: { cookie }, body: {} })
+    assert.equal(noGoal.status, 400, '缺 goal 400')
+    const nf = await request(stack.shell.port, 'GET', '/web/task-usage?task=task-999', { headers: { cookie } })
+    assert.equal(nf.status, 404, '不存在的任务 404（不伪造统计）')
+    // 测试 home 无任务卡：task-1 也应 404（不伪造统计）；200 路径由生产任务卡实测
+    const nf2 = await request(stack.shell.port, 'GET', '/web/task-usage?task=task-1', { headers: { cookie } })
+    assert.equal(nf2.status, 404, '无任务卡 404')
   } finally { await stopStack(stack) }
 })
