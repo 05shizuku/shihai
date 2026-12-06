@@ -50,7 +50,7 @@ export function createProactive({ loop, log = () => {}, now = () => Date.now(), 
       kind: 'message',
       channel: 'qq',
       scene,
-      from: URGE_FROM,
+      from: String(task?.payload?.from ?? '').trim() || URGE_FROM, // 2026-12-07：来源可标注（子任务完成='子智能体'；缺省灯）
       text: notice,
       origin: 'self', // 灯是她自己家里的（originOfTurn 三档映射的 solo 档同款值；说明书 L239 四档在域内）
     }

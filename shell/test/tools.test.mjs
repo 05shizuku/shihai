@@ -349,3 +349,32 @@ test('文件三件钉（2026-12-07 维护者批准：她改前端所需 listDir/
     assert.equal(bad.ok, false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+
+test('子任务终态叫醒钉（2026-12-07 维护者批准·她的缺口提案接法 1）：async 完成/失败都触发 onSubtaskDone（落账后、带真实字段）', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const seen = []
+  const ok = createTools({
+    serviceUrl: 'http://127.0.0.1:1', token: 't',
+    subTaskRunner: async () => ({ ok: true, text: '报告正文', rounds: 3 }),
+    onSubtaskDone: (rec) => { seen.push(rec) },
+  })
+  const r = await ok.runTool('sub_task', { goal: '干活', mode: 'async' })
+  assert.equal(r.ok, true)
+  assert.ok(r.taskId, 'async 立刻回 taskId')
+  await new Promise((res) => setTimeout(res, 60))
+  assert.equal(seen.length, 1, '完成回调恰好一次')
+  assert.equal(seen[0].status, 'completed')
+  assert.equal(seen[0].report, '报告正文')
+  assert.equal(seen[0].rounds, 3)
+  const bad = createTools({
+    serviceUrl: 'http://127.0.0.1:1', token: 't',
+    subTaskRunner: async () => { throw new Error('炸了') },
+    onSubtaskDone: (rec) => { seen.push(rec) },
+  })
+  await bad.runTool('sub_task', { goal: '干活', mode: 'async' })
+  await new Promise((res) => setTimeout(res, 60))
+  const failedRec = seen.find((x) => x.status === 'failed')
+  assert.ok(failedRec, '失败也回调（不静默）')
+  assert.match(failedRec.error, /炸了/)
+})

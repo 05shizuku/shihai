@@ -354,7 +354,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null, onSubtaskDone = null } = {}) { // onSubtaskDone：子任务终态回调（server 侧接总线叫醒她）
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
@@ -365,6 +365,16 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
     return `sub-${++subTaskSeq}`
   }
   const persistSubtask = (rec) => { try { if (subtaskStore && typeof subtaskStore.upsert === 'function') subtaskStore.upsert(rec) } catch (err) { log(`子任务落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } }
+  // 2026-12-07 维护者批准：终态通知（落账之后——叫醒她走 server 侧总线 proactive 通路；失败只记真话不吞）
+  const notifySubtaskDone = (rec) => {
+    if (typeof onSubtaskDone !== 'function') return
+    try {
+      const p = onSubtaskDone(rec)
+      if (p && typeof p.catch === 'function') p.catch((err) => log(`子任务完成通知失败（真话）：${String(err?.message ?? err).slice(0, 120)}`))
+    } catch (err) {
+      log(`子任务完成通知失败（真话）：${String(err?.message ?? err).slice(0, 120)}`)
+    }
+  }
   const executes = {
     async remember(args, ctx) {
       const got = await svcJson(serviceUrl, token, '/remember', {
@@ -918,8 +928,8 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
       subTasks.set(taskId, entry)
       entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
-        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); return r })
-        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }) })
+        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'completed', goal: String(args?.goal ?? ''), report: entry.report, rounds: r?.rounds ?? null, elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? '') }); return r })
+        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'failed', goal: String(args?.goal ?? ''), error: entry.error, elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? '') }) })
       return clampReceipt('sub_task', { ok: true, taskId, status: 'running', note: '后台跑起来了——用 sub_status(taskId) 查进度与报告；可以继续派下一个（真并行）。' })
     }
     try {

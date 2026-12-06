@@ -187,6 +187,18 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     log,
     taskboard,
     repoRoot: decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\//, ''), // 仓库根（写文件工具白名单；Windows 去前导斜杠）
+    // 2026-12-07 维护者批准（她的缺口提案·接法 1）：子任务终态 → 总线 proactive 任务对象 → proactive.run 叫醒她。
+    // 与 urge 灯同一条通路（bus → shell:urge-proactive → proactive.run 单实现）；壳不写灯文件（单写者纪律）。
+    onSubtaskDone: (rec) => {
+      const token = 'subtask-' + String(rec?.id ?? '?')
+      const head = String(rec?.status === 'completed' ? (rec.report ?? '') : (rec.error ?? '')).slice(0, 600)
+      const secs = Math.round((Number(rec?.elapsedMs) || 0) / 1000)
+      const text = rec?.status === 'completed'
+        ? '子智能体 ' + String(rec?.id ?? '?') + ' 跑完了（' + (rec?.rounds != null ? rec.rounds + ' 轮 · ' : '') + secs + 's）。\n目标：' + String(rec?.goal ?? '').slice(0, 300) + '\n报告：\n' + (head || '（空报告——真话）')
+        : '子智能体 ' + String(rec?.id ?? '?') + ' 失败了（' + secs + 's）。\n目标：' + String(rec?.goal ?? '').slice(0, 300) + '\n错误：' + (head || '（无错误文本）')
+      const task = { v: 1, kind: 'proactive', id: 'proactive-' + token, at: Date.now(), scene: 'private:companion', target: '', payload: { text, from: '子智能体' }, originRefs: [token], priority: '子任务完成' }
+      return bus.publish(task)
+    },
     subtaskStore, // Phase 8-B/C：子任务持久化（tools.mjs 的 allocSubtaskId/persistSubtask 用）
     // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
     // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；
