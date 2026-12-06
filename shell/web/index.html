@@ -609,6 +609,48 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   .subcard { background:var(--bg-card); border:1px solid var(--border-default); border-radius:var(--r-md); padding:8px 12px; margin:6px 0; }
   .subcard .sc-head { font-size:12.5px; font-weight:650; color:var(--text-primary); }
   .subcard .sc-meta { font-size:11px; color:var(--text-muted); margin-top:3px; }
+  /* ═══════════════════════════════════════════════════════════════════
+     Phase 9-B 工作台（v4.0 Phase 9·局部作用域 #workview，不批量替换全局 CSS）
+     布局：左导航 260 + 中栏自适应 + 工作台内 aside 340；底部状态栏保留
+     断点：≥1440 三栏 / 900-1439 aside 两列下沉 / ≤900 单列 / ≤640 更紧凑
+     ═══════════════════════════════════════════════════════════════════ */
+  #workview { position:fixed; top:44px; left:var(--nav-w); right:var(--side-w); bottom:22px;
+    z-index:26; display:none; background:var(--bg-root); color:var(--text-primary); }
+  body.work-open #workview { display:block; }
+  #workview .wb-scroll { height:100%; overflow-y:auto; padding:24px; box-sizing:border-box; }
+  #workview .wb-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:20px; max-width:1800px; margin:0 auto; }
+  #workview .wb-main, #workview .wb-aside { min-width:0; display:flex; flex-direction:column; gap:20px; }
+  #workview .wb-aside { gap:16px; }
+  #workview .wb-panel { background:var(--bg-panel); border:1px solid var(--border-default); border-radius:var(--r-lg); padding:20px; box-shadow:var(--shadow-card); min-width:0; }
+  #workview .wb-focus { background:linear-gradient(135deg,rgba(99,102,241,.13),rgba(168,85,247,.06)),var(--bg-panel); border-color:var(--border-active); min-height:150px; }
+  #workview .wb-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  #workview .wb-head h2, #workview .wb-head h3 { margin:4px 0 0; font-size:16px; font-weight:650; color:var(--text-primary); }
+  #workview .wb-eyebrow { color:#818CF8; font-size:10px; letter-spacing:.12em; font-weight:700; }
+  #workview .wb-state { border:1px solid var(--border-active); color:#A5B4FC; background:rgba(99,102,241,.12); padding:5px 10px; border-radius:20px; font-size:12px; }
+  #workview .wb-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+  #workview .wb-metric { background:var(--bg-card); border:1px solid var(--border-default); border-radius:var(--r-md); padding:16px; min-width:0; }
+  #workview .wb-metric-label { color:var(--text-secondary); font-size:12px; }
+  #workview .wb-metric-value { color:var(--text-primary); font-size:23px; font-weight:700; margin-top:9px; overflow-wrap:anywhere; }
+  #workview .wb-metric-sub { color:var(--text-muted); font-size:11px; margin-top:6px; }
+  #workview .wb-empty { color:var(--text-secondary); font-size:13px; padding:14px 0; }
+  #workview .wb-error { color:#FCA5A5; font-size:12.5px; padding:10px 0; }
+  #workview .wb-list { display:flex; flex-direction:column; gap:8px; }
+  #workview .wb-row { padding:12px; background:var(--bg-card); border:1px solid var(--border-default); border-radius:10px; min-width:0; }
+  #workview .wb-row-t { color:var(--text-primary); font-size:13px; overflow-wrap:anywhere; }
+  #workview .wb-row-m { color:var(--text-muted); font-size:11px; margin-top:5px; }
+  #workview .wb-link { background:transparent; color:#A5B4FC; border:0; cursor:pointer; font-size:12px; }
+  #workview .wb-actions { display:flex; flex-wrap:wrap; gap:10px; }
+  #workview .wb-actions button { background:var(--bg-hover); border:1px solid #394967; border-radius:24px; color:var(--text-primary); padding:9px 16px; cursor:pointer; font-size:13px; }
+  #workview .wb-actions button:hover { border-color:var(--brand-primary); }
+  #workview .wb-focus-body .f-row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  #workview .wb-focus-body .f-name { font-size:20px; font-weight:700; }
+  #workview .wb-focus-body .f-meta { color:var(--text-secondary); font-size:12px; }
+  #workview .wb-focus-body .f-body { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; }
+  #workview .wb-focus-body .f-item { color:var(--text-secondary); font-size:12px; }
+  #workview .wb-focus-body .f-doing { margin-top:12px; color:#A5B4FC; font-size:13px; }
+  @media (max-width:1439px) { #workview .wb-layout { grid-template-columns:minmax(0,1fr); } #workview .wb-aside { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:900px) { #workview .wb-scroll { padding:16px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } #workview .wb-aside { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width:640px) { #workview .wb-scroll { padding:10px; } #workview .wb-panel { padding:14px; border-radius:12px; } #workview .wb-metrics { gap:8px; } #workview .wb-metric { padding:12px; } #workview .wb-metric-value { font-size:19px; } }
   /* Phase 6-D 轨迹页子任务区块 */
   .subsec { margin-top:16px; border-top:1px solid var(--border-default); padding-top:12px; }
   .subsec-t { font-size:12.5px; font-weight:650; color:var(--text-secondary); margin-bottom:8px; }
@@ -1049,6 +1091,8 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="nbrand"><span class="bic">✦</span><span class="bn">识海</span><span class="bb">AMIKAR</span></div>
   <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="ic">＋</span><span class="nl">新册</span></button>
   <div class="grow"></div>
+  <div class="ngt">指挥</div>
+  <div class="ni" id="n-work" title="工作台（指挥中心首页——她此刻/今日/团队/正在发生/待办）"><span class="ic">◉</span><span class="nl">工作台</span></div>
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
@@ -1111,6 +1155,44 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="setbody" id="set-body"><div class="hint">读设置…</div></div>
 </div>
 <div id="memoryview"><div class="sgroup"><div class="sgt">核心记忆（MEMORY.md）</div><div class="hint">读记忆…</div></div></div>
+<div id="workview">
+  <button class="cbtn ghost tvclose" id="wb-close" type="button" title="回对话（✦）">✕ 回对话</button>
+  <div class="wb-scroll">
+    <div class="wb-layout">
+      <main class="wb-main">
+        <section class="wb-panel wb-focus">
+          <div class="wb-head"><div><span class="wb-eyebrow">01 · 她此刻</span><h2>她此刻</h2></div><span id="wb-main-state" class="wb-state">等待数据</span></div>
+          <div id="wb-focus" class="wb-focus-body"><div class="wb-empty">正在读取真实状态…</div></div>
+        </section>
+        <section class="wb-panel">
+          <div class="wb-head"><div><span class="wb-eyebrow">02 · 今日指标</span><h2>今日指标</h2></div></div>
+          <div id="wb-metrics" class="wb-metrics"><div class="wb-empty">正在读取数据…</div></div>
+        </section>
+        <section class="wb-panel">
+          <div class="wb-head"><div><span class="wb-eyebrow">03 · 团队脉冲</span><h2>团队脉冲</h2></div><button class="wb-link" type="button" data-go="team">查看团队 →</button></div>
+          <div id="wb-team"><div class="wb-empty">正在读取…</div></div>
+        </section>
+        <section class="wb-panel">
+          <div class="wb-head"><div><span class="wb-eyebrow">04 · 正在发生</span><h2>正在发生</h2></div><button class="wb-link" type="button" data-go="traces">查看轨迹 →</button></div>
+          <div id="wb-events"><div class="wb-empty">正在读取…</div></div>
+        </section>
+        <section class="wb-panel">
+          <div class="wb-head"><div><span class="wb-eyebrow">快捷动作</span><h2>快捷动作</h2></div></div>
+          <div class="wb-actions">
+            <button type="button" data-go="chat">进入对话</button>
+            <button type="button" data-go="tasks">任务卡</button>
+            <button type="button" data-go="team">团队空间</button>
+            <button type="button" data-go="traces">运行轨迹</button>
+          </div>
+        </section>
+      </main>
+      <aside class="wb-aside">
+        <section class="wb-panel"><div class="wb-head"><div><span class="wb-eyebrow">05 · 待办收件</span><h3>待办收件</h3></div></div><div id="wb-inbox"></div></section>
+        <section class="wb-panel"><div class="wb-head"><div><span class="wb-eyebrow">06 · 需要关注</span><h3>需要关注</h3></div></div><div id="wb-attention"></div></section>
+      </aside>
+    </div>
+  </div>
+</div>
 <div id="teamview">
   <button class="cbtn ghost tvclose" id="tm-close" type="button" title="回对话（✦）">✕ 回对话</button>
   <div class="tvwrap">
@@ -3600,13 +3682,14 @@ async function renderOverview() {
 function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（曾因 settings/memory 未纳入互斥导致开一次就关不掉）
   closeStar();
   closeTasks();
-  document.body.classList.remove('traces-open', 'settings-open', 'memory-open', 'team-open');
+  document.body.classList.remove('traces-open', 'settings-open', 'memory-open', 'team-open', 'work-open');
 }
-const VIEW_TITLES = { chat: '对话', tasks: '任务卡', traces: '运行轨迹', settings: '设置', memory: '记忆', team: '团队空间', overview: '总览', star: '星图' };
+const VIEW_TITLES = { work: '工作台', chat: '对话', tasks: '任务卡', traces: '运行轨迹', settings: '设置', memory: '记忆', team: '团队空间', overview: '总览', star: '星图' };
 function switchView(v) {
   closeAllViews();
   closeAllPanels(null);
   const wt = document.getElementById('wtitle'); if (wt) wt.textContent = VIEW_TITLES[v] || '';
+  if (v === 'work') { document.body.classList.add('work-open'); loadWorkView(); }
   if (v === 'team') { document.body.classList.add('team-open'); loadTeamView(); }
   if (v === 'tasks') { document.body.classList.add('tasks-open'); loadTasksView(); }
   else if (v === 'traces') { document.body.classList.add('traces-open'); loadTracesView(); }
@@ -3733,12 +3816,14 @@ async function loadMemoryView() {
     });
   } catch (e) { box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆</div><div class="hint">壳连不上</div></div>'; }
 }
+document.getElementById('n-work')?.addEventListener('click', () => switchView('work'));
 document.getElementById('n-settings')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-newbook')?.addEventListener('click', () => newBookFlow());
 document.getElementById('n-gear')?.addEventListener('click', () => { const ml = document.getElementById('morelist'); if (ml) ml.style.display = ml.style.display === 'none' ? 'block' : 'none'; });
 document.getElementById('n-me')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
 document.getElementById('tm-close')?.addEventListener('click', () => { closeAllViews(); updateViewTabs('chat'); });
+document.getElementById('wb-close')?.addEventListener('click', () => switchView('chat'));
 document.getElementById('n-memory')?.addEventListener('click', () => switchView('memory'));
 const overviewPanel = document.getElementById('overview');
 const nTasks = document.getElementById('n-tasks');
@@ -3766,6 +3851,184 @@ if (nTraces) nTraces.addEventListener('click', () => {
   document.body.classList.toggle('traces-open', open);
   if (open) loadTracesView();
 });
+/* ═══════════════════════════════════════════════════════════════════
+   Phase 9-B 工作台数据层（v4.0 Phase 9·只读投影，真实字段映射）
+   端点形状（实测）：
+     /web/body      {ok, readings:{energy,hunger,mood,focus,irritability,...}, heartbeatAt?}
+     /web/usage     {ok, range, total:{calls,inTok,outTok,estTok}, members[], subtasks[]}
+     /web/inbox     {ok, awaitingClaim[], inProgress[], withReport[], stats:{total,pending,inProgress,done}}
+     /web/team      {ok, members[], tasks[], events[], lastEventAt}
+     /web/subtasks  {ok, tasks[{id,status,goal,report,rounds,completedAt,elapsedMs,...}], stats}
+   原则：某端点失败 → 该区显示错误，不当零数据；无数据 → 空态；无时间 → 不补当前时间。
+   ═══════════════════════════════════════════════════════════════════ */
+async function loadWorkView() {
+  const setHtml = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html };
+  const errBox = (name, msg) => '<div class="wb-error">' + esc(name + ' 读取失败：' + msg) + '</div>';
+  const emptyBox = (msg) => '<div class="wb-empty">' + esc(msg) + '</div>';
+  const fmtTok = (n) => { const v = Number(n) || 0; return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v) };
+  const fmtWhen = (at) => { const v = Number(at); if (!v) return '—'; const d = new Date(v); return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) };
+
+  // 并发拉五端点（单端点失败不拖垮）
+  const [bodyR, usageR, inboxR, teamR, subR] = await Promise.all([
+    fetch('/web/body').then((r) => r.json()).catch((e) => ({ __err: String(e && e.message || e) })),
+    fetch('/web/usage?range=today').then((r) => r.json()).catch((e) => ({ __err: String(e && e.message || e) })),
+    fetch('/web/inbox').then((r) => r.json()).catch((e) => ({ __err: String(e && e.message || e) })),
+    (async () => {
+      try {
+        const b = await fetch('/web/bridge').then((r) => r.json());
+        const sid = (b && b.ok && b.bridge && b.bridge.cfg) ? String(b.bridge.cfg.sessionId || '') : '';
+        if (!sid) return { __err: 'bridge 无 sessionId' };
+        return await fetch('/web/team?sid=' + encodeURIComponent(sid)).then((r) => r.json());
+      } catch (e) { return { __err: String(e && e.message || e) } }
+    })(),
+    fetch('/web/subtasks').then((r) => r.json()).catch((e) => ({ __err: String(e && e.message || e) })),
+  ]);
+  const okOf = (x) => x && x.ok === true && !x.__err;
+
+  // ── 01 她此刻 ──
+  let focus = '';
+  let mainState = '等待数据';
+  if (okOf(bodyR) && bodyR.readings) {
+    const r = bodyR.readings;
+    const five = (v) => Math.max(0, Math.min(5, Math.round(Number(v) / 20)));
+    const hbAt = Number(bodyR.heartbeat || r.heartbeatAt || 0);
+    const hb = hbAt ? '心跳 ' + Math.round((Date.now() - hbAt) / 1000) + 's 前' : '心跳 —';
+    focus =
+      '<div class="f-row"><span class="f-name">◉ Amikar</span><span class="f-meta">Lead · 主控 · 对话面</span></div>' +
+      '<div class="f-body">' +
+      '<span class="f-item">精力 ' + five(r.energy) + '/5</span>' +
+      '<span class="f-item">饱 ' + five(100 - Number(r.hunger || 0)) + '/5</span>' +
+      '<span class="f-item">心情 ' + five(r.mood) + '/5</span>' +
+      '<span class="f-item">烦躁 ' + five(r.anger) + '/5</span>' +
+      '<span class="f-item">低落 ' + five(r.sadness) + '/5</span>' +
+      '<span class="f-item">' + esc(hb) + '</span>' +
+      '</div>';
+    mainState = '身体在线';
+  } else {
+    focus = okOf(bodyR) ? emptyBox('身体数据为空（真话）') : errBox('body', bodyR && (bodyR.error || bodyR.__err) || '不可用');
+    mainState = '身体不可用';
+  }
+  // 执行状态（与主状态分开——图纸要求）
+  const runningSubs = okOf(subR) ? (subR.stats ? subR.stats.running : (subR.tasks || []).filter((x) => x.status === 'running').length) : null;
+  const doing = runningSubs != null && runningSubs > 0
+    ? '她正在：' + runningSubs + ' 个子任务执行中'
+    : '她正在：对话面待命（无运行中的子任务）';
+  focus += '<div class="f-doing">' + esc(doing) + '</div>';
+  setHtml('wb-focus', focus);
+  const st = document.getElementById('wb-main-state'); if (st) st.textContent = mainState;
+
+  // ── 02 今日指标（四卡：任务统计/执行次数/Token/子任务）──
+  const mi = [];
+  if (okOf(inboxR) && inboxR.stats) {
+    const s = inboxR.stats;
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">任务统计</div><div class="wb-metric-value">' + (s.total ?? 0) + '</div><div class="wb-metric-sub">排队 ' + (s.pending ?? 0) + ' · 进行 ' + (s.inProgress ?? 0) + ' · 完成 ' + (s.done ?? 0) + '</div></div>');
+  } else {
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">任务统计</div><div class="wb-error">' + esc('inbox ' + ((inboxR && (inboxR.error || inboxR.__err)) || '不可用')) + '</div></div>');
+  }
+  if (okOf(usageR) && usageR.total) {
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">执行次数</div><div class="wb-metric-value">' + fmtTok(usageR.total.calls) + '</div><div class="wb-metric-sub">今日模型调用</div></div>');
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">Token 消耗</div><div class="wb-metric-value">' + fmtTok((Number(usageR.total.inTok) || 0) + (Number(usageR.total.outTok) || 0)) + '</div><div class="wb-metric-sub">in ' + fmtTok(usageR.total.inTok) + ' · out ' + fmtTok(usageR.total.outTok) + '</div></div>');
+  } else {
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">执行次数</div><div class="wb-error">' + esc('usage ' + ((usageR && (usageR.error || usageR.__err)) || '不可用')) + '</div></div>');
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">Token 消耗</div><div class="wb-error">读取失败</div></div>');
+  }
+  if (okOf(subR) && subR.stats) {
+    const ss = subR.stats;
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">子任务</div><div class="wb-metric-value">' + (ss.total ?? 0) + '</div><div class="wb-metric-sub">完成 ' + (ss.completed ?? 0) + ' · 失败 ' + (ss.failed ?? 0) + ' · 中断 ' + (ss.interrupted ?? 0) + '</div></div>');
+  } else {
+    mi.push('<div class="wb-metric"><div class="wb-metric-label">子任务</div><div class="wb-error">' + esc('subtasks ' + ((subR && (subR.error || subR.__err)) || '不可用')) + '</div></div>');
+  }
+  setHtml('wb-metrics', mi.join(''));
+
+  // ── 03 团队脉冲（Lead 卡 + teammate 卡）──
+  let teamHtml = '';
+  const members = okOf(teamR) ? (teamR.members || []) : null;
+  if (members === null) {
+    teamHtml = errBox('team', (teamR && (teamR.error || teamR.__err)) || '不可用');
+  } else {
+    teamHtml = '<div class="wb-list">' +
+      '<div class="wb-row"><div class="wb-row-t">◉ Amikar · Lead · 主控</div><div class="wb-row-m">主会话运行中</div></div>' +
+      (members.length
+        ? members.slice(0, 4).map((m) => '<div class="wb-row"><div class="wb-row-t">' + esc(m.name ?? m.id ?? '?') + ' · ' + esc(m.role ?? 'teammate') + '</div><div class="wb-row-m">' + esc(String(m.status ?? 'inactive')) + '</div></div>').join('')
+        : '<div class="wb-row"><div class="wb-row-t">还没有 teammate</div><div class="wb-row-m">在对话里让她创建（只说目标即可）</div></div>') +
+      '</div>';
+  }
+  setHtml('wb-team', teamHtml);
+
+  // ── 04 正在发生（三源合并·真实时间倒序·无时间独立陈列）──
+  const evs = [];
+  if (okOf(subR)) {
+    for (const s of (subR.tasks || []).slice(0, 10)) {
+      evs.push({ at: Number(s.completedAt || s.startedAt || s.createdAt) || 0, src: '⬡ 子任务', text: (s.id || '') + ' · ' + (s.status === 'completed' ? '完成' : s.status === 'failed' ? '失败' : s.status === 'interrupted' ? '中断' : (s.status || '未知')) + ' · ' + String(s.goal || '').slice(0, 40) + (s.rounds != null ? ' · ' + s.rounds + ' 轮' : '') });
+    }
+  }
+  if (okOf(teamR)) {
+    for (const e of (teamR.events || []).slice(0, 10)) {
+      evs.push({ at: Number(e.at) || 0, src: '团队', text: String(e.type || '') + ' · ' + String(e.summary || '') });
+    }
+  }
+  if (okOf(inboxR)) {
+    for (const t2 of (inboxR.inProgress || []).slice(0, 4)) evs.push({ at: Number(t2.execution?.startedAt) || 0, src: '▣ 任务', text: (t2.id || '') + ' · 进行中 · ' + String(t2.subject || '').slice(0, 40) });
+    for (const t2 of (inboxR.withReport || []).slice(0, 4)) evs.push({ at: Number(t2.execution?.finishedAt) || 0, src: '▣ 任务', text: (t2.id || '') + ' · 完成（带报告）· ' + String(t2.subject || '').slice(0, 40) });
+  }
+  const timed = evs.filter((x) => x.at > 0).sort((a, b) => b.at - a.at);
+  const untimed = evs.filter((x) => !x.at);
+  let evHtml = '';
+  if (!timed.length && !untimed.length) {
+    const failNames = [];
+    if (!okOf(subR)) failNames.push('subtasks'); if (!okOf(teamR)) failNames.push('team'); if (!okOf(inboxR)) failNames.push('inbox');
+    evHtml = failNames.length === 3 ? errBox('事件来源', '全部不可用') : emptyBox('今天还没有活动——对她说句话或建张任务卡。');
+    if (failNames.length && failNames.length < 3) evHtml += '<div class="wb-error">部分来源读取失败：' + esc(failNames.join(', ')) + '</div>';
+  } else {
+    evHtml = '<div class="wb-list">' +
+      timed.slice(0, 8).map((x) => '<div class="wb-row"><div class="wb-row-t">' + esc(x.src) + ' · ' + esc(x.text) + '</div><div class="wb-row-m">' + esc(fmtWhen(x.at)) + '</div></div>').join('') +
+      (untimed.length ? untimed.slice(0, 3).map((x) => '<div class="wb-row"><div class="wb-row-t">' + esc(x.src) + ' · ' + esc(x.text) + '</div><div class="wb-row-m">（无时间戳——独立陈列，不补造）</div></div>').join('') : '') +
+      '</div>';
+  }
+  setHtml('wb-events', evHtml);
+
+  // ── 05 待办收件（三桶）──
+  let inboxHtml = '';
+  if (!okOf(inboxR)) {
+    inboxHtml = errBox('inbox', (inboxR && (inboxR.error || inboxR.__err)) || '不可用');
+  } else {
+    const bucket = (label, arr) => (arr && arr.length ? '<div class="wb-row"><div class="wb-row-t">' + esc(label) + '（' + arr.length + '）</div><div class="wb-row-m">' + arr.slice(0, 3).map((x) => esc((x.id || '') + ' ' + String(x.subject || '').slice(0, 24))).join(' · ') + '</div></div>' : '<div class="wb-row"><div class="wb-row-t">' + esc(label) + '（0）</div><div class="wb-row-m">清爽</div></div>');
+    inboxHtml = '<div class="wb-list">' + bucket('待认领', inboxR.awaitingClaim) + bucket('进行中', inboxR.inProgress) + bucket('待验收', inboxR.withReport) + '</div>';
+  }
+  setHtml('wb-inbox', inboxHtml);
+
+  // ── 06 需要关注（失败/中断子任务 + 阻塞任务 + failed 成员）──
+  const att = [];
+  if (okOf(subR) && subR.stats) {
+    if (subR.stats.failed) att.push(subR.stats.failed + ' 个子任务失败');
+    if (subR.stats.interrupted) att.push(subR.stats.interrupted + ' 个子任务中断');
+  }
+  if (okOf(teamR)) {
+    const blocked = (teamR.tasks || []).filter((x) => (x.blockedBy || []).length > 0).length;
+    if (blocked) att.push(blocked + ' 个团队任务阻塞');
+    const failedM = (teamR.members || []).filter((x) => x.status === 'failed').length;
+    if (failedM) att.push(failedM + ' 个成员失败');
+  }
+  setHtml('wb-attention', att.length ? '<div class="wb-list">' + att.map((x) => '<div class="wb-row"><div class="wb-row-t">⚠ ' + esc(x) + '</div></div>').join('') + '</div>' : emptyBox('暂无异常——都正常。'));
+
+  // ── 今日消耗（明细）──
+  let useHtml = '';
+  if (!okOf(usageR) || !usageR.total) {
+    useHtml = errBox('usage', (usageR && (usageR.error || usageR.__err)) || '不可用');
+  } else {
+    useHtml = '<div class="wb-list">' +
+      '<div class="wb-row"><div class="wb-row-t">调用 ' + fmtTok(usageR.total.calls) + ' 次</div><div class="wb-row-m">in ' + fmtTok(usageR.total.inTok) + ' · out ' + fmtTok(usageR.total.outTok) + '</div></div>' +
+      '</div>';
+  }
+  setHtml('wb-usage', useHtml);
+
+  // 跳转按钮（data-go 统一委托）
+  document.querySelectorAll('#workview [data-go]').forEach((b) => {
+    if (b.__wbWired) return;
+    b.__wbWired = true;
+    b.addEventListener('click', () => switchView(b.dataset.go));
+  });
+}
 async function loadTeamView() {
   const meta = document.getElementById('tm-meta');
   const sum = document.getElementById('tm-summary');
@@ -4187,6 +4450,8 @@ function renderNavBooks() {
   }
 }
 loadBooks(); // v1.5：init 首拉（bookmenu 隐藏渲染无妨——左栏册树吃同一份数据）
+// Phase 9-B（维护者批准）：工作台作为默认落地页（打开识海第一眼是全局态势，不是对话）
+setTimeout(() => { try { switchView('work'); } catch { } }, 0);
 setInterval(() => { if (document.visibilityState === 'visible') loadBooks(); }, 60000);
 const nDash = document.getElementById('n-dash');
 if (nDash) nDash.addEventListener('click', () => { closeAllViews(); document.getElementById('m-dash').click(); });
