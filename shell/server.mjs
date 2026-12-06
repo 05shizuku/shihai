@@ -185,13 +185,15 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
     // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；
     // tools 闭包晚绑定（sub_task 运行时 tools 已组装完）；readonly 由 subloop 内部裁（写类全拒）。
-    subTaskRunner: ({ goal, context, readonly, maxRounds }) => runSubLoop({
+    subTaskRunner: ({ goal, context, readonly, maxRounds, sid }) => runSubLoop({
       channel,
       budgetGate,
       tools,
       userText: [goal, context].filter(Boolean).join('\n\n'),
       maxRounds,
       readonly,
+      // 子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——预算回放不低估（M-C 复审缺口修复）
+      onRecord: (row) => { try { sessions.appendUsage({ sid: sid ?? '', ...row }) } catch (err) { log(`子循环落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } },
       log,
       now: () => Date.now(),
     }),

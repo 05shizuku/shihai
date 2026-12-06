@@ -113,3 +113,17 @@ test('M-C-1 ⑥：单日熔断传导——preflight 不 ok → ChannelError(BUDG
 test('M-C-1 ⑦：目标缺 → 报错（子智能体要知道干什么）', async () => {
   await assert.rejects(() => runSubLoop({ channel: mockChannel([]), userText: '' }), /目标.*缺/)
 })
+
+test('M-C 复审缺口修复钉：onRecord 落账回调（子循环消耗挂 usage.jsonl，不低估回放）', async () => {
+  const ch = mockChannel([
+    { text: '干。', toolCalls: [{ id: 'c1', name: 'recall', args: {} }], usage: { input: 700, output: 300 } },
+    { text: '完。', usage: { input: 500, output: 250 } },
+  ])
+  const tools = mockTools(() => ({ ok: true }))
+  const rec = []
+  const r = await runSubLoop({ channel: ch, tools, userText: '查', onRecord: (row) => rec.push(row) })
+  assert.equal(rec.length, 2, '两轮都回调 onRecord（落 usage.jsonl 的钩子）')
+  assert.equal(rec[0].usageIn, 700)
+  assert.equal(rec[1].note, 'subtask', 'note 标记 subtask（回放/分账可辨识）')
+  assert.equal(r.usage.input, 1200, '内存累计照旧')
+})

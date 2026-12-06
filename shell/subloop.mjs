@@ -34,6 +34,7 @@ export async function runSubLoop({
   userText = '',
   maxRounds = SUBLOOP_DEFAULTS.maxRounds,
   readonly = false,
+  onRecord = null, // M-C 复审缺口修复：子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——不落则重启回放低估当日用量
   log = () => {},
   now = () => Date.now(),
 } = {}) {
@@ -55,6 +56,11 @@ export async function runSubLoop({
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
+    if (onRecord) {
+      try {
+        onRecord({ channel: result.channel ?? 'subtask', model: result.model ?? '', estTok: 0, water: 0, usageIn: result.usage?.input ?? 0, usageOut: result.usage?.output ?? 0, latencyMs: result.latencyMs ?? 0, note: 'subtask' })
+      } catch { /* 落账失败不打扰子循环（内存账已记——重启回放少计方向，真话在日志） */ }
+    }
     lastText = String(result.text ?? '')
     if (budgetGate) {
       const ct = budgetGate.checkTurn(usageTotal.input + usageTotal.output)
