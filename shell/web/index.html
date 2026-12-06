@@ -114,6 +114,15 @@
   #nav .ni.on { background:rgba(108,92,231,.2); color:var(--ink); border-color:rgba(108,92,231,.5); }
   #nav .nsep { width:26px; height:1px; background:var(--line); margin:3px 0; flex:none; }
   #nav .grow { flex:1; }
+  /* v1.4 分组标题（青云川主控/运行面/配置同款——窄图标态隐藏，展开态显示）与「＋新册」大按钮 */
+  #nav .ngt { display:none; font-size:10px; font-weight:700; letter-spacing:.14em; color:var(--dim);
+    padding:8px 10px 2px; flex:none; }
+  #nav .nnew { width:38px; height:34px; border-radius:9px; border:1px solid rgba(108,92,231,.5);
+    background:rgba(108,92,231,.16); color:var(--ink); cursor:pointer; font-size:15px; flex:none;
+    display:flex; align-items:center; justify-content:center; margin-bottom:4px; transition:all .15s; }
+  #nav .nnew:hover { background:rgba(108,92,231,.3); }
+  body.nav-wide #nav .ngt { display:block; }
+  body.nav-wide #nav .nnew { width:auto; height:34px; padding:0 10px; font-size:12.5px; justify-content:flex-start; }
   /* v1.3 左栏展开态（--nav-w > 100px 时 JS 挂 body.nav-wide）：图标+文字标签 */
   #nav .ni .nl { display:none; font-size:12.5px; white-space:nowrap; }
   body.nav-wide #nav { align-items:stretch; padding:10px 8px; }
@@ -137,14 +146,16 @@
   body.in-desktop #top { left:var(--nav-w); }
   /* v1.3.1 中栏视图化：面板 open = 覆盖中栏的视图层（左栏即视图切换器，不再是右浮窗） */
   body.has-nav #dash[open], body.has-nav #osrules[open],
-  body.has-nav #urge[open], body.has-nav #bridge[open] {
+  body.has-nav #urge[open], body.has-nav #bridge[open], body.has-nav #overview[open] {
     left: var(--nav-w); right: var(--side-w); top: 52px; bottom: 22px;
     margin: 0; border: 0; border-radius: 0; background: rgba(7,11,24,.97); z-index: 26;
   }
   body.has-nav #dash[open] > summary, body.has-nav #osrules[open] > summary,
-  body.has-nav #urge[open] > summary, body.has-nav #bridge[open] > summary { display: none; }
+  body.has-nav #urge[open] > summary, body.has-nav #bridge[open] > summary,
+  body.has-nav #overview[open] > summary { display: none; }
   body.has-nav #dash[open] .pane, body.has-nav #osrules[open] .pane,
-  body.has-nav #urge[open] .pane, body.has-nav #bridge[open] .pane {
+  body.has-nav #urge[open] .pane, body.has-nav #bridge[open] .pane,
+  body.has-nav #overview[open] .pane {
     width: 100%; height: 100%; max-height: none; max-width: none; margin: 0;
     border: 0; border-radius: 0; overflow-y: auto;
   }
@@ -168,18 +179,22 @@
   #side .st { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; padding:12px 14px 5px; flex:none; }
   #side .sc { padding:0 14px 12px; font-size:12px; color:var(--ink); border-bottom:1px solid rgba(108,92,231,.18); }
   #side .sc:last-child { border-bottom:0; }
-  #side .srow { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
-  #side .srow .lb { width:30px; color:var(--dim); font-size:11px; flex:none; }
-  #side .srow .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
-  #side .srow .fill { height:100%; border-radius:3px; }
-  #side .srow .tx { width:38px; color:var(--dim); font-size:10.5px; text-align:right; flex:none; }
-  #side .skv { display:flex; justify-content:space-between; gap:8px; margin-bottom:5px; font-size:11.5px; }
-  #side .skv .k { color:var(--dim); }
-  #side .skv .v { text-align:right; word-break:break-all; }
-  #side .sdot { width:7px; height:7px; border-radius:999px; display:inline-block; background:var(--dim); margin-right:6px; flex:none; }
-  #side .sdot.ok { background:var(--ok); } #side .sdot.bad { background:var(--warn); }
-  #side .slink { color:var(--dim); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
-  #side .slink:hover { color:var(--ink); }
+  #side .srow, #overview .srow { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  #side .srow .lb, #overview .srow .lb { width:30px; color:var(--dim); font-size:11px; flex:none; }
+  #side .srow .rail, #overview .srow .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
+  #side .srow .fill, #overview .srow .fill { height:100%; border-radius:3px; }
+  #side .srow .tx, #overview .srow .tx { width:38px; color:var(--dim); font-size:10.5px; text-align:right; flex:none; }
+  #side .skv, #overview .skv { display:flex; justify-content:space-between; gap:8px; margin-bottom:5px; font-size:11.5px; }
+  #side .skv .k, #overview .skv .k { color:var(--dim); }
+  #side .skv .v, #overview .skv .v { text-align:right; word-break:break-all; }
+  #side .sdot, #overview .sdot { width:7px; height:7px; border-radius:999px; display:inline-block; background:var(--dim); margin-right:6px; flex:none; }
+  #side .sdot.ok, #overview .sdot.ok { background:var(--ok); } #side .sdot.bad, #overview .sdot.bad { background:var(--warn); }
+  #side .slink, #overview .slink { color:var(--dim); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  #side .slink:hover, #overview .slink:hover { color:var(--ink); }
+  /* v1.4 总览视图卡网格 */
+  #overview .ovgrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  #overview .ovcard { border:1px solid var(--line); border-radius:12px; padding:12px; background:var(--panel); }
+  #overview .ovt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:8px; }
   #dash { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
   #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #dash > summary::-webkit-details-marker { display:none; }
@@ -444,6 +459,10 @@
     body.has-nav #statusbar { left:0; right:0; bottom:64px; }
     body.in-desktop #top { left:0; }
     #dash, #osrules, #urge, #bridge { right:12px; }
+    /* v1.3.1 复审④：窄屏中栏视图/星图的 left 占位同步回退 */
+    #starview { left:0; }
+    body.has-nav #dash[open], body.has-nav #osrules[open], body.has-nav #urge[open],
+    body.has-nav #bridge[open], body.has-nav #overview[open] { left:0; }
   }
 </style>
 </head>
@@ -483,15 +502,19 @@
 <!-- v1.2 工作台骨架：左导航（图标只触发现有元素，零逻辑重写）+ 底部家族状态栏
      （壳=/health、服务=/web/family 监督器心跳、桥=/web/bridge、今日=updateStatusBar 搭车）。 -->
 <nav id="nav" aria-label="识海导航">
+  <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）">＋ 新册</button>
+  <div class="ngt">主控</div>
+  <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
-  <a class="ni" id="n-star" title="星图（识海服务 /ui，新开窗）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
-  <div class="nsep" title="面板"></div>
-  <div class="ni" id="n-dash" title="通道仪表盘（主力/延迟/健康/今日消耗）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
-  <div class="ni" id="n-osrules" title="OS 规则（append-only + 编译预览）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
-  <div class="ni" id="n-urge" title="Urge 灯（主动性只读页）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
-  <div class="ni" id="n-bridge" title="桥状态（QQ/NapCat 五要素）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
+  <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
+  <div class="ngt">运行面</div>
+  <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
+  <div class="ni" id="n-bridge" title="桥状态（QQ / NapCat）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
+  <div class="ngt">配置</div>
+  <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
+  <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
   <div class="grow"></div>
-  <div class="ni" id="n-gear" title="更多设置"><span class="ic">⛭</span><span class="nl">更多</span></div>
+  <div class="ni" id="n-gear" title="更多"><span class="ic">⛭</span><span class="nl">更多</span></div>
 </nav>
 <aside id="side" aria-label="上下文">
   <div class="st">她</div>
@@ -526,6 +549,13 @@
      · 加通道 —— 仪表盘面板底部表单（原 #models 面板功能原位保留）；
      · 同源（dsh-refs）通道无轮换入口 —— crefs 指路行 + 徽章 title 指向 DSH 侧轮换（原语义不变）。
      旧入口已按维护者裁决即删（2026-12-02，6643969——30 天兼容窗作废，web.test「旧入口已移除」钉在案）。 -->
+<details id="overview">
+  <summary class="btn" title="总览">总览</summary>
+  <div class="pane">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="cbtn ghost" id="overclose" type="button" title="收起">✕ 收起</button></div>
+    <div id="ovbody"><div class="hint">读总览…（家族 / 消耗 / 她的当下 / 会话册）</div></div>
+  </div>
+</details>
 <details id="dash">
   <summary class="btn" title="通道仪表盘（R9 A线 M0-1 唯一配置入口）：每通道一卡——主力/延迟/健康/今日消耗；deepseek 卡带 M-6 余额。写 config.json，热生效不重启壳">通道仪表盘</summary>
   <div class="pane">
@@ -663,6 +693,8 @@ let urgeEstPrev = null;      // R11 批 F（Q-U2）：上次观测的攒劲+时�
 let lastContextWindow = 128000; // R11 批 F：当前模型的上下文窗口
 let usageTotals = null;    // R11 批 F：累计用量汇总（/web/channels 的 usageTotals）
 const lastFoot = { shell: null, svc: null, bridge: null }; // v1.3 右栏家族区快照（pollHealth/updateFoot 各自投喂，renderSideFam 统一渲染）
+let lastBody = null;   // v1.4 总览/右栏共用的身体数据快照（/web/body 原样）
+let deskStat = null;   // v1.4 总览消耗快照（updateStatusBar 每拍写入：今日/累计/上下文/主力）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -1861,7 +1893,7 @@ function openDash() {
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
   return next;
 }
-document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { osPanel.open = false; urgePanel.open = false; bridgePanel.open = false; loadChannels(); } }); // R9 D-3 第二步：面板同位互斥——开仪表盘时收其余面板（R11 增两只）
+document.getElementById('m-dash').addEventListener('click', () => { if (openDash()) { closeAllPanels('dash'); loadChannels(); } }); // R9 D-3 第二步：面板同位互斥（v1.4 收口单源，含总览）
 document.getElementById('dashclose').addEventListener('click', () => { dashPanel.open = false; });
 
 /* ================= R9 D-3 第二步：OS 规则编辑器（⚙ 菜单 → #osrules 面板，2026-12-02） =================
@@ -2000,7 +2032,7 @@ document.getElementById('m-osrules').addEventListener('click', () => {
   const next = !osPanel.open;
   osPanel.open = next;
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
-  if (next) { dashPanel.open = false; urgePanel.open = false; bridgePanel.open = false; loadOsRules(); } // 面板同位互斥——开 OS 规则时收其余面板（R11 增两只）
+  if (next) { closeAllPanels('osrules'); loadOsRules(); } // 面板同位互斥（v1.4 收口单源，含总览）
 });
 document.getElementById('osclose').addEventListener('click', () => { osPanel.open = false; });
 
@@ -2147,14 +2179,14 @@ document.getElementById('m-urge').addEventListener('click', () => {
   const next = !urgePanel.open;
   urgePanel.open = next;
   gear.open = false; // ⚙ 自己随即收起（D-1 语义保留）
-  if (next) { dashPanel.open = false; osPanel.open = false; bridgePanel.open = false; loadUrge(); } // 面板同位互斥
+  if (next) { closeAllPanels('urge'); loadUrge(); } // 面板同位互斥（v1.4 收口单源，含总览）
 });
 document.getElementById('urgeclose').addEventListener('click', () => { urgePanel.open = false; });
 document.getElementById('m-bridge').addEventListener('click', () => {
   const next = !bridgePanel.open;
   bridgePanel.open = next;
   gear.open = false;
-  if (next) { dashPanel.open = false; osPanel.open = false; urgePanel.open = false; loadBridge(); }
+  if (next) { closeAllPanels('bridge'); loadBridge(); }
 });
 document.getElementById('bridgeclose').addEventListener('click', () => { bridgePanel.open = false; });
 urgePanel.addEventListener('toggle', () => { if (urgePanel.open) loadUrge(); });
@@ -2729,7 +2761,7 @@ function updateFoot() {
   }).catch(() => { if (fBridge) fBridge.className = 'fdot bad'; });
 }
 setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); }, 60000);
-setInterval(() => { if (document.visibilityState === 'visible' && document.body.classList.contains('side-open')) loadBodySide(); }, 60000); // v1.3 审修①：右栏常开时「她」区跟随刷新（心跳年龄不再越放越假；bodySideLoading 防重入）
+setInterval(() => { if (document.visibilityState === 'visible' && (document.body.classList.contains('side-open') || (() => { const o = document.getElementById('overview'); return !!(o && o.open); })())) loadBodySide(); }, 60000); // v1.3 审修① + v1.4：右栏/总览任一开则「她」区跟随刷新（bodySideLoading 防重入）
 updateFoot();
 
 /* ---------------- v1.3 可拖拽三栏工作台：宽度变量 + 双手柄 + 右侧上下文栏 ----------------
@@ -2828,18 +2860,22 @@ function renderBodySide(data) {
 }
 let bodySideLoading = false;
 async function loadBodySide() {
-  if (bodySideLoading || !document.body.classList.contains('side-open')) return;
+  const sideOpen = document.body.classList.contains('side-open');
+  const overOpen = (() => { const o = document.getElementById('overview'); return !!(o && o.open); })();
+  if (bodySideLoading || (!sideOpen && !overOpen)) return;
   bodySideLoading = true;
   try {
     const res = await fetch('/web/body');
     let data = null; try { data = await res.json(); } catch { data = null; }
     if (res.status === 401) { const b = document.getElementById('s-her'); if (b) b.innerHTML = '<div class="hint" style="font-size:11px;color:var(--dim)">会话过期：带 ?token= 重开本页。</div>'; return; }
+    lastBody = data; // v1.4 总览共用快照
     renderBodySide(data);
-  } catch { /* 壳连不上：底栏壳灯已示警，右栏不重复报 */ } finally { bodySideLoading = false; }
+    if (overOpen) renderOverview();
+  } catch { /* 壳连不上：底栏壳灯已示警，右栏/总览不重复报 */ } finally { bodySideLoading = false; }
 }
 if (deskState.sideOn) loadBodySide();
 /* 面板 ↔ 左栏联动高亮：面板开 = 对应图标 on；全关时 ✦对话 回归 on（互斥逻辑照旧，外观同步） */
-[['dash', 'n-dash'], ['osrules', 'n-osrules'], ['urge', 'n-urge'], ['bridge', 'n-bridge']].forEach(([panelId, navId]) => {
+[['overview', 'n-over'], ['dash', 'n-dash'], ['osrules', 'n-osrules'], ['urge', 'n-urge'], ['bridge', 'n-bridge']].forEach(([panelId, navId]) => {
   const p = document.getElementById(panelId);
   const n = document.getElementById(navId);
   const chat = document.getElementById('n-chat');
@@ -2852,6 +2888,63 @@ if (deskState.sideOn) loadBodySide();
   p.addEventListener('toggle', sync);
   sync();
 });
+/* ---------------- v1.4 总览视图 + 互斥收口单源（青云川主控/运行面/配置分组同款） ---------------- */
+function closeAllPanels(exceptId) {
+  ['overview', 'dash', 'osrules', 'urge', 'bridge'].forEach((id) => {
+    if (id === exceptId) return;
+    const p = document.getElementById(id);
+    if (p) p.open = false;
+  });
+}
+function renderOverview() {
+  const box = document.getElementById('ovbody');
+  if (!box) return;
+  const ds = deskStat || {};
+  const lf = lastFoot;
+  const body = lastBody && lastBody.readings ? lastBody : null;
+  const beat = body && body.heartbeat && body.heartbeat.ageMs != null ? (body.heartbeat.ageMs < 90000 ? `${Math.max(1, Math.round(body.heartbeat.ageMs / 1000))}s 前` : `${Math.round(body.heartbeat.ageMs / 60000)}m 前`) : '—';
+  const cards =
+    `<div class="ovcard"><div class="ovt">家族</div>` +
+      `<div class="skv"><span class="k"><span class="sdot ${lf.shell === null ? '' : (lf.shell ? 'ok' : 'bad')}"></span>壳</span><span class="v">${lf.shell === null ? '…' : (lf.shell ? '健康' : '有恙')}</span></div>` +
+      `<div class="skv"><span class="k"><span class="sdot ${lf.svc === 'ok' ? 'ok' : (lf.svc === 'bad' ? 'bad' : '')}"></span>服务 12741</span><span class="v">${lf.svc === null ? '…' : (lf.svc === 'bad' ? '不在' : (lf.svc === 'ok' ? '在役' : '接管监视'))}</span></div>` +
+      `<div class="skv"><span class="k"><span class="sdot ${lf.bridge === null ? '' : (lf.bridge.running ? 'ok' : 'bad')}"></span>桥</span><span class="v">${lf.bridge === null ? '…' : (lf.bridge.running ? `在役 · 挂起 ${lf.bridge.pending}` : '停机')}</span></div>` +
+    `</div>` +
+    `<div class="ovcard"><div class="ovt">消耗</div>` +
+      `<div class="skv"><span class="k">今日</span><span class="v">${(ds.todayCalls || ds.todayToks) ? `${ds.todayCalls} 次 · ${(ds.todayToks || 0).toLocaleString()} tok` : '—'}</span></div>` +
+      `<div class="skv"><span class="k">累计</span><span class="v">${ds.totalCalls ? `${ds.totalCalls} 次 · ${(ds.totalTok || 0).toLocaleString()} tok` : '—'}</span></div>` +
+      `<div class="skv"><span class="k">上下文</span><span class="v">${ds.ctxPct != null ? ds.ctxPct + '%' : '—'}</span></div>` +
+      `<div class="skv"><span class="k">主力</span><span class="v">${ds.primaryName ? esc(ds.primaryName) + (ds.primaryLat != null ? ` · ${ds.primaryLat}ms` : '') : '—'}</span></div>` +
+    `</div>` +
+    `<div class="ovcard"><div class="ovt">她的当下</div>` +
+      (body
+        ? sideBar('饥饿', body.readings.hunger / 100, '#e17055', num(body.readings.hunger, 0)) +
+          sideBar('精力', body.readings.energy / 100, '#00b894', num(body.readings.energy, 0)) +
+          sideBar('心情', (Number(body.readings.mood) + 100) / 200, Number(body.readings.mood) >= 0 ? '#6c5ce7' : '#0984e3', num(body.readings.mood, 0)) +
+          sideBar('烦躁', body.readings.anger / 100, '#ff7675', num(body.readings.anger, 0)) +
+          sideBar('低落', body.readings.sadness / 100, '#74b9ff', num(body.readings.sadness, 0)) +
+          `<div class="skv"><span class="k">心跳</span><span class="v">${esc(beat)}</span></div>`
+        : `<div class="hint" style="font-size:11px;color:var(--dim)">身体没起来（真话，不假装）。</div>`) +
+    `</div>` +
+    `<div class="ovcard"><div class="ovt">会话册</div>` +
+      `<div class="skv"><span class="k">当前册</span><span class="v">${ds.bookLines != null ? ds.bookLines + ' 行' : '—'}</span></div>` +
+      `<div class="skv"><span class="k">册列表</span><span class="v">顶栏册名 ▾（切走的随时切回）</span></div>` +
+    `</div>`;
+  box.innerHTML = `<div class="ovgrid">${cards}</div>`;
+}
+const overviewPanel = document.getElementById('overview');
+const nOver = document.getElementById('n-over');
+if (nOver && overviewPanel) nOver.addEventListener('click', () => {
+  const next = !overviewPanel.open;
+  closeAllPanels(next ? 'overview' : null);
+  overviewPanel.open = next;
+  if (next) { renderOverview(); loadBodySide(); }
+});
+const overCloseBtn = document.getElementById('overclose');
+if (overCloseBtn) overCloseBtn.addEventListener('click', () => { overviewPanel.open = false; });
+overviewPanel.addEventListener('toggle', () => { if (overviewPanel.open) { renderOverview(); loadBodySide(); } });
+setInterval(() => { if (document.visibilityState === 'visible' && overviewPanel.open) { renderOverview(); loadBodySide(); } }, 30000);
+const nNew = document.getElementById('n-newbook');
+if (nNew) nNew.addEventListener('click', () => { const nb = document.getElementById('newbook'); if (nb) nb.click(); });
 const nDash = document.getElementById('n-dash');
 if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
 const nOs = document.getElementById('n-osrules');
@@ -2874,12 +2967,12 @@ function openStar() {
 if (nStar) nStar.addEventListener('click', (ev) => {
   ev.preventDefault();
   if (document.body.classList.contains('star-open')) closeStar();
-  else openStar();
+  else { closeAllPanels(null); openStar(); }
 });
 const nChat = document.getElementById('n-chat');
 if (nChat) nChat.addEventListener('click', () => {
   closeStar();
-  ['dash', 'osrules', 'urge', 'bridge'].forEach((id) => { const p = document.getElementById(id); if (p) p.open = false; });
+  closeAllPanels(null);
   toBottom(true);
 });
 setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
@@ -2932,6 +3025,8 @@ function updateStatusBar() {
       `<div class="skv"><span class="k">上下文</span><span class="v">${ctxPct != null ? ctxPct + '%' : '—'}</span></div>` +
       `<div class="skv"><span class="k">主力</span><span class="v">${name ? esc(name) + (lat != null ? ` · ${lat}ms` : '') : '—'}</span></div>`;
   }
+  // v1.4 总览消耗快照（renderOverview 读）
+  deskStat = { todayCalls, todayToks, totalCalls, totalTok, ctxPct, primaryName: name, primaryLat: lat, bookLines: lastTotal };
 }
 </script>
 </body>

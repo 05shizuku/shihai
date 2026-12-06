@@ -1303,6 +1303,11 @@ function ensureGroupNames(gids) {
     // 注入），iframe 跨站带不出 SameSite=Strict 的 cookie（2026-12-06 实探：服务 cookie
     // shihai_token SameSite=Strict，直嵌数据面必 401）——代理是唯一正路，页面零密钥不变。
     if (method === 'GET' && path === '/web/star') {
+      if (!authed(req)) {
+        // v1.3.1 复审补闸：星图页面虽零密钥，但数据面同源才可达——页面也不给未鉴权者
+        sendHtml(res, 401, '<!doctype html><meta charset="utf-8"><body style="background:#070b18;color:#8fa0c9;font:13px/1.7 sans-serif;display:grid;place-items:center;height:100%"><p>需要令牌（先开 /web?token=… 拿会话）。</p></body>')
+        return true
+      }
       if (!serviceToken) {
         sendHtml(res, 503, '<!doctype html><meta charset="utf-8"><body style="background:#070b18;color:#8fa0c9;font:13px/1.7 sans-serif;display:grid;place-items:center;height:100%"><p>壳没拿到识海服务 token——先起服务（12741），星图等它回来。</p></body>')
         return true
@@ -1310,13 +1315,13 @@ function ensureGroupNames(gids) {
       try {
         const upstream = await fetch(`${serviceUrl}/ui?token=${encodeURIComponent(serviceToken)}`, { signal: AbortSignal.timeout(8000) })
         const html = await upstream.text()
-        sendHtml(res, upstream.status, html, { 'cache-control': 'no-store' })
+        sendHtml(res, upstream.status, html) // no-store 由 sendHtml 内置
       } catch (err) {
         sendHtml(res, 502, `<!doctype html><meta charset="utf-8"><body style="background:#070b18;color:#8fa0c9;font:13px/1.7 sans-serif;display:grid;place-items:center;height:100%"><p>识海服务不在——星图等它回来（${String(err?.name ?? err)}）。</p></body>`)
       }
       return true
     }
-    if ((method === 'GET' || method === 'POST') && (path === '/dsh-remember/config' || path === '/dsh-remember/forget' || path === '/dsh-remember/selftest' || path === '/dsh-qq-bridge/status')) {
+    if ((method === 'GET' || method === 'POST') && (path === '/dsh-remember/config' || path === '/dsh-remember/status' || path === '/dsh-remember/forget' || path === '/dsh-remember/selftest' || path === '/dsh-qq-bridge/status')) {
       // 星图页面（/web/star iframe 内）的数据面：同路径代理 12741——iframe 里相对根 fetch 落到壳，壳转手注入 token。
       // 桥状态照星图设计原样转发：服务侧 503 = 星图的黄色 transitional「桥已迁壳侧（真值看聊天页家族灯）」——语义准确。
       const raw = method === 'POST' ? await readBody(req) : null
