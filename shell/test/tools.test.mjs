@@ -123,7 +123,7 @@ test('临时识海服务：九工具转译 + 信封剥离 + 对拍钉（HTTP 回
     // schema 面给模型：name/description/parameters 与 toolSpecs 一致（output/schema 不出去）
     // R11 批 F 二批：本地两件 look/act 追加给模型（眼和手）→ 11 = 9 + 2
     const listed = tools.listTools()
-    assert.equal(listed.length, 17, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12 Phase-D-lite）')
+    assert.equal(listed.length, 19, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1）')
     assert.ok(listed.every((t) => t.name && t.description && t.parameters?.type === 'object'))
 
     // 对拍钉：命令层直调（service/server.mjs 同一组装式）vs 壳走 HTTP

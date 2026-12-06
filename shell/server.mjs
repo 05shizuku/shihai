@@ -36,6 +36,7 @@ import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
 import { createBudget } from './budget.mjs' // M2.5 双维熔断闸
 import { createTaskboard } from './taskboard.mjs' // M2.5/M3 任务卡系统
+import { runSubLoop } from './subloop.mjs' // M-C-1 子智能体循环
 import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
@@ -181,6 +182,19 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
     taskboard,
+    // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
+    // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；
+    // tools 闭包晚绑定（sub_task 运行时 tools 已组装完）；readonly 由 subloop 内部裁（写类全拒）。
+    subTaskRunner: ({ goal, context, readonly, maxRounds }) => runSubLoop({
+      channel,
+      budgetGate,
+      tools,
+      userText: [goal, context].filter(Boolean).join('\n\n'),
+      maxRounds,
+      readonly,
+      log,
+      now: () => Date.now(),
+    }),
     onebot: bridgeCfg0?.onebotHttp ? { http: String(bridgeCfg0.onebotHttp).replace(/\/+$/, ''), token: String(bridgeCfg0.httpToken ?? '') } : null,
     bridgeHome: bridgeHome0, // R11 批 F 锁屏批：群记录工具的落账文件家
     // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘

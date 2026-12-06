@@ -73,6 +73,22 @@ const LOCAL_SPECS = [
     },
   },
   {
+    name: 'sub_task',
+    description:
+      '派子智能体（子循环）：起一个有独立上下文的小弟去干一件具体的事——它看不到主对话历史（冷上下文），只带你去办的目标；可以动工具（查账/读文档/跑测试），跑完交报告回来。适合：查一堆资料再汇总、跑验证命令、审一段内容（readonly=true 时小弟只有只读眼——冷上下文审核，连工具都不给写）。耗时任务请拆小（子循环最多 12 轮）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        goal: { type: 'string', description: '子智能体的目标（它只看到这一句+context——把要干的事说清，≤4000 字）' },
+        context: { type: 'string', description: '可选：背景材料/要审的原文/相关事实（进它的独立上下文）' },
+        readonly: { type: 'boolean', description: '可选：true=只读模式（冷上下文审核——小弟不带写/执行工具，纯看纯评）' },
+        maxRounds: { type: 'integer', description: '可选：最多几轮（缺省 6，上限 12——到顶交半程报告）' },
+      },
+      required: ['goal'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'task_card',
     description:
       '任务卡：识海自己的任务板（最小可执行单元——目标、验收、作用域与禁止项）。action=create：建卡（subject 必填，description 写清楚要做什么与验收标准）；action=list：列出全部任务卡（含状态与 owner）；action=update：流转（claim=认领开干 / done=完成 / cancel=取消 / reopen=重开 / edit=改写），update 必带 id 与 expectedRevision（乐观锁——先 list 拿最新）。维护者在识海页面也能下发——你们共看同一块任务板。',
@@ -285,7 +301,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, onebot = null, bridgeHome = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const executes = {
@@ -766,6 +782,16 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
   if (name === 'sendPrivate') return clampReceipt('sendPrivate', await executes.sendPrivate(args ?? {}))
+  if (name === 'sub_task') {
+    if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
+    try {
+      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds })
+      return clampReceipt('sub_task', r)
+    } catch (err) {
+      const msg = String(err?.message ?? err)
+      return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）` })
+    }
+  }
   if (name === 'task_card') {
     if (!taskboard) return clampReceipt('task_card', { ok: false, note: '任务板未接线（taskboard 缺）——真话不假装。' })
     try {
@@ -803,4 +829,5 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   return { listTools, runTool, names: () => specs.map((s) => s.name), OUT_OF_SCOPE_NOTE }
 }
 
-export { OUT_OF_SCOPE_NOTE, REJECTS, rejectFallback, toJsonSchema }
+
+export { OUT_OF_SCOPE_NOTE, REJECTS, rejectFallback, toJsonSchema } // R6 起的原出口（pwsh 批处理曾误删——test 回归钉当场抓住）

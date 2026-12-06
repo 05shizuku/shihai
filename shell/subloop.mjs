@@ -1,0 +1,81 @@
+/**
+ * shell/subloop.mjs —— 子智能体循环（M-C-1，任务书 §2.1 Exec/Review 角色的识海原生实现）：
+ *   她可以用 sub_task 工具 spawn 一个子智能体：独立上下文（fresh history——零主会话历史泄漏）、
+ *   独立目标、轮数上限、可选只读（冷上下文审核模式）——跑完交报告回主循环（报告回卡随 M-C-4）。
+ *
+ * 形态验证：Tobs 的「主会话 + Assignment 派生」（docs/独立系统-任务书融合路线.md §四½）——
+ *   主循环（她）派生独立后台子循环；任务书 §2.3-4「Review 禁用 fork 强制冷上下文 spawn」
+ *   在此落地：子循环不继承主会话任何历史，system 只装调用方显式给的材料。
+ *
+ * 预算与刹车：
+ *   · 子循环的每次模型调用都走 budgetGate（preflight + record + checkTurn）——她烧的每一分都在闸内；
+ *   · maxRounds 硬顶（缺省 6——子任务短跑；到顶交半程报告，真话不假装跑完）。
+ *
+ * 并行：sub_task 的 async 模式（后台 Promise + sub_status 查询）由接线层（tools.mjs/server.mjs）
+ *   组装；本件只提供单次同步 runSubLoop——并发 = 调用方同时起多个 runSubLoop（Promise 并行真值）。
+ */
+
+import { ChannelError } from './model-channel.mjs'
+
+export const SUBLOOP_DEFAULTS = { maxRounds: 6, maxRoundsLimit: 12 }
+
+/**
+ * runSubLoop({ channel, budgetGate, tools, systemText, userText, maxRounds, readonly, log, now })
+ *   channel：model-channel 实例（call({ messages, system, tools }) → { text, toolCalls, usage, … }）；
+ *   budgetGate：M2.5 熔断闸（preflight/record/checkTurn 同款三挂点）；
+ *   tools：createTools 实例（runTool(name, args)）——readonly 时由接线层传裁剪后的工具面；
+ *   返回 { ok, text, rounds, usage: {input, output}, toolCalls: n, note? }。
+ */
+export async function runSubLoop({
+  channel,
+  budgetGate = null,
+  tools = null,
+  systemText = '',
+  userText = '',
+  maxRounds = SUBLOOP_DEFAULTS.maxRounds,
+  readonly = false,
+  log = () => {},
+  now = () => Date.now(),
+} = {}) {
+  if (!channel) throw new Error('子循环：channel 缺——没有模型通道跑不了。')
+  if (!userText || !String(userText).trim()) throw new Error('子循环：目标（userText）缺——子智能体要知道干什么。')
+  const rounds = Math.min(SUBLOOP_DEFAULTS.maxRoundsLimit, Math.max(1, Math.floor(Number(maxRounds) || SUBLOOP_DEFAULTS.maxRounds)))
+  const messages = [{ role: 'user', content: String(userText) }]
+  const system = String(systemText ?? '').trim()
+  const usageTotal = { input: 0, output: 0 }
+  let toolCallCount = 0
+  let lastText = ''
+
+  for (let round = 0; round < rounds; round++) {
+    if (budgetGate) {
+      const pf = budgetGate.preflight(now())
+      if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' })
+    }
+    const result = await channel.call({ messages, system, tools })
+    usageTotal.input += result.usage?.input ?? 0
+    usageTotal.output += result.usage?.output ?? 0
+    if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
+    lastText = String(result.text ?? '')
+    if (budgetGate) {
+      const ct = budgetGate.checkTurn(usageTotal.input + usageTotal.output)
+      if (!ct.ok) throw new ChannelError(ct.truth, ct.code, { channel: 'budget' })
+    }
+    const calls = Array.isArray(result.toolCalls) ? result.toolCalls : []
+    if (!calls.length) {
+      return { ok: true, text: lastText, rounds: round + 1, usage: { ...usageTotal }, toolCalls: toolCallCount }
+    }
+    // 工具轮：结果回灌（子循环自己继续想——主循环不受干扰）
+    messages.push({ role: 'assistant', content: result.text ?? '', toolCalls: calls })
+    for (const tc of calls) {
+      toolCallCount += 1
+      let receipt
+      if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
+      else if (readonly) receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）。' }
+      else {
+        try { receipt = await tools.runTool(tc.name, tc.args ?? {}) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
+      }
+      messages.push({ role: 'tool', toolCallId: tc.id ?? `call-${round}-${toolCallCount}`, content: [{ type: 'text', text: JSON.stringify(receipt).slice(0, 16_000) }] })
+    }
+  }
+  return { ok: true, text: lastText, rounds, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `轮数到顶（${rounds}）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
+}

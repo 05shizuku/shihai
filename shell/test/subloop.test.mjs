@@ -1,0 +1,115 @@
+/**
+ * shell/test/subloop.test.mjs —— 子智能体循环钉（M-C-1）：
+ *   ① 纯文本子任务：单轮返回报告（零工具调用即收）；
+ *   ② 工具轮：子循环自己跑工具并继续想（结果回灌）；
+ *   ③ 冷上下文：readonly=true 时工具调用被拒（只读真话，不进写面）；
+ *   ④ 轮数硬顶：maxRounds 到顶交半程报告（真话 note，不假装跑完）；
+ *   ⑤ 预算闸：子循环的模型调用走 preflight/record/checkTurn（超限刹）；
+ *   ⑥ 单日熔断传导：preflight 不 ok → ChannelError(BUDGET_TRIPPED)。
+ * channel/tools/budgetGate 全 mock（形状照 model-channel/createTools 真接口）。
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { runSubLoop } from '../subloop.mjs'
+import { ChannelError } from '../model-channel.mjs'
+
+/** mock channel：按脚本逐轮应答（text / toolCalls / usage）。 */
+function mockChannel(script) {
+  let i = 0
+  const seen = []
+  return {
+    seen,
+    call: async (req) => {
+      seen.push(req)
+      const step = script[Math.min(i, script.length - 1)]
+      i += 1
+      return { text: step.text ?? '', toolCalls: step.toolCalls ?? [], usage: step.usage ?? { input: 100, output: 50 }, channel: 'mock', model: 'mock-1', latencyMs: 5 }
+    },
+  }
+}
+
+const mockTools = (handler) => ({ runTool: async (name, args) => handler(name, args) })
+const gate = ({ enabled = true, used = 0, limit = 25_000_000, turnLimit = 80_000 } = {}) => {
+  const rec = []
+  return {
+    rec,
+    preflight: (nw) => (!enabled || used < limit ? { ok: true } : { ok: false, code: 'BUDGET_TRIPPED', truth: '今日预算已熔断' }),
+    record: (i, o) => rec.push([i, o]),
+    checkTurn: (t) => (t > turnLimit ? { ok: false, code: 'BUDGET_TRIPPED', truth: '单轮用量已超限' } : { ok: true }),
+  }
+}
+
+test('M-C-1 ①：纯文本子任务——单轮返回报告（零工具即收）', async () => {
+  const ch = mockChannel([{ text: '报告：查完了，结论是 A。' }])
+  const r = await runSubLoop({ channel: ch, userText: '查一下 X', systemText: '你是子智能体。' })
+  assert.equal(r.ok, true)
+  assert.equal(r.text, '报告：查完了，结论是 A。')
+  assert.equal(r.rounds, 1)
+  assert.equal(r.toolCalls, 0)
+  assert.equal(ch.seen[0].messages.length, 1, 'fresh history——只有任务消息（零主会话泄漏）')
+  assert.equal(ch.seen[0].system, '你是子智能体。')
+})
+
+test('M-C-1 ②：工具轮——子循环跑工具并继续想（结果回灌下一轮）', async () => {
+  const ch = mockChannel([
+    { text: '我先查账。', toolCalls: [{ id: 'c1', name: 'recall', args: { q: 'X' } }] },
+    { text: '查完了：X 的结论是 B。' },
+  ])
+  const tools = mockTools((name, args) => ({ ok: true, note: `查到 ${args.q} 的记录 3 条` }))
+  const r = await runSubLoop({ channel: ch, tools, userText: '查 X' })
+  assert.equal(r.rounds, 2)
+  assert.equal(r.toolCalls, 1)
+  assert.equal(r.text, '查完了：X 的结论是 B。')
+  const round2 = ch.seen[1].messages
+  assert.equal(round2.length, 3, 'user + assistant(toolCalls) + tool(结果回灌)')
+  assert.equal(round2[2].role, 'tool')
+  assert.match(round2[2].content[0].text, /查到 X 的记录 3 条/)
+})
+
+test('M-C-1 ③：readonly=true 冷上下文审核——工具调用被拒（只读真话）', async () => {
+  const ch = mockChannel([
+    { text: '我要写文件。', toolCalls: [{ id: 'c1', name: 'writeSomething', args: {} }] },
+    { text: '明白，只读评审：材料结论 C。' },
+  ])
+  let toolRan = false
+  const tools = mockTools(() => { toolRan = true; return { ok: true } })
+  const r = await runSubLoop({ channel: ch, tools, userText: '审这段材料', readonly: true })
+  assert.equal(toolRan, false, 'readonly 子循环的工具**没有真跑**（冷上下文审核——写/执行不进场）')
+  assert.match(r.text, /只读评审/)
+  assert.ok(ch.seen.every((s) => s.messages.every((m) => m.role !== 'tool' || m.content[0].text.includes('只读子循环'))), '拒答真话回灌（小弟知道自己被限了）')
+})
+
+test('M-C-1 ④：轮数硬顶——到顶交半程报告（真话 note，不假装跑完）', async () => {
+  const ch = mockChannel([{ text: '还在干。', toolCalls: [{ id: 'c', name: 'recall', args: { q: 'x' } }] }])
+  const tools = mockTools(() => ({ ok: true, note: 'ok' }))
+  const r = await runSubLoop({ channel: ch, tools, userText: '长活', maxRounds: 2 })
+  assert.equal(r.rounds, 2)
+  assert.match(r.note ?? '', /轮数到顶.*没跑完不假装跑完/)
+})
+
+test('M-C-1 ⑤：预算闸三挂点——每轮 preflight + record + checkTurn', async () => {
+  const ch = mockChannel([
+    { text: '干。', toolCalls: [{ id: 'c1', name: 'recall', args: {} }], usage: { input: 1000, output: 500 } },
+    { text: '完。', usage: { input: 1000, output: 500 } },
+  ])
+  const tools = mockTools(() => ({ ok: true }))
+  const g = gate({ turnLimit: 5_000 })
+  const r = await runSubLoop({ channel: ch, budgetGate: g, tools, userText: '查' })
+  assert.equal(r.ok, true)
+  assert.equal(g.rec.length, 2, '两轮都落 record（她的 token 一分不漏账）')
+  assert.equal(r.usage.input, 2000, '子循环 usage 累计')
+})
+
+test('M-C-1 ⑥：单日熔断传导——preflight 不 ok → ChannelError(BUDGET_TRIPPED)', async () => {
+  const ch = mockChannel([{ text: 'x' }])
+  const g = gate({ used: 30_000_000, limit: 25_000_000 })
+  await assert.rejects(
+    () => runSubLoop({ channel: ch, budgetGate: g, userText: '查' }),
+    (e) => e instanceof ChannelError && e.code === 'BUDGET_TRIPPED',
+  )
+})
+
+test('M-C-1 ⑦：目标缺 → 报错（子智能体要知道干什么）', async () => {
+  await assert.rejects(() => runSubLoop({ channel: mockChannel([]), userText: '' }), /目标.*缺/)
+})
