@@ -2636,6 +2636,7 @@ async function purgeTestBooks(testBooks) {
 
 async function loadBooks() {
   try {
+    const _nbS = document.getElementById('navbooks'); if (_nbS && !_nbS.querySelector('.nbrow')) _nbS.innerHTML = '<div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册中…（loadBooks 已触发）</div>';
     // 搜索（R9 D-4）：q 非空带 ?q=（服务端扫账算 hits）；无 q 走原字面（基线钉 fetch('/web/books') 字面量照旧成立）
     let res = null;
     if (bookQuery) res = await fetch(`/web/books?q=${encodeURIComponent(bookQuery)}`);
@@ -2779,6 +2780,7 @@ async function loadBooks() {
   } catch (e) {
     bookmenu.textContent = '';
     bookmenu.appendChild(el('div', 'hint', `壳连不上：${e && e.message ? e.message : e}`));
+    const _nbC = document.getElementById('navbooks'); if (_nbC) _nbC.innerHTML = '<div class="hint" style="color:#e6926f;padding:0 8px;">册树诊断：loadBooks 外层异常——' + esc(String((e && e.message) || e)) + '</div>';
   }
 }
 bookbox.addEventListener('toggle', () => { if (bookbox.open) loadBooks(); });
