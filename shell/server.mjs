@@ -509,6 +509,8 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   }
   const web = mountWeb({
     subtaskStore,
+    // Phase 10-A：网页派活 = 转发到 tools 的 sub_task async 分支（统一 alloc/persist，避免双 ID）
+    subTaskRunner: (args) => tools.runTool('sub_task', { ...args, mode: 'async' }),
   shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache,
   bridgeStatus: bridgeHost ? () => bridgeHost.status() : null,
   budgetStatus: () => budgetGate.status(),

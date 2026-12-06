@@ -1425,16 +1425,16 @@ function ensureGroupNames(gids) {
       const goal = String(body.goal ?? '').trim().slice(0, 4000)
       if (!goal) { sendJson(res, 400, { ok: false, error: '缺 goal（要派什么活）' }); return true }
       if (typeof subTaskRunner !== 'function') { sendJson(res, 503, { ok: false, error: '子循环未接线（旧壳进程？）——重启壳。' }); return true }
-      const id = subtaskStore ? subtaskStore.allocId() : 'sub-web-' + Date.now().toString(36)
-      const startedAt = Date.now()
       const readonly = body.readonly === true
       const sid = String(body.sid ?? '').slice(0, 120)
-      try { if (subtaskStore) subtaskStore.upsert({ id, status: 'running', goal, createdAt: startedAt, startedAt, sid, readonly, source: 'web' }) } catch { }
-      subTaskRunner({ goal, readonly, sid, subtaskId: id })
-        .then((r) => { try { if (subtaskStore) subtaskStore.upsert({ id, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - startedAt }) } catch { } })
-        .catch((e) => { try { if (subtaskStore) subtaskStore.upsert({ id, status: 'failed', error: String(e?.message ?? e).slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - startedAt }) } catch { } })
-      log('网页派子任务：' + id + '（' + goal.slice(0, 40) + '）')
-      sendJson(res, 202, { ok: true, taskId: id, status: 'running', note: '后台跑起来了——轨迹页/团队页看进度与结果（结果落 subtasks.json，真实返回值）' })
+      // 只转发：alloc/persist 由 tools 的 sub_task async 分支统一负责（避免双 ID）
+      try {
+        const receipt = await subTaskRunner({ goal, readonly, sid, mode: 'async' })
+        log('网页派子任务：' + String(receipt?.taskId ?? '?') + '（' + goal.slice(0, 40) + '）')
+        sendJson(res, 202, { ok: true, taskId: receipt?.taskId ?? null, status: 'running', note: receipt?.note ?? '后台跑起来了——轨迹页/团队页看进度与结果（结果落 subtasks.json，真实返回值）' })
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: '派活失败：' + String(err?.message ?? err).slice(0, 160) })
+      }
       return true
     }
     // ══ Phase 10-B 任务区间消耗（维护者批准：claim→done 区间的 usage 过滤，区间近似非独占）══
