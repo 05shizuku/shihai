@@ -664,6 +664,11 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #workview .wb-focus-body .f-body { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; }
   #workview .wb-focus-body .f-item { color:var(--text-secondary); font-size:12px; }
   #workview .wb-focus-body .f-doing { margin-top:12px; color:#A5B4FC; font-size:13px; }
+  /* Phase 9-OV 总览改系统监控（局部作用域——布局网格） */
+  #overview .ovsys-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+  #overview .ovsys-panel { min-width:0; padding:18px; background:var(--bg-panel); border:1px solid var(--border-default); border-radius:14px; }
+  #overview .ovsys-panel h3 { margin:0 0 14px; font-size:15px; color:var(--text-primary); font-weight:650; }
+  @media (max-width:760px) { #overview .ovsys-grid { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:1200px) { #workview .wb-shell, #workview .wb-layout { grid-template-columns:minmax(0,1fr) 280px; gap:12px; } #workview .wb-scroll { padding:16px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } #workview .wb-lower-grid { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:900px) { #workview .wb-shell, #workview .wb-layout { grid-template-columns:minmax(0,1fr); } #workview .wb-aside { position:static; max-height:none; overflow:visible; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
   @media (max-width:640px) { #workview .wb-scroll { padding:10px; } #workview .wb-panel { padding:13px; border-radius:11px; } #workview .wb-focus { padding:15px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } #workview .wb-metric { min-height:96px; padding:11px; } #workview .wb-metric-value { font-size:21px; } #workview .wb-aside { grid-template-columns:minmax(0,1fr); } #workview .wb-actions button { flex:1 1 calc(50% - 8px); } }
@@ -1112,7 +1117,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="ngt">指挥</div>
   <div class="ni" id="n-work" title="工作台（指挥中心首页——她此刻/今日/团队/正在发生/待办）"><span class="ic">◉</span><span class="nl">工作台</span></div>
   <div class="ngt">主控</div>
-  <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
+  <div class="ni" id="n-over" title="总览（系统健康监控：家族服务/模型通道/累计资源/会话册/系统诊断）"><span class="ic">◎</span><span class="nl">总览</span></div>
     <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">工作运行</div>
@@ -3638,65 +3643,60 @@ function closeAllPanels(exceptId) {
   });
 }
 async function renderOverview() {
+  // Phase 9-OV（维护者 2026-12-07）：总览 = 系统健康监控中心（不再做第二个工作台）
+  // 职责边界：工作台看「Amikar 当下与工作」，总览看「识海系统是否健康」。
+  // 已移除（与工作台重复）：任务总数/进行中/待认领/今日 Tokens 四卡、待办收件箱、最近完成、她的当下。
   const box = document.getElementById('ovbody');
   if (!box) return;
   const ds = deskStat || {};
-  const lf = lastFoot;
-  const body = lastBody && lastBody.readings ? lastBody : null;
-  // v2.0-1 总览升级（参考青云川「今日要点」四指标卡 + 待办收件箱 + 最近运行）——读 /web/inbox
-  let inbox = null;
-  try { const r = await fetch('/web/inbox'); const d = await r.json().catch(() => null); if (d && d.ok === true) inbox = d; } catch { /* 指标行缺省空——真话见底栏 */ }
-  const st = (inbox && inbox.stats) || {};
-  const todayTok = ds.todayToks ? (ds.todayToks).toLocaleString() : '—';
-  const metricRow = inbox
-    ? '<div class="ovcards">' +
-        `<div class="ovcard"><div class="ok">任务总数</div><div class="ov">${st.total ?? 0}</div><div class="os">排队 ${st.pending ?? 0} · 进行 ${st.inProgress ?? 0} · 完成 ${st.done ?? 0}</div></div>` +
-        `<div class="ovcard"><div class="ok">进行中</div><div class="ov">${(inbox.inProgress || []).length}</div><div class="os">她手上在干</div></div>` +
-        `<div class="ovcard"><div class="ok">待认领</div><div class="ov">${(inbox.awaitingClaim || []).length}</div><div class="os">等她或你认领</div></div>` +
-        `<div class="ovcard"><div class="ok">今日 TOKENS</div><div class="ov">${todayTok}</div><div class="os">${ds.todayCalls ? ds.todayCalls + ' 次调用' : '—'}</div></div>` +
-      '</div>' +
-      ((inbox.awaitingClaim || []).length || (inbox.inProgress || []).length
-        ? '<div class="ovsec"><div class="ovst">待办收件箱</div>' +
-            (inbox.awaitingClaim || []).slice(0, 5).map((t) => `<div class="skv"><span class="k">排队 ${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 36))}</span></div>`).join('') +
-            (inbox.inProgress || []).slice(0, 5).map((t) => `<div class="skv"><span class="k">进行 ${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 36))}</span></div>`).join('') +
-          '</div>'
-        : '') +
-      ((inbox.withReport || []).length
-        ? '<div class="ovsec"><div class="ovst">最近完成（带报告）</div>' +
-            (inbox.withReport || []).slice(0, 4).map((t) => `<div class="skv"><span class="k">${esc(t.id ?? '')}</span><span class="v">${esc((t.subject ?? '').slice(0, 30))} · ${esc(String(t.execution?.report ?? '').slice(0, 40))}</span></div>`).join('') +
-          '</div>'
-        : '')
-    : '';
-  const beat = body && body.heartbeat && body.heartbeat.ageMs != null ? (body.heartbeat.ageMs < 90000 ? `${Math.max(1, Math.round(body.heartbeat.ageMs / 1000))}s 前` : `${Math.round(body.heartbeat.ageMs / 60000)}m 前`) : '—';
-  const cards =
-    `<div class="ovcard"><div class="ovt">家族</div>` +
-      `<div class="skv"><span class="k"><span class="sdot ${lf.shell === null ? '' : (lf.shell ? 'ok' : 'bad')}"></span>壳</span><span class="v">${lf.shell === null ? '…' : (lf.shell ? '健康' : '有恙')}</span></div>` +
-      `<div class="skv"><span class="k"><span class="sdot ${lf.svc === 'ok' ? 'ok' : (lf.svc === 'bad' ? 'bad' : '')}"></span>服务 12741</span><span class="v">${lf.svc === null ? '…' : (lf.svc === 'bad' ? '不在' : (lf.svc === 'ok' ? '在役' : '接管监视'))}</span></div>` +
-      `<div class="skv"><span class="k"><span class="sdot ${lf.bridge === null ? '' : (lf.bridge.running ? 'ok' : 'bad')}"></span>桥</span><span class="v">${lf.bridge === null ? '…' : (lf.bridge.running ? `在役 · 挂起 ${lf.bridge.pending}` : '停机')}</span></div>` +
-    `</div>` +
-    `<div class="ovcard"><div class="ovt">消耗</div>` +
-      `<div class="skv"><span class="k">今日</span><span class="v">${(ds.todayCalls || ds.todayToks) ? `${ds.todayCalls} 次 · ${(ds.todayToks || 0).toLocaleString()} tok` : '—'}</span></div>` +
-      `<div class="skv"><span class="k">累计</span><span class="v">${ds.totalCalls ? `${ds.totalCalls} 次 · ${(ds.totalTok || 0).toLocaleString()} tok` : '—'}</span></div>` +
-      `<div class="skv"><span class="k">上下文</span><span class="v">${ds.ctxPct != null ? ds.ctxPct + '%' : '—'}</span></div>` +
-      `<div class="skv"><span class="k">主力</span><span class="v">${ds.primaryName ? esc(ds.primaryName) + (ds.primaryLat != null ? ` · ${ds.primaryLat}ms` : '') : '—'}</span></div>` +
-    `</div>` +
-    `<div class="ovcard"><div class="ovt">她的当下</div>` +
-      (body
-        ? sideBar('饥饿', body.readings.hunger / 100, '#e17055', num(body.readings.hunger, 0)) +
-          sideBar('精力', body.readings.energy / 100, '#00b894', num(body.readings.energy, 0)) +
-          sideBar('心情', (Number(body.readings.mood) + 100) / 200, Number(body.readings.mood) >= 0 ? '#6c5ce7' : '#0984e3', num(body.readings.mood, 0)) +
-          sideBar('烦躁', body.readings.anger / 100, '#ff7675', num(body.readings.anger, 0)) +
-          sideBar('低落', body.readings.sadness / 100, '#74b9ff', num(body.readings.sadness, 0)) +
-          `<div class="skv"><span class="k">心跳</span><span class="v">${esc(beat)}</span></div>`
-        : `<div class="hint" style="font-size:11px;color:var(--dim)">身体没起来（真话，不假装）。</div>`) +
-    `</div>` +
-    `<div class="ovcard"><div class="ovt">会话册</div>` +
-      `<div class="skv"><span class="k">当前册</span><span class="v">${ds.bookLines != null ? ds.bookLines + ' 行' : '—'}</span></div>` +
-      `<div class="skv"><span class="k">册列表</span><span class="v">顶栏册名 ▾（切走的随时切回）</span></div>` +
-    `</div>`;
-  // A2-3 错误态可见性（授权项）：inbox 不可用时任务统计如实提示，不静默消失
-  const inboxErr = (inbox === null) ? '<div class="ovcards"><div class="ovcard"><div class="ok">任务统计</div><div class="os" style="color:var(--status-warning);">收件箱暂不可用（/web/inbox）——数据缺失如实提示；底栏状态仍为真实来源。</div></div></div>' : '';
-  box.innerHTML = inboxErr + metricRow + `<div class="ovgrid">${cards}</div>`;
+  const lf = lastFoot || {};
+  const diag = [];
+  if (lf.shell === false) diag.push('壳：有恙（12742 无响应）');
+  if (lf.svc === 'bad') diag.push('识海服务 12741：不在');
+  if (lf.bridge && lf.bridge.running === false) diag.push('桥：停机');
+  let inboxOk = null;
+  try { const r = await fetch('/web/inbox'); const d = await r.json().catch(() => null); inboxOk = Boolean(d && d.ok === true); } catch { inboxOk = false; }
+  if (inboxOk === false) diag.push('数据读取：/web/inbox 不可用（任务阅读面受影响，工作台会显示该区错误）');
+  const books = (lastBooksData && lastBooksData.books) ? lastBooksData.books : null;
+
+  const panel = (title, inner) => '<div class="ovsys-panel"><h3>' + esc(title) + '</h3>' + inner + '</div>';
+  const kv = (k, v, cls) => '<div class="skv"><span class="k">' + k + '</span><span class="v' + (cls ? ' ' + cls : '') + '">' + v + '</span></div>'; // k/v 均为本函数内的常量或已转义值（含 sdot 状态点 HTML）
+
+  // ① 家族 · 服务健康（保留原有三灯真话）
+  const family = panel('家族 · 服务健康',
+    kv('<span class="sdot ' + (lf.shell === null ? '' : (lf.shell ? 'ok' : 'bad')) + '"></span>壳 12742', lf.shell === null ? '…' : (lf.shell ? '健康' : '有恙')) +
+    kv('<span class="sdot ' + (lf.svc === 'ok' ? 'ok' : (lf.svc === 'bad' ? 'bad' : '')) + '"></span>服务 12741', lf.svc === null ? '…' : (lf.svc === 'bad' ? '不在' : (lf.svc === 'ok' ? '在役' : '接管监视'))) +
+    kv('<span class="sdot ' + (lf.bridge === null || lf.bridge === undefined ? '' : (lf.bridge.running ? 'ok' : 'bad')) + '"></span>桥', lf.bridge === null || lf.bridge === undefined ? '…' : (lf.bridge.running ? '在役 · 挂起 ' + (lf.bridge.pending ?? 0) : '停机')));
+
+  // ② 模型通道（系统级：主力/延迟/今日通道级调用——不显示业务 Token）
+  const channel = panel('模型通道',
+    kv('主力通道', ds.primaryName ? esc(ds.primaryName) + (ds.primaryLat != null ? ' · ' + ds.primaryLat + 'ms' : '') : '—') +
+    kv('今日调用', ds.todayCalls ? ds.todayCalls + ' 次' : '—') +
+    '<div class="hint" style="font-size:11px;color:var(--text-muted);margin-top:8px;">切通道/换 key 在「设置 → 识海能力 → 通道仪表盘」（先测后写，热生效）</div>');
+
+  // ③ 系统资源（累计口径——与工作台的「今日」区分）
+  const usage = panel('系统资源（累计）',
+    kv('累计调用', ds.totalCalls ? ds.totalCalls + ' 次' : '—') +
+    kv('累计 Token', ds.totalTok ? (ds.totalTok).toLocaleString() : '—') +
+    kv('当前上下文', ds.ctxPct != null ? ds.ctxPct + '%' : '—') +
+    kv('今日调用', ds.todayCalls ? ds.todayCalls + ' 次' : '—'));
+
+  // ④ 会话册（真实册列表）
+  const booksPanel = panel('会话册',
+    kv('当前册', ds.bookLines != null ? ds.bookLines + ' 行' : '—') +
+    (books && books.length
+      ? books.slice(0, 6).map((b) => kv(String(b.label ?? b.sid ?? '').slice(0, 24), String(b.total ?? 0) + ' 行')).join('')
+      : '<div class="hint" style="font-size:11px;color:var(--text-muted);">册列表读不到（真话）</div>'));
+
+  // ⑤ 系统诊断（只汇总真实异常；无异常如实说无异常）
+  const diagPanel = panel('系统诊断',
+    diag.length
+      ? diag.map((x) => '<div class="skv"><span class="k" style="color:var(--status-warning);">⚠</span><span class="v">' + esc(x) + '</span></div>').join('')
+      : '<div class="hint" style="font-size:12px;color:var(--status-success);">未发现异常（三灯真话 + 数据端点可读）。</div>');
+
+  box.innerHTML =
+    '<div class="ovsys-grid">' + family + channel + usage + booksPanel + diagPanel + '</div>' +
+    '<div class="hint" style="font-size:10.5px;color:var(--text-muted);margin-top:10px;">总览 = 系统健康监控（累计口径）；她的当下与今日工作 → 工作台。</div>';
 }
 // v2.0 视图 tabs（对齐青云川顶部 tabs 条）：统一切换器——入口点击与 tabs 点击共用同一套视图状态
 function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（曾因 settings/memory 未纳入互斥导致开一次就关不掉）
