@@ -896,7 +896,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
           if (stt.size > 8 * 1024 * 1024) return clampReceipt('readFile', { ok: false, note: '拒绝：文件 ' + stt.size + ' 字节超过 8MB 上限（真话）——用 listDir 定位后告诉我需要哪一段，或请我加按行/按段读。' })
           const full = fsMod.readFileSync(g.abs, 'utf8')
           const offset = Math.max(0, Number(args?.offset) || 0)
-          const CAP = 20000
+          const CAP = 12000 // N5：>16KB 字节的回执会 spill 膨胀——单次读小一点，续读多一次
           const part = full.slice(offset, offset + CAP)
           return clampReceipt('readFile', { ok: true, path: g.abs, totalChars: full.length, offset, text: part, note: 'UTF-8 文本（' + part.length + '/' + full.length + ' 字）。' + (full.length > offset + CAP ? '还有后续——传 offset=' + (offset + CAP) + ' 续读。' : '已读完。') })
         } catch (err) {
@@ -933,8 +933,14 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         const stq = subtaskStore && typeof subtaskStore.stats === 'function' ? subtaskStore.stats() : null
         if (stq && Number(stq.running) >= 6) return clampReceipt('sub_task', { ok: false, note: '并发上限：已有 ' + stq.running + ' 个子任务在跑（上限 6）——等它们完成再派（真话，不假装排队）。' })
       } catch { /* 统计读不出就不拦 */ }
-      const taskId = allocSubtaskId()
-      const createdAt = Date.now()
+      let taskId = ''
+      let createdAt = 0
+      try {
+        taskId = allocSubtaskId()
+        createdAt = Date.now()
+      } catch (err) {
+        return clampReceipt('sub_task', { ok: false, note: '派活失败（ID 分配/落盘异常，真话）：' + String(err?.message ?? err).slice(0, 120) })
+      } // N4：alloc 曾在无守卫路径——盘写异常把整轮抛成 LOOP_THREW
       persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
       const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
       subTasks.set(taskId, entry)
@@ -962,8 +968,13 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   if (name === 'sub_status') {
     if (args?.taskId) {
       const e = subTasks.get(String(args.taskId))
+      // M2b（评审 NOTE）：Map 剪枝/重启前的 id 回退持久化层（subtasks.json 还看得见就别装瞎）
+      if (!e && subtaskStore && typeof subtaskStore.get === 'function') {
+        const rec = subtaskStore.get(String(args.taskId))
+        if (rec) e = { id: rec.id, status: rec.status === 'completed' ? 'done' : rec.status, goal: rec.goal, startedAt: rec.startedAt, report: rec.report, error: rec.error, rounds: rec.rounds }
+      }
       if (!e) return clampReceipt('sub_status', { ok: false, note: `没有这个后台子任务：${String(args.taskId).slice(0, 40)}` })
-      const out = { ok: true, taskId: e.id, status: e.status, goal: e.goal, startedAt: e.startedAt }
+      const out = { ok: true, taskId: e.id, status: e.status, goal: e.goal, startedAt: e.startedAt, elapsedMs: Date.now() - (Number(e.startedAt) || Date.now()) } // N6：running 也给时长（schema 承诺过）
       if (e.status === 'done') { out.report = e.report; out.rounds = e.rounds }
       if (e.status === 'failed') out.error = e.error
       return clampReceipt('sub_status', out)
