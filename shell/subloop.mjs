@@ -19,6 +19,9 @@ import { ChannelError } from './model-channel.mjs'
 
 export const SUBLOOP_DEFAULTS = { maxRounds: 6, maxRoundsLimit: 12 }
 
+// 只读白名单（维护者实测暴露的 readonly 缺陷修复）：readonly 放行读类，写/执行类不进场
+const READONLY_ALLOW = new Set(['look', 'readDoc', 'winRead', 'recall', 'sub_status'])
+
 /**
  * runSubLoop({ channel, budgetGate, tools, systemText, userText, maxRounds, readonly, log, now })
  *   channel：model-channel 实例（call({ messages, system, tools }) → { text, toolCalls, usage, … }）；
@@ -45,6 +48,12 @@ export async function runSubLoop({
   const rounds = Math.min(SUBLOOP_DEFAULTS.maxRoundsLimit, Math.max(1, Math.floor(Number(maxRounds) || SUBLOOP_DEFAULTS.maxRounds)))
   const deadline = now() + Math.max(10_000, Math.floor(Number(wallClockMs) || 300_000))
   const messages = [{ role: 'user', content: String(userText) }]
+  // 维护者实测实锤修：channel.call 的 tools 参数是 **模型 schema 数组**（不是 createTools 实例）——
+  // 此前直接传实例，模型看不到工具清单 → toolCalls 恒 0（子智能体只能空谈）。readonly 时只给读类 schema。
+  const allSchema = tools && typeof tools.listTools === 'function' ? tools.listTools() : Array.isArray(tools) ? tools : []
+  const toolSchema = readonly
+    ? allSchema.filter((s) => READONLY_ALLOW.has(s?.name) || s?.name === 'task_card')
+    : allSchema
   const system = String(systemText ?? '').trim()
   const usageTotal = { input: 0, output: 0 }
   let toolCallCount = 0
@@ -59,7 +68,7 @@ export async function runSubLoop({
       const pf = budgetGate.preflight(now())
       if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' })
     }
-    const result = await channel.call({ system, history: messages, tools }) // 修（她实测实锤）：channel.call 契约是 {system, history, tools}——此前传 messages 致 history.map 崩「history is not iterable」；sub_task 从落地即坏，mock 测试（自收 {messages}）掩盖了参数名错误
+    const result = await channel.call({ system, history: messages, tools: toolSchema }) // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
@@ -83,7 +92,16 @@ export async function runSubLoop({
       toolCallCount += 1
       let receipt
       if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
-      else if (readonly) receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）。' }
+      else if (readonly) {
+        // 维护者实测实锤修：readonly 只拒写/执行类，读类放行（此前全拒→子智能体连文件都读不了）
+        const nm = String(tc?.name ?? '')
+        const isRead = READONLY_ALLOW.has(nm) || (nm === 'task_card' && String(tc?.args?.action ?? '') === 'list')
+        if (isRead) {
+          try { receipt = await tools.runTool(nm, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
+        } else {
+          receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）；读类可用：' + [...READONLY_ALLOW].join('/') }
+        }
+      }
       else {
         try { receipt = await tools.runTool(tc.name, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
       }
