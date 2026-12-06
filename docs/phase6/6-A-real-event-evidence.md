@@ -25,6 +25,25 @@
 
 **因此**：通过 `/chat` 发出的指令，她只能用壳的 5 个工具——**物理上无法创建 teammate**。她的「16 轮上限」是真在干活（读文档/分析），但工具面里没有团队能力。
 
+## 二·五、采集过程中的编码事故（如实记录，非产品 bug）
+
+**首次发送时中文全部变成 `?`**（YG 截图实证：册名「?Phase 6-A ??????...」、消息体全问号）。根因：**PowerShell 5.1 的 `Invoke-RestMethod` 默认用非 UTF-8 编码发送 body**——测试脚本的问题，不是页面/壳的问题（页面 fetch 原生 UTF-8，正常）。
+
+**修复**：发中文 body 必须
+```powershell
+$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+Invoke-RestMethod -ContentType 'application/json; charset=utf-8' -Body $bytes
+```
+修复后重发，**她确认「重发的采集指令我这儿是完整可读的」**（中文完整入账）。
+
+**次生问题**：乱码那一轮破坏了她的工具调用配对历史，下一轮报
+`INVALID_REQUEST: An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'`
+——该轮未回上；后续新消息恢复正常（对话状态机自来修复）。
+
+**清理**：乱码测试落进了 `web-solo` 册（/chat 缺省 scene=solo 的册），已用 `POST /web/books/delete` 移入 .trash（30 天后真删），册列表恢复 5 册干净。
+
+**附带确认**：`/chat` 不带 scene 时落 `web-solo` 册（页面默认册是 `web-private-companion`）——后续测试消息需显式指定目标册。
+
 ## 三、按蓝图的判定
 
 > 「如果当前会话没有原生团队能力，或 Amikar 无法创建 teammate，停止本阶段，不要通过安装 profile 绕过。」
