@@ -955,6 +955,49 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
     border-radius: 999px; padding: 9px 20px; transition: .18s ease;
   }
   #memoryview #mem-save:hover { filter: brightness(1.12); }
+
+  /* ═══════════════════════════════════════════════════════════════════
+     Phase 3 三栏布局与响应式（v4.0 施工总图 · 2026-12-06）
+     边界：只追加媒体查询；不改导航 JS/不改用户保存状态/不改业务接口
+     1200：压缩右栏与卡片；900：右栏抽屉化 + 双栏列表改单列；640：单列内容
+     ═══════════════════════════════════════════════════════════════════ */
+  @media (max-width: 1200px) {
+    :root { --side-w: 260px; }
+    #tasksview .tlist, #tracesview .rlist { width: min(38%, 360px); }
+    #teamview .tvside { width: 240px; }
+    #overview .ovcards { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 900px) {
+    /* 右栏抽屉化：默认隐藏，side-open 时浮层覆盖（不改 sidebtn 状态语义） */
+    :root { --side-w: 0px; } /* 浮层不占位（JS 拖拽的内联变量优先于此处，故下面对视图直接覆盖 right） */
+    #flow, #tasksview, #tracesview, #teamview, #settingsview, #memoryview, #starview { right: 0; }
+    #side { display: none; }
+    body.side-open #side {
+      display: flex; position: fixed; right: 0; top: 44px; bottom: 22px;
+      width: min(300px, 80vw); z-index: 30; box-shadow: var(--shadow-card);
+    }
+    /* 任务卡/轨迹：双栏改上下单列（列表在上、详情在下），内容不隐藏 */
+    #tasksview, #tracesview { flex-direction: column; }
+    #tasksview .tlist, #tracesview .rlist {
+      width: 100%; max-height: 45%; border-right: none;
+      border-bottom: 1px solid var(--border-default);
+    }
+    #tasksview .tdetail, #tracesview .rdetail { padding: 14px; }
+    /* 团队页：右侧上下文改为下置纵向 */
+    #teamview .tvwrap { flex-direction: column; }
+    #teamview .tvside { width: 100%; border-left: none; border-top: 1px solid var(--border-default); }
+    /* 记忆/设置：单列占满 */
+    #settingsview .setnav { width: 160px; }
+  }
+  @media (max-width: 640px) {
+    #tasksview .tlist, #tracesview .rlist { max-height: 50%; }
+    #settingsview { display: block; overflow-y: auto; }
+    #settingsview .setnav { width: 100%; border-right: none; border-bottom: 1px solid var(--border-default); display: flex; gap: 4px; overflow-x: auto; padding: 8px; }
+    #settingsview .setnav .sn { white-space: nowrap; margin-bottom: 0; }
+    #settingsview .setbody { padding: 12px 14px 40px; }
+    #overview .ovcards { grid-template-columns: 1fr 1fr; }
+    #teamview .tvcards, #teamview .board { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body class="has-nav">
