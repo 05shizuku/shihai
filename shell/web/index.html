@@ -720,6 +720,48 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   }
   #settingsview input:focus { outline: none; border-color: rgba(99, 102, 241, .6); }
   #settingsview input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--acc); }
+  /* ═══════════════════════════════════════════════════════════════════
+     A-1a 设置页组件对齐（Amikar Design System v1.0 · 2026-12-06 维护者授权）
+     边界：只作用于 #settingsview（不动 memoryview/overview/tasksview/tracesview）
+     方式：只追加覆盖，不删改既有规则——回滚 = 删本块
+     改动选择器：.sgroup/.sgt/.srow/.sk/.snote/input[number|text|checkbox]/.setnav/.sn/#set-save
+     ═══════════════════════════════════════════════════════════════════ */
+  #settingsview .sgroup {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-card);
+    padding: 20px;
+    margin-bottom: 16px;
+    max-width: 880px;
+  }
+  #settingsview .sgt {
+    font-size: 16px; font-weight: 650; letter-spacing: 0;
+    color: var(--text-primary); margin-bottom: 16px;
+  }
+  #settingsview .srow { gap: 16px; margin-bottom: 16px; }
+  #settingsview .srow .sk { width: 200px; font-size: 13px; color: var(--text-primary); padding-top: 8px; }
+  #settingsview .snote { font-size: 12px; color: var(--text-muted); line-height: 1.55; }
+  #settingsview .srow .sv .snote { flex-basis: 100%; }
+  #settingsview input[type=number], #settingsview input[type=text] {
+    background: var(--bg-input); border: 1px solid var(--border-default);
+    border-radius: var(--r-sm); color: var(--text-primary);
+    padding: 8px 12px; width: 170px; font-size: 13px; transition: .18s ease;
+  }
+  #settingsview input[type=number]:focus, #settingsview input[type=text]:focus {
+    border-color: var(--brand-primary); box-shadow: var(--shadow-glow); outline: none;
+  }
+  #settingsview input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brand-primary); }
+  #settingsview .setnav { background: var(--bg-sidebar); border-right: 1px solid var(--border-default); }
+  #settingsview .setnav .sn { font-size: 13px; padding: 9px 12px; border-radius: var(--r-sm); color: var(--text-secondary); }
+  #settingsview .setnav .sn.on { background: rgba(99, 102, 241, .18); color: #fff; box-shadow: inset 2px 0 0 var(--brand-primary); }
+  #settingsview #set-save {
+    border: none; color: #fff;
+    background: linear-gradient(110deg, #8B5CF6, #4F6BFA);
+    box-shadow: var(--shadow-glow);
+    border-radius: 999px; padding: 9px 20px; transition: .18s ease;
+  }
+  #settingsview #set-save:hover { filter: brightness(1.12); }
   #settingsview .snote { font-size: 10.5px; color: var(--dim); line-height: 1.5; }
   #settingsview .sbtn { margin-top: 4px; }
   /* 记忆页 */
