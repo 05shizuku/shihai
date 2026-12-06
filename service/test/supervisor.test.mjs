@@ -120,3 +120,73 @@ test('监督器④：stop 停全家（owned 子进程被杀，exit 事件如实�
   const after = sup.status()
   assert.ok(after.every((s) => !s.alive), 'stop 后无在役 child（不重启——停机语义）')
 })
+
+test('监督器⑤（M-B-2）：重启风暴熔断——升级退避档内仍快退达限停止重启（分层语义）', async () => {
+  const logs = []
+  let spawns = 0
+  const sup = createSupervisor({
+    children: [{
+      name: '风暴娃',
+      healthy: async () => false,
+      spawn: () => { spawns += 1; return dyingChild(100) },
+    }],
+    log: (m) => logs.push(m),
+    now: () => Date.now(),
+    restartDelayMs: 80,
+    fastExitMs: 500,
+    fastRestartLimit: 2,  // 第 2 次快退起进升级档
+    escalatedDelayMs: 120,
+    stormWindowMs: 5_000,
+    stormLimit: 2,        // 升级档内再闪退 2 次（累计 3）→ 停
+    stormResumeMs: 5_000, // 测试期内不恢复（只验停止）
+    monitorPollMs: 10_000,
+    healthWaitMs: 200,
+  })
+  sup.start()
+  await sleep(1000) // 3 轮快退（100ms 寿命 + 80/120ms 间隔）→ 升级档内第 2 次 → 风暴停止
+  sup.stop()
+  await sleep(50)
+  assert.ok(logs.some((m) => m.includes('升级退避')), '先走升级退避（分层：风暴是升级救不了才停）')
+  assert.ok(logs.some((m) => m.includes('重启风暴熔断')), '风暴熔断告警在场（日志可证）')
+  const st1 = sup.status()[0]
+  assert.ok(st1.storm, 'status 带 storm 标注（family-status 高优告警面数据源）')
+  const frozen = spawns
+  await sleep(300) // 风暴停止期：不再拉起
+  assert.equal(spawns, frozen, '风暴停止期不再自动重启')
+})
+
+test('监督器⑥（M-B-3）：RSS 超阈值且连续上升 → 按 PID 精确杀走重启管道', async () => {
+  const logs = []
+  let rss = 1_600_000_000 // 直接超阈值
+  let spawns = 0
+  let killed = 0
+  const sup = createSupervisor({
+    children: [{
+      name: '内存娃',
+      healthy: async () => false,
+      rssBytes: async () => { rss += 50_000_000; return rss }, // 连续上升且超 1.5GB
+      spawn: () => {
+        spawns += 1
+        const c = aliveChild()
+        c.on('exit', () => { killed += 1 })
+        return c
+      },
+    }],
+    log: (m) => logs.push(m),
+    now: () => Date.now(),
+    restartDelayMs: 100,
+    fastExitMs: 500,
+    monitorPollMs: 10_000,
+    healthWaitMs: 200,
+    rssPollMs: 120,
+    rssMaxBytes: 1_500_000_000,
+    rssRiseStreak: 2,
+  })
+  sup.start()
+  await sleep(900) // 两拍 RSS 上升（120ms×2）→ 触发精确杀
+  sup.stop()
+  await sleep(100)
+  assert.ok(logs.some((m) => m.includes('安全重启')), 'RSS 阈值安全重启告警在场（日志可证）')
+  assert.ok(killed >= 1, '超阈值连续上升 → child 被精确杀（exit 在场）')
+  assert.ok(logs.every((m) => !m.includes('taskkill /IM')), '零按进程名杀（红线合规——按 PID）')
+})

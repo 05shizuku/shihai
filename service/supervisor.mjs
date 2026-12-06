@@ -49,11 +49,19 @@ export function createSupervisor({
   escalatedDelayMs = 60_000,
   monitorPollMs = 15_000,
   healthWaitMs = 30_000,
+  // M-B-2 重启风暴熔断（任务书 §3.1.4）：短窗连续闪退达限 → 停止自动重启 + 高优告警，跨窗试探恢复
+  stormWindowMs = 300_000,
+  stormLimit = 3,
+  stormResumeMs = 300_000,
+  // M-B-3 RSS 阈值平滑重启（任务书 §3.1.4）：超阈值且连续上升 → 按 PID 精确杀走既有重启管道
+  rssPollMs = 60_000,
+  rssMaxBytes = 1_500_000_000,
+  rssRiseStreak = 2,
 } = {}) {
   if (!Array.isArray(children) || children.length === 0) {
     throw new Error('监督器：children 缺失或为空——没有可看护的进程。')
   }
-  const st = new Map() // name -> { spec, child, startedAt, fastRestarts, mode: 'owned' | 'adopted' }
+  const st = new Map() // name -> { spec, child, startedAt, fastRestarts, crashTimes, storm, rssLast, rssStreak, mode }
   const monitors = new Set() // 所有挂起的定时器句柄（stop 清）
   let stopping = false
   let started = false
@@ -70,16 +78,45 @@ export function createSupervisor({
       return
     }
     const startedAt = now()
-    const fastRestarts = st.get(spec.name)?.fastRestarts ?? 0
-    st.set(spec.name, { spec, child, startedAt, fastRestarts, mode: 'owned' })
+    const prev = st.get(spec.name) ?? {}
+    st.set(spec.name, {
+      spec, child, startedAt, mode: 'owned',
+      fastRestarts: prev.fastRestarts ?? 0,
+      crashTimes: prev.crashTimes ?? [], // M-B-2：窗口计数跨重启延续（曾在此丢失 → fr 永远=1，风暴永不触发）
+      storm: prev.storm ?? null,
+      rssLast: prev.rssLast ?? 0, rssStreak: prev.rssStreak ?? 0,
+    })
     child.on('exit', (code) => {
       const r = st.get(spec.name)
       if (stopping || !r || r.child !== child) return // 停机中/被新实例顶掉：不重复处理
       const life = now() - startedAt
-      const fr = life < fastExitMs ? r.fastRestarts + 1 : 0
+      const fast = life < fastExitMs
+      // M-B-2 风暴窗记账（只记快退；窗外快退不计——窗口滚动）
+      const wins = fast ? (r.crashTimes ?? []).filter((t0) => now() - t0 < stormWindowMs) : []
+      if (fast) wins.push(now())
+      const fr = fast ? wins.length : 0
+      // M-B-2 风暴熔断（语义分层）：升级退避档内**仍**连续快退 stormLimit 次 = 升级也救不了 → 停。
+      // （风暴与升级退避分层：快退 1..fastRestartLimit-1 正常重启；fastRestartLimit 起升级退避仍重试；
+      //   升级档内再闪退 stormLimit 次 → 停止自动重启 + 高优告警 + 挂跨窗试探恢复。）
+      const escalatedStrikes = fr >= fastRestartLimit ? fr - fastRestartLimit + 1 : 0
+      if (fast && escalatedStrikes >= stormLimit) {
+        log(`监督器：⚠⚠ ${spec.name} 重启风暴熔断（升级退避档内仍连续快退 ${escalatedStrikes} 次，累计 ${fr} 次）——停止自动重启，转高优告警（family-status.json 已标注）；${Math.round(stormResumeMs / 1000)}s 后跨窗试探恢复。维护者请查子进程日志定位死因。`)
+        st.set(spec.name, { ...r, child: null, fastRestarts: fr, crashTimes: wins, storm: { since: now(), count: fr } })
+        const t = setTimeout(() => {
+          monitors.delete(t)
+          if (stopping) return
+          const r2 = st.get(spec.name)
+          if (!r2 || !r2.storm) return // 已被人工干预/新实例顶掉
+          log(`监督器：${spec.name} 风暴窗已过（${Math.round(stormResumeMs / 1000)}s）——跨窗试探恢复重启。`)
+          st.set(spec.name, { ...r2, storm: null, crashTimes: [], fastRestarts: 0 })
+          spawnChild(spec)
+        }, stormResumeMs)
+        monitors.add(t)
+        return
+      }
       const delay = fr >= fastRestartLimit ? escalatedDelayMs : restartDelayMs
       log(`监督器：${spec.name} 退出（code=${code}，存活 ${Math.round(life / 1000)}s，连续快退 ${fr}）——${Math.round(delay / 1000)}s 后重启${fr >= fastRestartLimit ? '（升级退避）' : ''}。`)
-      st.set(spec.name, { ...r, child: null, fastRestarts: fr })
+      st.set(spec.name, { ...r, child: null, fastRestarts: fr, crashTimes: wins })
       const t = setTimeout(() => {
         monitors.delete(t)
         if (!stopping) spawnChild(spec)
@@ -155,6 +192,7 @@ export function createSupervisor({
       }
       spawnChild(spec)
     }
+    startRssWatch() // M-B-3：内存阈值巡检与进程监督同起
   }
 
   function stop() {
@@ -169,12 +207,66 @@ export function createSupervisor({
     }
   }
 
+  /** M-B-3 RSS 巡检（进程层自愈·内存阈值）：周期采 owned child RSS，超阈值且连续上升 →
+   *  按 PID 精确杀（child.kill()——零按进程名，红线合规），exit 走既有重启管道（寿命长 fr=0 不入风暴）。
+   *  RSS 采集：spec.rssBytes 可选注入口（测试/自定义）；缺省 Windows tasklist CSV 解析（采不到真话跳过）。 */
+  function startRssWatch() {
+    const readRss = async (r) => {
+      if (typeof r.spec.rssBytes === 'function') {
+        try { return await r.spec.rssBytes() } catch { return null }
+      }
+      if (!r.child?.pid || r.child.exitCode != null) return null
+      if (process.platform !== 'win32') return null
+      return new Promise((resolve) => {
+        let p
+        try { p = spawn('tasklist', ['/FI', `PID eq ${r.child.pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }) } catch { return resolve(null) }
+        let out = ''
+        p.stdout?.on('data', (d) => { out += String(d) })
+        p.on('exit', () => {
+          try {
+            const m = out.match(/"(\d+)\s*K"/) // CSV 末列 WorkingSet（"xx,xxx K"）
+            if (!m) return resolve(null)
+            resolve(parseInt(m[1].replace(/[^\d]/g, ''), 10) * 1024)
+          } catch { resolve(null) }
+        })
+        p.on('error', () => resolve(null))
+      })
+    }
+    const tick = async () => {
+      if (stopping) return
+      try {
+        for (const [name, r] of st) {
+          if (r.mode !== 'owned' || !r.child) continue
+          const bytes = await readRss(r)
+          if (!bytes || bytes <= 0) continue
+          const rising = (r.rssLast ?? 0) > 0 && bytes > r.rssLast
+          const streak = rising ? (r.rssStreak ?? 0) + 1 : 0
+          st.set(name, { ...r, rssLast: bytes, rssStreak: streak })
+          if (bytes > rssMaxBytes && streak >= rssRiseStreak) {
+            log(`监督器：⚠ ${name} RSS ${Math.round(bytes / 1024 / 1024)}MB 超阈值（${Math.round(rssMaxBytes / 1024 / 1024)}MB）且连续 ${streak} 拍上升——安全重启（按 PID ${r.child.pid} 精确杀，走重启管道，零僵尸）。`)
+            try { r.child.kill() } catch { /* 已死就算了 */ }
+          } else if (bytes > rssMaxBytes) {
+            log(`监督器：${name} RSS ${Math.round(bytes / 1024 / 1024)}MB 超阈值（上升 ${streak}/${rssRiseStreak} 拍）——观察中。`)
+          }
+        }
+      } catch { /* 巡检单拍失败不打扰（下一拍再来） */ }
+      const t = setTimeout(tick, rssPollMs)
+      monitors.add(t)
+    }
+    const t = setTimeout(tick, rssPollMs)
+    monitors.add(t)
+  }
+
   function status() {
     const out = []
     for (const [name, r] of st) {
       // R11：adopted（接管监视）没有子进程句柄——alive=null（健康由轮询说了算，不算死）
       const alive = r.mode === 'adopted' ? null : Boolean(r.child && r.child.exitCode == null && r.child.killed !== true)
-      out.push({ name, mode: r.mode, alive, pid: r.child?.pid ?? null, fastRestarts: r.fastRestarts ?? 0 })
+      out.push({
+        name, mode: r.mode, alive, pid: r.child?.pid ?? null, fastRestarts: r.fastRestarts ?? 0,
+        storm: r.storm ?? null, // M-B-2 风暴标注（family-status.json 透传 → /web/family 高优告警面）
+        rssMB: r.rssLast ? Math.round(r.rssLast / 1024 / 1024) : null, // M-B-3 最近一次 RSS
+      })
     }
     return out
   }
