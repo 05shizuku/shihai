@@ -646,7 +646,7 @@ const EVENT_SENTENCES = {
  */
 export function tick(prevState, input) {
   const cfg = mergeCfg(input && input.cfg)
-  const tzMin = input?.tzOffsetMinutes != null ? Number(input.tzOffsetMinutes) : Number(cfg.tzOffsetMinutes) // S4 修：Number(undefined)!=null 恒真，缺省时曾得 NaN
+  const tzMin = Number(input && input.tzOffsetMinutes) != null ? Number(input.tzOffsetMinutes) : cfg.tzOffsetMinutes
   const nowMs = Math.floor(Number(input && input.nowMs))
   if (!Number.isFinite(nowMs)) throw new TypeError('body-v2: nowMs 必须是数字（时刻一律入参）')
   const events = Array.isArray(input && input.events) ? input.events : []

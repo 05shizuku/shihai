@@ -141,8 +141,7 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
       out.push(m)
       open = new Map(m.toolCalls.map((tc) => [String(tc?.id ?? ''), String(tc?.name ?? '')]))
     } else if (m.role === 'tool_result') {
-      if (!open || !open.has(String(m.toolCallId ?? ''))) continue // H3 修：孤儿 tool_result（前导 assistant 已折叠）——丢弃（上下文在摘要），留着连环 400
-      open.delete(String(m.toolCallId ?? ''))
+      if (open) open.delete(String(m.toolCallId ?? ''))
       out.push(m)
     } else {
       closeOpen()
@@ -285,7 +284,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         let result
         try {
           if (budgetGate) { const pf = budgetGate.preflight(now()); if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' }); } // M2.5 熔断闸：每次模型调用前 preflight（跨日重置/80% 预警/100% 拒绝）
-          result = await channel.call({ system: asm.system, history: m.history, tools: (toolRounds >= budget && autoContinued) ? [] : toolsSchema, prefer }) // M6 修：续轮标记置位前不剥工具（曾 8 轮即空手收轮，×2 续轮死代码）
+          result = await channel.call({ system: asm.system, history: m.history, tools: toolRounds >= budget ? [] : toolsSchema, prefer })
         } catch (err) {
           if (err instanceof ChannelError && err.code === 'CONTEXT_WINDOW_EXCEEDED' && toolRounds === 0) {
             // 溢出 → 压缩后重试一次（compaction-basic 同行为）

@@ -46,7 +46,7 @@ import { createTransport, buildEvent } from './lib/transport.js' // R11 换轴�
 import { OnebotClient } from './lib/onebot.js'
 import { normalizeRoots, scopeOk } from './lib/scope.js'
 import { applyConfigPatch } from './lib/report.js'
-import { downloadFiles, downloadPhotos, filterImageSources, inlineBase64Segments, parsePhotoMarkers, photoLines, sweepMedia, toSegments } from './lib/photos.js' // 2026-12-07 修（CRITICAL）：downloadFiles 只定义未导入——带文件的白名单消息必抛 ReferenceError 且 seen 先记后崩=永久丢消息
+import { downloadPhotos, filterImageSources, inlineBase64Segments, parsePhotoMarkers, photoLines, sweepMedia, toSegments } from './lib/photos.js'
 import { wakeWordMatch } from './lib/bridge.js'
 import { loadStickers, missingStickerText, parseStickerMarkers } from './lib/stickers.js'
 import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, writeHeartbeat } from './lib/heartbeat.js'

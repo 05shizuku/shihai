@@ -967,7 +967,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   }
   if (name === 'sub_status') {
     if (args?.taskId) {
-      const e = subTasks.get(String(args.taskId))
+      let e = subTasks.get(String(args.taskId))
       // M2b（评审 NOTE）：Map 剪枝/重启前的 id 回退持久化层（subtasks.json 还看得见就别装瞎）
       if (!e && subtaskStore && typeof subtaskStore.get === 'function') {
         const rec = subtaskStore.get(String(args.taskId))

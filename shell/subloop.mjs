@@ -71,7 +71,7 @@ export async function runSubLoop({
     }
     // 2026-12-07 诊断（临时）：每轮 history 的 assistant/tool 配对 summary
     log('子循环轮 ' + (round + 1) + ' history: ' + JSON.stringify(messages.map((m) => ({ r: m.role, tc: m.toolCalls ? m.toolCalls.length : 0, tid: m.toolCallId || '', id: (m.toolCalls && m.toolCalls[0] && m.toolCalls[0].id) || '' })).slice(-6)))
-    const result = await channel.call({ system, history: messages, tools: toolSchema, deadlineMs: deadline }) // 墙钟约束单次尝试（不只轮间） // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
+    const result = await channel.call({ system, history: messages, tools: toolSchema }) // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())

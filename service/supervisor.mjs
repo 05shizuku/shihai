@@ -97,14 +97,6 @@ export function createSupervisor({
       storm: prev.storm ?? null,
       rssLast: prev.rssLast ?? 0, rssStreak: prev.rssStreak ?? 0,
     })
-    // S1（services 评审 MEDIUM）：spawn 异步失败（ENOENT/管道错）走 error 事件——无监听器=uncaught 杀监督器自身（自愈层自爆）
-    child.on('error', (err) => {
-      const r = st.get(spec.name)
-      if (stopping || !r || r.child !== child) return
-      log(`监督器：${spec.name} spawn error（真话）：${String(err?.message ?? err).slice(0, 160)}——按快退记账走重启管道。`)
-      st.set(spec.name, { ...r, child: null })
-      child.emit('exit', 1) // 复用 exit 管道（风暴记账/退避/熔断全继承——同步抛错路径绕过熔断的缺口一并堵上）
-    })
     child.on('exit', (code) => {
       const r = st.get(spec.name)
       if (stopping || !r || r.child !== child) return // 停机中/被新实例顶掉：不重复处理

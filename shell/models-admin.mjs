@@ -156,9 +156,6 @@ function readBody(req, maxBytes = BODY_MAX) {
   })
 }
 
-// MA1：usage 累计增量聚合（热路径只读新增段；重启首拉全量一次）
-let usageAgg = { offset: 0, calls: 0, tokIn: 0, tokOut: 0, lastLat: null, initialized: false }
-
 const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback)
 
 /**
@@ -478,33 +475,19 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
         dsLinks: { topup: 'https://platform.deepseek.com/topup', login: 'https://platform.deepseek.com/login' },
         // R11 批 F（维护者「跟dsh一样做数据信息」）：累计用量汇总（状态条数据源）
         usageTotals: (() => {
-          // MA1（评审 MEDIUM）：曾每请求整读 usage.jsonl（append-only 无限增长，热路径线性涨+事件循环停顿）。
-          // 改增量聚合：内存记 {offset,calls,tokIn,tokOut,lastLat}，只读新增段；文件缩小（清账）自动全量重算。
           try {
-            const f = join(shellDir, 'usage.jsonl')
-            if (!usageAgg.initialized) { usageAgg.initialized = true }
-            const size = existsSync(f) ? statSync(f).size : 0
-            if (size < usageAgg.offset) { usageAgg = { offset: 0, calls: 0, tokIn: 0, tokOut: 0, lastLat: null, initialized: true } }
-            if (size > usageAgg.offset) {
-              const fd = openSync(f, 'r')
-              const buf = Buffer.alloc(size - usageAgg.offset)
-              readSync(fd, buf, 0, buf.length, usageAgg.offset)
-              closeSync(fd)
-              let text = buf.toString('utf8')
-              if (usageAgg.offset > 0) text = text.slice(text.indexOf('\n') + 1) // 首段可能是半行（offset 落行中）——丢弃
-              for (const l of text.split('\n')) {
-                if (!l.trim()) continue
-                try {
-                  const u = JSON.parse(l)
-                  usageAgg.calls++
-                  usageAgg.tokIn += Number(u.usageIn ?? 0)
-                  usageAgg.tokOut += Number(u.usageOut ?? 0)
-                  if (Number(u.latencyMs) > 0) usageAgg.lastLat = Number(u.latencyMs)
-                } catch { /* 坏行跳过 */ }
-              }
-              usageAgg.offset = size
+            const lines = readFileSync(join(shellDir, 'usage.jsonl'), 'utf8').split('\n').filter(Boolean)
+            let calls = 0, tokIn = 0, tokOut = 0, lastLat = null
+            for (const l of lines) {
+              try {
+                const u = JSON.parse(l)
+                calls++
+                tokIn += Number(u.usageIn ?? 0)
+                tokOut += Number(u.usageOut ?? 0)
+                if (Number(u.latencyMs) > 0) lastLat = Number(u.latencyMs)
+              } catch { /* 坏行跳过 */ }
             }
-            return { calls: usageAgg.calls, tokIn: usageAgg.tokIn, tokOut: usageAgg.tokOut, lastLat: usageAgg.lastLat }
+            return { calls, tokIn, tokOut, lastLat }
           } catch { return { calls: 0, tokIn: 0, tokOut: 0, lastLat: null } }
         })(),
         primary: cfg.channels[0]?.name ?? '',

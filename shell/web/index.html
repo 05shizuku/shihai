@@ -672,6 +672,8 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   @media (max-width:1200px) { #workview .wb-shell, #workview .wb-layout { grid-template-columns:minmax(0,1fr) 280px; gap:12px; } #workview .wb-scroll { padding:16px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } #workview .wb-lower-grid { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:900px) { #workview .wb-shell, #workview .wb-layout { grid-template-columns:minmax(0,1fr); } #workview .wb-aside { position:static; max-height:none; overflow:visible; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
   @media (max-width:640px) { #workview .wb-scroll { padding:10px; } #workview .wb-panel { padding:13px; border-radius:11px; } #workview .wb-focus { padding:15px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } #workview .wb-metric { min-height:96px; padding:11px; } #workview .wb-metric-value { font-size:21px; } #workview .wb-aside { grid-template-columns:minmax(0,1fr); } #workview .wb-actions button { flex:1 1 calc(50% - 8px); } }
+  @media (max-width:900px) { #workview .wb-scroll { padding:16px; } #workview .wb-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } #workview .wb-aside { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width:640px) { #workview .wb-scroll { padding:10px; } #workview .wb-panel { padding:14px; border-radius:12px; } #workview .wb-metrics { gap:8px; } #workview .wb-metric { padding:12px; } #workview .wb-metric-value { font-size:19px; } }
   /* Phase 6-D 轨迹页子任务区块 */
   .subsec { margin-top:16px; border-top:1px solid var(--border-default); padding-top:12px; }
   .subsec-t { font-size:12.5px; font-weight:650; color:var(--text-secondary); margin-bottom:8px; }
@@ -1206,7 +1208,6 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
         <button class="wb-aside-toggle" id="wb-aside-toggle" type="button" title="收起/展开右栏（只改布局，不碰数据）">▸</button>
         <section class="wb-panel"><div class="wb-head"><div><span class="wb-eyebrow">05 · 待办收件</span><h3>待办收件</h3></div></div><div id="wb-inbox"></div></section>
         <section class="wb-panel"><div class="wb-head"><div><span class="wb-eyebrow">06 · 需要关注</span><h3>需要关注</h3></div></div><div id="wb-attention"></div></section>
-        <section class="wb-panel"><div class="wb-head"><div><h3>今日消耗</h3></div></div><div id="wb-usage"></div></section>
       </aside>
     </div>
   </div>
@@ -1231,7 +1232,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
     </div>
   </div>
 </div>
-<div id="tracesview">
+<div id="tracesview">"
   <div class="rlist">
     <div class="rhead"><span class="tt">运行轨迹</span><span class="grow"></span><span class="meta" id="rv-meta">—</span></div>
     <div id="rv-rows"><div class="hint">读运行记录…</div></div>
@@ -3623,10 +3624,12 @@ if (deskState.sideOn) loadBodySide();
 [['overview', 'n-over'], ['dash', 'n-dash'], ['osrules', 'n-osrules'], ['urge', 'n-urge'], ['bridge', 'n-bridge']].forEach(([panelId, navId]) => {
   const p = document.getElementById(panelId);
   const n = document.getElementById(navId);
-  if (!p || !n) return; // 2026-12-07 修：不再要求 #n-chat（对话导航已撤——此前 5 个面板的联动全灭）
+  const chat = document.getElementById('n-chat');
+  if (!p || !n || !chat) return;
   const sync = () => {
     n.classList.toggle('on', p.open);
     if (p.open) closeAllViews(); // v1.3.1+v2.3 面板开 = 全部视图收（中栏单视图互斥）
+    chat.classList.toggle('on', !['overview', 'dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; })); // v1.4 审修 F2：总览入列（曾致双亮）
   };
   p.addEventListener('toggle', sync);
   sync();
@@ -3682,7 +3685,7 @@ async function renderOverview() {
   const booksPanel = panel('会话册',
     kv('当前册', ds.bookLines != null ? ds.bookLines + ' 行' : '—') +
     (books && books.length
-      ? books.slice(0, 6).map((b) => kv(esc(String(b.title || b.sid || '').slice(0, 24)), String(Number(b.total) || 0) + ' 行')).join('') // H1 修：真字段 title + esc（QQ 群名可控内容曾直进 innerHTML）
+      ? books.slice(0, 6).map((b) => kv(String(b.label ?? b.sid ?? '').slice(0, 24), String(b.total ?? 0) + ' 行')).join('')
       : '<div class="hint" style="font-size:11px;color:var(--text-muted);">册列表读不到（真话）</div>'));
 
   // ⑤ 系统诊断（只汇总真实异常；无异常如实说无异常）
@@ -3714,12 +3717,12 @@ function switchView(v) {
   closeAllViews();
   closeAllPanels(null);
   const wt = document.getElementById('wtitle'); if (wt) wt.textContent = VIEW_TITLES[v] || '';
-  if (v === 'work') { document.body.classList.add('work-open'); loadWorkView().catch(() => { }); }
+  if (v === 'work') { document.body.classList.add('work-open'); loadWorkView(); }
   // Phase 9-B v2（P0）：导航激活态与当前视图一致——此前工作台亮着对话
   syncNavActive(v);
-  if (v === 'team') { document.body.classList.add('team-open'); loadTeamView().catch(() => { }); }
-  if (v === 'tasks') { document.body.classList.add('tasks-open'); loadTasksView().catch(() => { }); }
-  else if (v === 'traces') { document.body.classList.add('traces-open'); loadTracesView().catch(() => { }); }
+  if (v === 'team') { document.body.classList.add('team-open'); loadTeamView(); }
+  if (v === 'tasks') { document.body.classList.add('tasks-open'); loadTasksView(); }
+  else if (v === 'traces') { document.body.classList.add('traces-open'); loadTracesView(); }
   else if (v === 'star') { openStar(); }
   else if (v === 'settings') { document.body.classList.add('settings-open'); loadSettingsView(); }
   else if (v === 'memory') { document.body.classList.add('memory-open'); loadMemoryView(); }
@@ -3768,7 +3771,7 @@ async function loadSettingsView() {
     box.innerHTML = '<div class="sgroup"><div class="sgt">关于识海</div>' +
       '<div class="srow"><span class="sk">壳</span><span class="sv"><span class="snote">12742 · health ' + (health && health.ok ? '✓' : '✗') + '</span></span></div>' +
       '<div class="srow"><span class="sk">识海服务</span><span class="sv"><span class="snote">12741（账本唯一真源）</span></span></div>' +
-      '<div class="srow"><span class="sk">数据家</span><span class="sv"><span class="snote">&lt;数据家&gt;/home（账本/册子/身体/桥）</span></span></div>' +
+      '<div class="srow"><span class="sk">数据家</span><span class="sv"><span class="snote"><数据家>/home（账本/册子/身体/桥）</span></span></div>' +
       '<div class="srow"><span class="sk">她</span><span class="sv"><span class="snote">Amikar · 识海桌面版 · 对话/任务卡/记忆/星图</span></span></div>' +
     '</div>'
     return
@@ -3907,13 +3910,12 @@ if (nTraces) nTraces.addEventListener('click', () => {
    ═══════════════════════════════════════════════════════════════════ */
 // Phase 10-A：网页派壳子任务（POST /web/subtask——只派识海自己的 sub_task；后台跑，202 返回 taskId）
 async function spawnWebSubtask() {
-  const goal = window.prompt('派个小子去干什么？（只做这一件事——它看不到主对话）', '只读统计当前仓库 docs 目录下有多少个 .md 文件并报数（不许改文件）');
+  const goal = window.prompt('派个小子去干什么？（只做这一件事——它看不到主对话）', '只读检查 E:\\大肥鱼\\shihai\\docs 下最新一份报告，用三句话总结');
   if (!goal || !goal.trim()) return;
   try {
     const r = await fetch('/web/subtask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal: goal.trim() }) });
     const d = await r.json().catch(() => null);
-    if (r.status === 202 && d && d.ok) { window.alert('已派出：' + d.taskId + '\n后台跑着——轨迹页/团队页看进度与结果。'); if (document.body.classList.contains('team-open')) loadTeamView().catch(() => { }); }
-    else if (r.status === 401) window.alert('会话过期：带 ?token= 重开本页再派。');
+    if (r.status === 202 && d && d.ok) { window.alert('已派出：' + d.taskId + '\n后台跑着——轨迹页/团队页看进度与结果。'); if (document.body.classList.contains('team-open')) loadTeamView(); }
     else window.alert('没派成：' + ((d && d.error) || ('HTTP ' + r.status)));
   } catch (e) { window.alert('壳连不上：' + String(e && e.message || e)); }
 }
@@ -3926,7 +3928,7 @@ function appendUpdated(containerId) {
   const d = document.createElement('div');
   d.className = 'wb-updated';
   d.textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  (el3.closest('.wb-panel') || el3).appendChild(d); // L2：挂面板底（grid 容器会多出第 5 格错位）
+  el3.appendChild(d);
 }
 async function loadWorkView() {
   const setHtml = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html };
@@ -4215,8 +4217,7 @@ async function renderSubtaskSection(targetId) {
   // Phase 9-D：targetId 参数化——团队页也复用（默认 rv-rows=轨迹页）
   try {
     const box = document.getElementById(targetId || 'rv-rows');
-    if (!box) return;
-    const _stale = box.querySelector('.subsec'); if (_stale) _stale.remove(); // M2：替换而非跳过（防并发重复 + 防团队页首屏冻结）
+    if (!box || box.querySelector('.subsec')) return;
     const [sRes, uRes] = await Promise.all([
       fetch('/web/subtasks').then((r) => r.json()).catch(() => null),
       fetch('/web/usage?range=all').then((r) => r.json()).catch(() => null),
@@ -4324,11 +4325,8 @@ async function loadTasksView() {
     const shTasks = (shR && shR.ok === true) ? (shR.tasks || []) : [];
     const tmTasks = (tmR && tmR.ok === true) ? (tmR.tasks || []) : [];
     const sbTasks = (sbR && sbR.ok === true) ? (sbR.tasks || []) : [];
-    const shErr = !(shR && shR.ok === true);
-    const tmErr = !(tmR && tmR.ok === true);
-    const sbErr = !(sbR && sbR.ok === true);
     const st = (shR && shR.stats) || {};
-    if (meta) meta.textContent = '识海任务卡 ' + (shErr ? '读不到' : shTasks.length) + ' · 团队任务 ' + (tmErr ? '读不到' : tmTasks.length) + ' · 子任务 ' + (sbErr ? '读不到' : sbTasks.length); // M3：源失败不当零
+    if (meta) meta.textContent = '识海任务卡 ' + shTasks.length + ' · 团队任务 ' + tmTasks.length + ' · 子任务 ' + sbTasks.length;
     // 来源筛选 tabs
     const srcTabs = [
       ['all', '全部'], ['shihai', '识海任务卡'], ['team', '团队任务'], ['sub', '子任务'],
@@ -4339,7 +4337,7 @@ async function loadTasksView() {
       const tab = el('button', 'tab' + (taskSource === k ? ' on' : ''), label);
       tab.type = 'button';
       tab.dataset.src = k;
-      tab.addEventListener('click', () => { taskSource = k; loadTasksView().catch(() => { }); });
+      tab.addEventListener('click', () => { taskSource = k; loadTasksView(); });
       srcBar.appendChild(tab);
     }
     rowsBox.appendChild(srcBar);
@@ -4439,7 +4437,7 @@ function renderTaskForm() {
     try {
       const res = await fetch('/web/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject, description: document.getElementById('tf-desc').value, acceptance: document.getElementById('tf-acc').value, scopePaths: document.getElementById('tf-scope').value.split(',').map((s) => s.trim()).filter(Boolean), forbidden: document.getElementById('tf-forb').value.split(',').map((s) => s.trim()).filter(Boolean), targetSid: document.getElementById('tf-target').value }) });
       const data = await res.json().catch(() => null);
-      if (res.ok && data && data.ok) { document.getElementById('tf-msg').textContent = '已下发 ✓（' + (data.task?.id ?? '') + '）——认领后任务会注入派给的会话。'; loadTasksView().catch(() => { }); }
+      if (res.ok && data && data.ok) { document.getElementById('tf-msg').textContent = '已下发 ✓（' + (data.task?.id ?? '') + '）——认领后任务会注入派给的会话。'; loadTasksView(); }
       else { document.getElementById('tf-msg').textContent = (data && data.error) || ('没建成（HTTP ' + res.status + '）'); save.disabled = false; }
     } catch (e) { document.getElementById('tf-msg').textContent = '壳连不上：' + esc(String((e && e.message) || e)); save.disabled = false; }
   });

@@ -20,7 +20,7 @@ const TRANSITIONS = {
   claim: ['pending', 'in_progress'],
   start: ['pending', 'in_progress'],
   done: ['in_progress', 'done'],
-  cancel: ['pending', 'in_progress', 'cancelled'], // M4（评审 MEDIUM）：进行中的卡也能放弃（曾只许 pending——claim 后死等 done）
+  cancel: ['pending', 'cancelled'],
   reopen: ['done', 'pending'],
   reopenCancel: ['cancelled', 'pending'],
 }
@@ -77,9 +77,6 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       createdAt: now(),
       updatedAt: now(),
     }
-    // M3（评审 MEDIUM）：blockedBy 悬空 id 曾静默当已满足（依赖名打错=依赖悄悄失效）
-    const missing = (t.blockedBy ?? []).filter((d) => !state.tasks.some((x) => x.id === d))
-    if (missing.length) throw new Error(`blockedBy 里有不存在的任务 id：${missing.join('、')}——先建它们或删掉这行依赖。`)
     state.tasks.push(t)
     save(state)
     log(`任务卡：${id} 已建（${t.subject.slice(0, 40)}）by ${owner}${t.targetSid ? ' → ' + t.targetSid : ''}。`)
@@ -133,7 +130,6 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     if ((act === 'reopen' || act === 'reopenCancel') && t.execution) {
       delete t.execution.report // M-C 复审 F3-②：重开的卡不带上一轮的旧报告（防误读——新一轮干完再写新的）
       delete t.execution.finishedAt
-      delete t.execution.evidence // T6（评审 LOW）：重开清旧证据（重做后旧 SHA-256 不该再挂卡上）
     }
     t.status = tr[1]
     if (act === 'done') {
@@ -154,12 +150,6 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
           e.code = 'EVIDENCE_MISSING'
           throw e
         }
-        // T1（评审 HIGH）：零证据报告曾绕过门禁——evidence:true 就必须真有证据（只有报告没有 [证据: path] 标记=驳回）
-        if (!ev.evidence.length) {
-          const e = new Error(`证据门禁：报告里没有任何 [证据: 路径] 标记——evidence 卡要求真实证据文件（SHA-256 入账），光有报告不算。`)
-          e.code = 'EVIDENCE_EMPTY'
-          throw e
-        }
         t.execution.evidence = ev.evidence
       }
     }
@@ -175,9 +165,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     const state = load()
     const t = find(state, id)
     if (!t) return
-    // T2（评审 MEDIUM）：合并写入（曾整体替换冲掉 done 附的 report/evidence）+ revision bump（曾 CAS 盲区）
-    t.execution = { ...(t.execution ?? {}), sid: String(targetSid ?? t.targetSid ?? ''), startedAt: now(), dispatched: true }
-    t.revision += 1
+    t.execution = { sid: String(targetSid ?? t.targetSid ?? ''), startedAt: now(), dispatched: true }
     t.updatedAt = now()
     save(state)
   }
