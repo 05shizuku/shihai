@@ -611,6 +611,11 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   .subcard .sc-meta { font-size:11px; color:var(--text-muted); margin-top:3px; }
   .subcard .sc-jump { margin-top:8px; background:transparent; border:1px solid var(--border-default); border-radius:999px; color:#A5B4FC; font-size:11px; padding:3px 10px; cursor:pointer; }
   .subcard .sc-jump:hover { border-color:var(--border-active); }
+  /* Phase 9-E 任务来源徽章（统一展示、来源不混） */
+  #tasksview .tsrc { font-size:10px; padding:2px 8px; border-radius:999px; border:1px solid var(--border-default); color:var(--text-muted); flex:none; }
+  #tasksview .tsrc.shihai { color:#A5B4FC; border-color:var(--border-active); }
+  #tasksview .tsrc.team { color:#F59E0B; border-color:rgba(245,158,11,.4); }
+  #tasksview .tsrc.sub { color:#10B981; border-color:rgba(16,185,129,.4); }
   /* ═══════════════════════════════════════════════════════════════════
      Phase 9-B 工作台（v4.0 Phase 9·局部作用域 #workview，不批量替换全局 CSS）
      布局：左导航 260 + 中栏自适应 + 工作台内 aside 340；底部状态栏保留
@@ -1141,13 +1146,6 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <button class="cbtn ghost tvclose" id="tv-close" type="button" title="回对话（✦）">✕ 回对话</button>
   <div class="tlist">
     <div class="thead"><span class="tt">任务卡</span><span class="grow"></span><span class="meta" id="tv-meta">—</span></div>
-    <div class="tabs" id="tv-tabs">
-      <span class="tab on" data-f="all">全部</span>
-      <span class="tab" data-f="pending">排队</span>
-      <span class="tab" data-f="in_progress">进行中</span>
-      <span class="tab" data-f="done">完成</span>
-      <span class="tab" data-f="cancelled">已取消</span>
-    </div>
     <div id="tv-rows"><div class="hint">读任务板…</div></div>
   </div>
   <div class="tdetail" id="tv-detail"><div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div><div style="font-size:11.5px;color:var(--dim)">任务卡是最小可执行单元：目标、验收、作用域与禁止项——她与维护者共看同一块板。</div></div></div>
@@ -4233,41 +4231,75 @@ function renderTraceDetail(t) {
 }
 function closeTasks() { document.body.classList.remove('tasks-open'); }
 let lastTeamDataBak = null;
+let taskSource = 'all'; // Phase 9-E 来源筛选：all|shihai|team|sub（只读聚合，不合并底层）
 async function loadTasksView() {
   const rowsBox = document.getElementById('tv-rows');
   const meta = document.getElementById('tv-meta');
   if (!rowsBox) return;
-  rowsBox.innerHTML = '<div class="hint">读任务板…</div>';
+  rowsBox.innerHTML = '<div class="hint">读任务（三来源）…</div>';
   try {
-    const res = await fetch('/web/tasks');
-    const data = await res.json().catch(() => null);
-    if (res.status === 401) { rowsBox.innerHTML = '<div class="hint">会话过期：带 ?token= 重开本页。</div>'; return; }
-    if (!data || data.ok !== true) { rowsBox.innerHTML = '<div class="hint">' + esc((data && data.error) || ('读不出任务板（HTTP ' + res.status + '）。')) + '</div>'; if (meta) meta.textContent = '—'; return; }
-    const tasks = data.tasks || [];
-    const st = data.stats || {};
-    if (meta) meta.textContent = '待办 ' + (st.pending ?? 0) + ' · 进行 ' + (st.inProgress ?? 0) + ' · 完成 ' + (st.done ?? 0);
+    // 三源并发（单源失败不拖垮）
+    const [shR, tmR, sbR] = await Promise.all([
+      fetch('/web/tasks').then((r) => r.json()).catch(() => null),
+      (async () => {
+        try {
+          const b = await fetch('/web/bridge').then((r) => r.json());
+          const sid = (b && b.ok && b.bridge && b.bridge.cfg) ? String(b.bridge.cfg.sessionId || '') : '';
+          if (!sid) return null;
+          return await fetch('/web/team?sid=' + encodeURIComponent(sid)).then((r) => r.json());
+        } catch { return null }
+      })(),
+      fetch('/web/subtasks').then((r) => r.json()).catch(() => null),
+    ]);
+    const shTasks = (shR && shR.ok === true) ? (shR.tasks || []) : [];
+    const tmTasks = (tmR && tmR.ok === true) ? (tmR.tasks || []) : [];
+    const sbTasks = (sbR && sbR.ok === true) ? (sbR.tasks || []) : [];
+    const st = (shR && shR.stats) || {};
+    if (meta) meta.textContent = '识海任务卡 ' + shTasks.length + ' · 团队任务 ' + tmTasks.length + ' · 子任务 ' + sbTasks.length;
+    // 来源筛选 tabs
+    const srcTabs = [
+      ['all', '全部'], ['shihai', '识海任务卡'], ['team', '团队任务'], ['sub', '子任务'],
+    ];
     rowsBox.innerHTML = '';
-    const newBtn = el('button', 'cbtn ghost', '＋ 新建任务卡');
+    const srcBar = el('div', 'tabs');
+    for (const [k, label] of srcTabs) {
+      const tab = el('button', 'tab' + (taskSource === k ? ' on' : ''), label);
+      tab.type = 'button';
+      tab.dataset.src = k;
+      tab.addEventListener('click', () => { taskSource = k; loadTasksView(); });
+      srcBar.appendChild(tab);
+    }
+    rowsBox.appendChild(srcBar);
+    const newBtn = el('button', 'cbtn ghost', '＋ 新建任务卡（识海）');
     newBtn.style.cssText = 'width:100%;margin-bottom:10px;padding:8px;';
     newBtn.addEventListener('click', () => renderTaskForm());
     rowsBox.appendChild(newBtn);
-    if (!tasks.length) { rowsBox.appendChild(el('div', 'hint', '任务板还是空的——点上面建第一张卡（或让她建：对她说「建一张任务卡」）。')); }
-    for (const t of tasks) {
+    // 合并行（带 source 标识）
+    const rows = [];
+    for (const tk of shTasks) rows.push({ source: 'shihai', sourceLabel: '识海任务卡', id: tk.id, subject: tk.subject, status: tk.status, owner: tk.owner, rev: tk.revision, raw: tk });
+    for (const tk of tmTasks) rows.push({ source: 'team', sourceLabel: '团队任务', id: tk.id, subject: tk.subject, status: tk.status, owner: tk.owner, rev: tk.revision, raw: tk });
+    for (const tk of sbTasks) rows.push({ source: 'sub', sourceLabel: '子任务', id: tk.id, subject: tk.goal, status: tk.status, owner: '—', rev: null, raw: tk });
+    const shown = taskSource === 'all' ? rows : rows.filter((r) => r.source === taskSource);
+    if (!shown.length) {
+      rowsBox.appendChild(el('div', 'hint', '这个来源下没有任务（空态——不伪造）。'));
+    }
+    const stMap = { pending: ['排队', 'pending'], in_progress: ['进行中', 'running'], running: ['运行中', 'running'], done: ['完成', 'done'], completed: ['完成', 'done'], cancelled: ['取消', 'idle'], failed: ['失败', 'idle'], interrupted: ['中断', 'idle'] };
+    for (const r of shown) {
       const row = el('div', 'trow');
-      row.dataset.tid = t.id ?? '';
-      row.dataset.rev = t.revision ?? 1;
+      row.dataset.tid = r.id ?? '';
+      row.dataset.source = r.source;
       const r1 = el('div', 'r1');
-      r1.appendChild(el('span', 'tid', t.id ?? ''));
-      r1.appendChild(el('span', 'tsub', t.subject ?? '（无标题）'));
-      const stMap = { pending: ['排队', 'pending'], in_progress: ['进行中', 'running'], done: ['完成', 'done'], cancelled: ['取消', 'idle'] };
-      const stv = stMap[t.status] || [t.status ?? 'pending', 'idle'];
+      r1.appendChild(el('span', 'tsrc ' + r.source, r.sourceLabel));
+      r1.appendChild(el('span', 'tid', r.id ?? ''));
+      r1.appendChild(el('span', 'tsub', String(r.subject ?? '（无标题）').slice(0, 60)));
+      const stv = stMap[r.status] || [r.status ?? '未知', 'idle'];
       r1.appendChild(el('span', 'tst ' + stv[1], stv[0]));
       row.appendChild(r1);
-      row.appendChild(el('div', 't2', 'rev ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')));
+      row.appendChild(el('div', 't2', 'owner ' + (r.owner ?? '—') + (r.rev != null ? ' · rev ' + r.rev : '')));
       row.addEventListener('click', () => {
         rowsBox.querySelectorAll('.trow.sel').forEach((x) => x.classList.remove('sel'));
         row.classList.add('sel');
-        renderTaskDetail(t);
+        renderUnifiedTaskDetail(r);
       });
       rowsBox.appendChild(row);
     }
@@ -4276,6 +4308,36 @@ async function loadTasksView() {
   } catch (e) {
     rowsBox.innerHTML = '<div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
   }
+}
+// Phase 9-E：统一详情（按来源分派——三种字段各自原生渲染，不混账）
+function renderUnifiedTaskDetail(r) {
+  if (r.source === 'shihai') return renderTaskDetail(r.raw);
+  const d = document.getElementById('tv-detail');
+  if (!d) return;
+  if (r.source === 'team') {
+    const tk = r.raw;
+    const sec = (k, v) => '<div class="dsec"><div class="dk">' + esc(k) + '</div><div class="dv">' + esc(v ?? '—') + '</div></div>';
+    d.innerHTML =
+      '<div class="dt">' + esc(tk.subject ?? '') + '</div>' +
+      sec('来源', 'DSH Agent Team（只读投影）') +
+      sec('任务 ID / 状态', (tk.id ?? '') + ' · ' + (tk.status ?? '') + ' · rev ' + (tk.revision ?? '')) +
+      sec('负责人', tk.owner ?? '—') +
+      sec('依赖', (tk.blockedBy ?? []).join('、') || '无') +
+      sec('说明', '团队任务来自 Lead 会话 team/task 事件；本页只读，不改 tasks.json。');
+    return;
+  }
+  // sub
+  const sk = r.raw;
+  const sec = (k, v) => '<div class="dsec"><div class="dk">' + esc(k) + '</div><div class="dv">' + esc(v ?? '—') + '</div></div>';
+  d.innerHTML =
+    '<div class="dt">' + esc(String(sk.goal ?? '').slice(0, 120)) + '</div>' +
+    sec('来源', '识海 Sub-loop（持久化 subtasks.json）') +
+    sec('任务 ID / 状态', (sk.id ?? '') + ' · ' + (sk.status ?? '')) +
+    sec('执行轮数', sk.rounds != null ? sk.rounds + ' 轮' : '未记录') +
+    sec('结果摘要', sk.report ? String(sk.report).slice(0, 800) : '结果摘要未落账（如实）') +
+    sec('耗时', sk.elapsedMs != null ? Math.round(sk.elapsedMs / 1000) + 's' : '—') +
+    (sk.error ? sec('错误', sk.error) : '') +
+    sec('说明', '子任务结果来自真实返回值持久化；无 taskId 不做任务级 Token 分摊。');
 }
 function renderTaskForm() {
   const d = document.getElementById('tv-detail');
