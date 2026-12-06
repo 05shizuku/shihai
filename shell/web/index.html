@@ -99,6 +99,33 @@
      （轮换密钥折叠/alias 改/换 key/测试/模型下拉/设主力/加通道全在仪表盘卡内可达）；
      旧菜单项（m-keys/m-models）已按维护者裁决即删（2026-12-02，30 天兼容窗作废）。
      表单样式随本页 .btn / input 家族不变（契约 docs/模型通道配置面-施工稿.md M0-1）。 */
+  /* ===== v1.2 工作台骨架（参考 agent 工作台布局家族）：左侧图标导航 + 底部家族状态栏 =====
+     图标只触发现有元素（n-dash→m-dash 等零逻辑重写）；底栏数据复用现有轮询（/health、
+     /web/family 监督器心跳、/web/bridge、updateStatusBar 的今日消耗）。窄屏（≤640px）
+     隐藏增强回退原布局。 */
+  #nav { position:fixed; top:52px; left:0; bottom:0; width:54px; z-index:21;
+    display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 0;
+    background:rgba(7,11,24,.92); border-right:1px solid var(--line); backdrop-filter:blur(8px); }
+  #nav .ni { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+    font-size:17px; color:var(--dim); cursor:pointer; border:1px solid transparent; background:transparent;
+    text-decoration:none; transition:all .15s; flex:none; }
+  #nav .ni:hover { background:rgba(108,92,231,.14); color:var(--ink); }
+  #nav .ni.on { background:rgba(108,92,231,.2); color:var(--ink); border-color:rgba(108,92,231,.5); }
+  #nav .grow { flex:1; }
+  #foot { position:fixed; left:54px; right:0; bottom:0; height:22px; z-index:21; display:none;
+    align-items:center; gap:14px; padding:0 14px; background:rgba(7,11,24,.94);
+    border-top:1px solid var(--line); font-size:11px; color:var(--dim); }
+  body.has-nav #foot { display:flex; }
+  #foot .fdot { width:7px; height:7px; border-radius:999px; display:inline-block; background:var(--dim); margin-right:5px; flex:none; }
+  #foot .fdot.ok { background:var(--ok); } #foot .fdot.bad { background:var(--warn); }
+  #foot .fitem { display:inline-flex; align-items:center; white-space:nowrap; }
+  #foot .grow { flex:1; }
+  body.has-nav #flow { left:54px; padding-bottom:142px; }
+  body.has-nav #bar { left:54px; bottom:22px; }
+  body.has-nav #thinking { bottom:88px; }
+  body.has-nav #statusbar { bottom:86px; }
+  body.in-desktop #nav { top:0; z-index:22; }
+  body.in-desktop #top { left:54px; }
   #dash { position:fixed; top:58px; right:12px; z-index:25; }
   #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #dash > summary::-webkit-details-marker { display:none; }
@@ -357,7 +384,7 @@
   }
 </style>
 </head>
-<body>
+<body class="has-nav">
 <script>try { if (window.shihaiDesktop) document.body.className += ' in-desktop' } catch (e) { }</script>
 <!-- R9 壳批 D-1 顶栏重组（§2.1）：[识海Chat] [册名·行数 ▾] | [●状态] [星图] [+新册] [⚙]
      ⚙ 收低频入口（模型密钥/模型管理降位）；●状态点开身体面板（D-2 三层）；+新册 新起一册；
@@ -389,6 +416,22 @@
     </div>
   </details>
 </div>
+<!-- v1.2 工作台骨架：左导航（图标只触发现有元素，零逻辑重写）+ 底部家族状态栏
+     （壳=/health、服务=/web/family 监督器心跳、桥=/web/bridge、今日=updateStatusBar 搭车）。 -->
+<nav id="nav" aria-label="识海导航">
+  <div class="ni on" id="n-chat" title="对话（当前页）">✦</div>
+  <a class="ni" id="n-star" title="星图（识海服务 /ui，新开窗）" href="#">◈</a>
+  <div class="ni" id="n-dash" title="通道仪表盘（主力/延迟/健康/今日消耗）">▦</div>
+  <div class="grow"></div>
+  <div class="ni" id="n-gear" title="更多设置（OS 规则 / Urge 灯 / 桥状态）">⛭</div>
+</nav>
+<footer id="foot" aria-label="家族状态">
+  <span class="fitem" title="壳健康（/health 三项）"><span class="fdot" id="f-shell"></span>壳</span>
+  <span class="fitem" title="识海服务（12741，监督器心跳）"><span class="fdot" id="f-svc"></span>服务</span>
+  <span class="fitem" title="QQ 桥（/web/bridge）"><span class="fdot" id="f-bridge"></span>桥</span>
+  <span class="grow"></span>
+  <span class="fitem" id="f-today" title="今日模型消耗（全通道，来自 usage.jsonl）">今日 —</span>
+</footer>
 <div id="flow"></div>
 <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：「模型密钥」（#keys，R8 批 D 建）与「模型管理」
      （#models，R9 A线建）两页废弃，唯一配置面板 = 下面的「通道仪表盘」（#dash）。
@@ -962,7 +1005,7 @@ async function pollHealth() {
     const h = await res.json();
     const dot = document.getElementById('hdot');
     const tx = document.getElementById('htext');
-    if (h && h.ok) { dot.className = 'dot ok'; tx.textContent = '安好'; }
+    if (h && h.ok) { dot.className = 'dot ok'; tx.textContent = '安好'; const fsh = document.getElementById('f-shell'); if (fsh) fsh.className = 'fdot ok'; }
     else {
       dot.className = 'dot bad';
       const fails = [];
@@ -971,10 +1014,12 @@ async function pollHealth() {
       if (c.sessionsWritable && c.sessionsWritable.ok === false) fails.push('会话账');
       if (c.serviceToken && c.serviceToken.ok === false) fails.push('服务token');
       tx.textContent = fails.length ? `有恙：${fails.join('/')}` : '有恙';
+      const fsh2 = document.getElementById('f-shell'); if (fsh2) fsh2.className = 'fdot bad';
     }
   } catch {
     document.getElementById('hdot').className = 'dot bad';
     document.getElementById('htext').textContent = '壳够不着';
+    const fsh3 = document.getElementById('f-shell'); if (fsh3) fsh3.className = 'fdot bad';
   }
 }
 
@@ -1995,6 +2040,8 @@ async function loadBridge() {
     const pendLine = `挂起：${Number(brB.pendingSize) || 0} · 会话：${sessShort}${sessB.length > 16 ? '（截断 16 位）' : ''}`;
     const hostLine = `管家：${data.hostedBy || '—'} · uptime ${upText}`;
     const running = brB.running !== false;
+    const fbr = document.getElementById('f-bridge');
+    if (fbr) { fbr.className = 'fdot ' + (running ? 'ok' : 'bad'); fbr.title = 'QQ 桥 · ' + (running ? '在役' : '停机'); }
     const title = el('div', 'hint', `桥状态：${running ? '在役' : '停机'}${tMode === 'dsh' ? '（回退态）' : ''}`);
     title.style.color = running ? (tMode === 'dsh' ? '#f39c12' : '#2ecc71') : '#e74c3c';
     bridgeBody.appendChild(title);
@@ -2570,6 +2617,47 @@ loadSession(true);
 loadChannels(); // R11 批 F：页面加载就拉通道数据（状态条的今日消耗/主力延迟数据源）
 pollHealth();
 setInterval(pollHealth, 15000);
+pollHealth(); // v1.2：首拍提前——底栏壳灯别空 15 秒
+
+/* ---------------- v1.2 工作台骨架：底部家族状态栏 + 左导航图标（零逻辑重写） ----------------
+   底栏三灯：壳=/health（pollHealth 搭车）、服务=/web/family（监督器心跳 family-status.json，
+   零密钥）、桥=/web/bridge（loadBridge 同款接口，此处轻轮询只取 running）。
+   今日消耗由 updateStatusBar 搭车（作用域里 todayCalls/todayToks 现成）。
+   左栏图标只触发现有元素：n-dash→m-dash（复用互斥逻辑）、n-gear→⚙ 下拉、n-star→star 链接。 */
+function updateFoot() {
+  const fSvc = document.getElementById('f-svc');
+  const fBridge = document.getElementById('f-bridge');
+  fetch('/web/family').then((r) => r.json()).then((d) => {
+    if (!fSvc) return;
+    const kids = Array.isArray(d && d.children) ? d.children : [];
+    const svc = kids.find((k) => String(k.name || '').indexOf('12741') >= 0);
+    if (svc) { fSvc.className = 'fdot ' + (svc.alive === false ? 'bad' : 'ok'); fSvc.title = '识海服务（12741）· ' + (svc.alive === false ? '不在' : '在役'); }
+    else { fSvc.className = 'fdot'; fSvc.title = '识海服务（12741）· 心跳未到'; }
+  }).catch(() => { if (fSvc) fSvc.className = 'fdot bad'; });
+  fetch('/web/bridge').then((r) => r.json()).then((d) => {
+    if (!fBridge) return;
+    if (d && d.ok === true) {
+      const running = (d.bridge || {}).running !== false;
+      fBridge.className = 'fdot ' + (running ? 'ok' : 'bad');
+      fBridge.title = 'QQ 桥 · ' + (running ? '在役' : '停机');
+    } else { fBridge.className = 'fdot'; fBridge.title = 'QQ 桥 · 状态读不出（' + ((d && d.error) || '过渡期') + '）'; }
+  }).catch(() => { if (fBridge) fBridge.className = 'fdot bad'; });
+}
+setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); }, 60000);
+updateFoot();
+const nDash = document.getElementById('n-dash');
+if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
+const nGear = document.getElementById('n-gear');
+if (nGear) nGear.addEventListener('click', () => { const g = document.getElementById('gear'); if (g) g.open = !g.open; });
+const nStar = document.getElementById('n-star');
+const starLink = document.getElementById('star');
+if (nStar && starLink) nStar.addEventListener('click', (ev) => {
+  ev.preventDefault();
+  if (starLink.href && !starLink.href.endsWith('#')) window.open(starLink.href, '_blank', 'noopener');
+  else starLink.click();
+});
+const nChat = document.getElementById('n-chat');
+if (nChat) nChat.addEventListener('click', () => { toBottom(true); });
 setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
 
 /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟。
@@ -2603,6 +2691,9 @@ function updateStatusBar() {
     parts.push(`上下文 ${pct}%`);
   }
   bar.textContent = parts.join(' · ');
+  // v1.2 底部家族状态栏：今日消耗搭车（todayCalls/todayToks 已在本函数作用域算好）
+  const fToday = document.getElementById('f-today');
+  if (fToday) fToday.textContent = (todayCalls || todayToks) ? `今日 ${todayCalls} 次 · ${todayToks.toLocaleString()} tok` : '今日 —';
 }
 </script>
 </body>
