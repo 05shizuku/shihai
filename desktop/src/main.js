@@ -203,6 +203,18 @@ function createMainWindow() {
     icon: iconPath(),
     show: false,
     autoHideMenuBar: true,
+    // v1.1 DSH 同款窗口骨架：隐藏系统标题栏，原生窗口控件 overlay 叠在页面自绘的
+    // 顶栏（#top 52px，shell 页 in-desktop 模式整条 drag）右端；透明 overlay 底让
+    // 页面自己的深色底透出来。浏览器态页面零改动。
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#00000000',
+      symbolColor: '#9aa4b2',
+      height: 52,
+    },
+    hasShadow: true,
+    roundedCorners: true,
+    thickFrame: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

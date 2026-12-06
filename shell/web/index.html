@@ -83,6 +83,12 @@
     background:var(--dim); transition:background .3s; }
   .dot.ok { background:var(--ok); } .dot.bad { background:var(--warn); }
   #top .grow { flex:1; }
+  /* 桌面壳模式（识海桌面版 Electron 注入 window.shihaiDesktop → body.in-desktop）：
+     顶栏整条 = 窗口拖拽区，右端预留原生窗口控件 overlay 位（Electron titleBarOverlay
+     height=52 与本栏同高）。浏览器 / Edge --app 模式零改动（body 无 in-desktop）。 */
+  body.in-desktop #top { -webkit-app-region: drag; padding-right: 156px; }
+  body.in-desktop #top a, body.in-desktop #top button, body.in-desktop #top summary,
+  body.in-desktop #top details, body.in-desktop #top input { -webkit-app-region: no-drag; }
   .btn { font-size:12.5px; padding:5px 12px; border-radius:9px; border:1px solid var(--line);
     background:transparent; color:var(--ink); cursor:pointer; transition:all .15s;
     text-decoration:none; display:inline-flex; align-items:center; flex:none; }
@@ -351,6 +357,7 @@
 </style>
 </head>
 <body>
+<script>try { if (window.shihaiDesktop) document.body.className += ' in-desktop' } catch (e) { }</script>
 <!-- R9 壳批 D-1 顶栏重组（§2.1）：[识海Chat] [册名·行数 ▾] | [●状态] [星图] [+新册] [⚙]
      ⚙ 收低频入口（模型密钥/模型管理降位）；●状态点开身体面板（D-2 三层）；+新册 新起一册；
      册名点击展开册列表（/web/books 最小版）。黄金位给状态/星图/新册，配置全部降位。 -->

@@ -5,6 +5,8 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('shihaiDesktop', {
+  /** 桌面壳标志（shell 页据此加 body.in-desktop：顶栏变拖拽区 + 预留原生控件位） */
+  isDesktop: true,
   /** 启动进度订阅：(msg, kind) —— kind: '' | 'ok' | 'err' */
   onBoot: (cb) => {
     if (typeof cb !== 'function') return
