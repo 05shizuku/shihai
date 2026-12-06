@@ -612,7 +612,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null, subtaskStore = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1414,6 +1414,16 @@ function ensureGroupNames(gids) {
       } catch (err) {
         sendJson(res, 502, { ok: false, error: `识海服务连不上（${String(err?.message ?? err).slice(0, 100)}）` })
       }
+      return true
+    }
+
+    // ══ Phase 8-E 子任务持久化只读视图（v4.0 Phase 8·只读，不新增写接口）══
+    if (method === 'GET' && path === '/web/subtasks') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!subtaskStore || typeof subtaskStore.list !== 'function') {
+        sendJson(res, 503, { ok: false, error: '子任务存储未接线（旧壳进程？）——重启壳。' }); return true
+      }
+      sendJson(res, 200, { ok: true, at: new Date().toISOString(), source: 'shihai-shell/subtasks.json', tasks: subtaskStore.list(), stats: subtaskStore.stats(), note: '只读持久化视图：结果来自真实 sub_task 返回值；无 report 的如实为空（不补造）' })
       return true
     }
 

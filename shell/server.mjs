@@ -508,6 +508,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     log('主动子系统挂载位在、未接：cfg.proactive.enabled=true 才构造（阶段 B 观察模式缺省关）。')
   }
   const web = mountWeb({
+    subtaskStore,
   shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache,
   bridgeStatus: bridgeHost ? () => bridgeHost.status() : null,
   budgetStatus: () => budgetGate.status(),

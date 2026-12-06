@@ -616,6 +616,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   .subrow .sr-t { width:64px; flex:none; color:var(--text-secondary); }
   .subrow .sr-i { flex:1; }
   .subrow .sr-c { width:120px; text-align:right; color:var(--text-muted); }
+  .subrow .sr-s { width:44px; flex:none; color:var(--text-secondary); }
   .subsec-n { font-size:11px; color:var(--text-muted); margin-top:8px; }
   /* R11 批 F 状态条已于 v1.5 退役——全量状态并入底部家族栏 #foot（f-stat，updateStatusBar 渲染） */
   /* R11 批 F（维护者「模型报错也弹个对应的报错」）：错误系统行红样式——DSH 式红条，问题出在哪一眼看到 */
@@ -3869,24 +3870,36 @@ async function loadTeamView() {
 }
 
 async function renderSubtaskSection() {
-  // Phase 6-D 子任务执行区块（真实账本 note=subtask 明细；与任务运行分开陈列，不同来源不混账）
+  // Phase 8-E 子任务区块升级：优先 /web/subtasks（持久化真实结果：goal/report/状态/轮数），
+  // usage 账本（note=subtask + subtaskId）只作消耗补充——两类数据分开陈列（来源不混）
   try {
     const box = document.getElementById('rv-rows');
     if (!box || box.querySelector('.subsec')) return;
-    const uRes = await fetch('/web/usage?range=all');
-    const u = await uRes.json().catch(() => null);
-    const subs = (u && u.ok === true && Array.isArray(u.subtasks)) ? u.subtasks : [];
-    if (!subs.length) return;
+    const [sRes, uRes] = await Promise.all([
+      fetch('/web/subtasks').then((r) => r.json()).catch(() => null),
+      fetch('/web/usage?range=all').then((r) => r.json()).catch(() => null),
+    ]);
+    const tasks = (sRes && sRes.ok === true && Array.isArray(sRes.tasks)) ? sRes.tasks : [];
+    const usages = (uRes && uRes.ok === true && Array.isArray(uRes.subtasks)) ? uRes.subtasks : [];
+    if (!tasks.length && !usages.length) return;
     const sec = el('div', 'subsec');
-    sec.appendChild(el('div', 'subsec-t', '子任务执行（' + subs.length + ' 条 · usage 账本 note=subtask）'));
-    for (const s of subs.slice(0, 20)) {
+    sec.appendChild(el('div', 'subsec-t', '子任务（' + tasks.length + ' 条持久化 · 消耗记录 ' + usages.length + ' 条）'));
+    for (const s of tasks.slice(0, 20)) {
       const row = el('div', 'subrow');
-      row.appendChild(el('span', 'sr-t', fmtAt(s.at)));
-      row.appendChild(el('span', 'sr-i', '耗 ' + (s.latencyMs ? Math.round(s.latencyMs / 1000) + 's' : '—') + ' · in ' + s.usageIn + ' / out ' + s.usageOut));
-      row.appendChild(el('span', 'sr-c', s.channel || '—'));
+      row.appendChild(el('span', 'sr-t', s.id || '—'));
+      const stTxt = s.status === 'completed' ? '完成' : s.status === 'failed' ? '失败' : s.status === 'interrupted' ? '中断' : (s.status || '未知');
+      row.appendChild(el('span', 'sr-s', stTxt));
+      const goal = String(s.goal || '').slice(0, 40);
+      row.appendChild(el('span', 'sr-i', (goal || '（目标未记录）') + (s.rounds != null ? ' · ' + s.rounds + ' 轮' : '')));
+      const rep = String(s.report || '');
+      row.appendChild(el('span', 'sr-c', rep ? rep.slice(0, 60) : '（无结果）'));
       sec.appendChild(row);
     }
-    sec.appendChild(el('div', 'subsec-n', '结果摘要未落账（显示面纪律）；无 taskId 不做任务级分摊（不伪造）'));
+    if (usages.length) {
+      sec.appendChild(el('div', 'subsec-n', '消耗记录（usage 账本 note=subtask：' + usages.length + ' 条；' + usages.filter((x) => x.subtaskId).length + ' 条带 subtaskId 关联）——无 taskId 不做任务级分摊'));
+    } else {
+      sec.appendChild(el('div', 'subsec-n', '暂无消耗记录关联'));
+    }
     box.appendChild(sec);
   } catch { }
 }

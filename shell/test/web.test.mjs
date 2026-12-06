@@ -1643,7 +1643,7 @@ test('Phase 6-C/D 子任务摘要与轨迹区块钉（真实字段渲染，不�
     const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'index.html'), 'utf8')
     assert.match(html, /子任务摘要卡（v4.0 §6.3）/, '摘要卡渲染逻辑在')
     assert.match(html, /结果摘要未落账/, '未落账内容如实标注（不伪造 goal/report）')
-    assert.match(html, /子任务执行（/, '轨迹页子任务区块在')
+    assert.match(html, /子任务（/, '轨迹页子任务区块在（8-E 升级：持久化优先）')
     assert.match(html, /无 taskId 不做任务级分摊/, '任务级分摊声明在')
   } finally { await stopStack(stack) }
 })
@@ -1684,5 +1684,23 @@ test('M-C-4 待办收件箱：/web/inbox 汇总三桶（待认领/进行中/带�
     assert.ok(Array.isArray(res.json.inProgress), '进行中桶在场')
     assert.ok(Array.isArray(res.json.withReport), '带报告桶在场')
     assert.ok(res.json.stats, 'stats 在场')
+  } finally { await stopStack(stack) }
+})
+
+test('Phase 8-E 子任务持久化只读视图钉：/web/subtasks 401 闸 + tasks/stats/source 字段（结果来自真实返回值）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'GET', '/web/subtasks')
+    assert.equal(anon.status, 401, '无凭 401')
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/subtasks', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true)
+    assert.equal(res.json.source, 'shihai-shell/subtasks.json', '来源标注持久化存储')
+    assert.ok(Array.isArray(res.json.tasks), 'tasks 数组')
+    assert.ok(res.json.stats && typeof res.json.stats.total === 'number', 'stats.total 数字')
+    assert.match(res.json.note, /不补造/, '无 report 如实为空声明在')
   } finally { await stopStack(stack) }
 })
