@@ -1214,10 +1214,12 @@ function renderHeader(data) {
   book.textContent = `册：${name} · ${data.total} 行 ▾`;
   book.title = `会话册 sid=${data.sid}（首句截断当册名）——对话流是会话账的回放，刷新不失史；点开可切换册`;
   const star = document.getElementById('star');
+  if (star) {
   star.href = data.starUrl || '#';
   star.title = data.starUrl && data.starUrl.includes('/ui?token=')
     ? '识海星图（服务 /ui?token= 入口，新开页）'
     : '识海星图（服务 token 不在——打开后按服务侧提示带 token）';
+  }
 }
 
 async function loadSession(force) {
@@ -2549,7 +2551,7 @@ osAddBtn.addEventListener('click', async () => {
 
 /* +新册（§2.1 高频动作）：确认后换新 nonce（b<时间36进制>）→ localStorage → 重放（空册）。
  * 当前册仍在账上（册列表随时切回）；新册落第一行才在盘上立文件（sessions.open 首轮开册，无空册垃圾）。 */
-document.getElementById('newbook').addEventListener('click', () => {
+function newBookFlow() {
   if (!confirm('新起一册？当前册仍在账上（点册名可切回）。')) return;
   const nn = 'b' + Date.now().toString(36);
   setBookNonce(nn);
@@ -2557,7 +2559,7 @@ document.getElementById('newbook').addEventListener('click', () => {
   syncComposer();
   lastTotal = -1;
   loadSession(true);
-});
+}
 
 /* 册列表（册名点击展开；R9 D-4：搜索框（输入即过滤+命中数）+ 每册 导出/删除/标测试 + 清理测试册批量钮） */
 const bookbox = document.getElementById('bookbox');
@@ -3411,7 +3413,7 @@ async function loadMemoryView() {
   } catch (e) { box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆</div><div class="hint">壳连不上</div></div>'; }
 }
 document.getElementById('n-settings')?.addEventListener('click', () => switchView('settings'));
-document.getElementById('n-newbook')?.addEventListener('click', () => { const nb = document.getElementById('newbook'); if (nb) nb.click(); });
+document.getElementById('n-newbook')?.addEventListener('click', () => newBookFlow());
 document.getElementById('n-gear')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-me')?.addEventListener('click', () => switchView('settings'));
 document.getElementById('n-team')?.addEventListener('click', () => switchView('team'));
@@ -3712,7 +3714,7 @@ if (overCloseBtn) overCloseBtn.addEventListener('click', () => { overviewPanel.o
 overviewPanel.addEventListener('toggle', () => { if (overviewPanel.open) { renderOverview(); loadBodySide(); } });
 setInterval(() => { if (document.visibilityState === 'visible' && overviewPanel.open) { renderOverview(); loadBodySide(); } }, 30000);
 const nNew = document.getElementById('n-newbook');
-if (nNew) nNew.addEventListener('click', () => { const nb = document.getElementById('newbook'); if (nb) nb.click(); });
+if (nNew) nNew.addEventListener('click', () => newBookFlow());
 /* ---------------- v1.5 册树（DSH 工作区/会话树同款）：册列表常驻左栏，当前册高亮，点击切册 ----------------
    数据与 loadBooks 同源（/web/books，lastBooksData 快照两处共用）；切册逻辑与顶栏册列表逐字同款
    （curSid/nonce/syncComposer/lastTotal/loadSession）；QQ 册只读真话由 syncComposer 挡输入。 */
@@ -3808,7 +3810,6 @@ if (nBridge) nBridge.addEventListener('click', () => { document.getElementById('
 const nGear = document.getElementById('n-gear');
 if (nGear) nGear.addEventListener('click', () => { const g = document.getElementById('gear'); if (g) g.open = !g.open; });
 const nStar = document.getElementById('n-star');
-const starLink = document.getElementById('star');
 const starFrame = document.getElementById('starframe');
 function closeStar() { document.body.classList.remove('star-open'); }
 function openStar() {
