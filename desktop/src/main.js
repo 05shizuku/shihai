@@ -115,7 +115,14 @@ let supervisorPid = null
  * ensureFamily：壳健康就直说（不双开）；否则拉起监督器并等壳健康。
  * 返回 { ok, started, error }；onStatus 每拍回人话（splash 显示用）。
  */
+let familyBootInFlight = null // D1（评审 MEDIUM）：boot-retry 连点曾并行多循环→监督器双开——in-flight 复用
 async function ensureFamily({ timeoutMs = 120000, onStatus = () => {} } = {}) {
+  if (familyBootInFlight) return familyBootInFlight
+  familyBootInFlight = ensureFamilyInner({ timeoutMs, onStatus }).finally(() => { familyBootInFlight = null })
+  return familyBootInFlight
+}
+
+async function ensureFamilyInner({ timeoutMs = 120000, onStatus = () => {} } = {}) {
   if (await shellHealthy()) return { ok: true, started: false }
   if (!existsSync(serviceDir())) {
     return { ok: false, error: `识海源码目录不在：${serviceDir()}——在 ${settingsFile()} 里改 repoRoot / dataHome。` }
@@ -183,9 +190,31 @@ function showSplash() {
   splashWin.loadFile(path.join(__dirname, 'splash.html'))
 }
 
-function closeSplash() {
-  try { splashWin?.destroy() } catch { /* 已不在 */ }
-  splashWin = null
+/* task-10（Amikar 2026-12-07）：醒来第三拍——两窗接力不再硬切。
+   旧 boot 在主窗 ready 之前就 destroy splash，中间有零点几秒「两窗都不在」的桌面裸奔；
+   现在主窗淡入、splash 随后淡出（opacity 步进，Windows DWM 有效）。回滚 = main.js.bak。 */
+function fadeWindow(w, { from = 1, to = 1, ms = 300, onDone = null } = {}) {
+  try { w.setOpacity(from) } catch { /* 不支持就不淡 */ }
+  const steps = Math.max(1, Math.round(ms / 16))
+  let i = 0
+  const t = setInterval(() => {
+    i++
+    try { if (!w.isDestroyed()) w.setOpacity(from + (to - from) * (i / steps)) } catch { /* 窗没了就停 */ }
+    if (i >= steps) {
+      clearInterval(t)
+      try { if (!w.isDestroyed()) w.setOpacity(to >= 1 ? 1 : 0) } catch { }
+      if (onDone) onDone()
+    }
+  }, 16)
+}
+
+function dismissSplash() {
+  if (!splashWin || splashWin.isDestroyed()) { splashWin = null; return }
+  const w = splashWin
+  fadeWindow(w, { from: 1, to: 0, ms: 220, onDone: () => {
+    try { w.destroy() } catch { /* 已不在 */ }
+    if (splashWin === w) splashWin = null
+  } })
 }
 
 function isLoopbackUrl(u) {
@@ -222,7 +251,16 @@ function createMainWindow() {
     },
   })
   win.setMenuBarVisibility(false)
-  win.once('ready-to-show', () => { if (!startHidden) win.show() })
+  // task-10（Amikar 2026-12-07）：ready-to-show = 第三拍起点——主窗淡入，splash 120ms 后
+  // 淡出接力（不再是 boot 里同步 destroy 的硬切）。startHidden（开机自启）无窗可观，
+  // splash 照旧收掉（原版行为，别回归）。splash 不在时 dismissSplash 幂等。
+  win.once('ready-to-show', () => {
+    if (startHidden) { dismissSplash(); return }
+    fadeWindow(win, { from: 0, to: 1, ms: 320 })  // 内部第一步 setOpacity(0)
+    win.show()
+    try { win.setOpacity(0) } catch { } // 双保险：Windows 上 show 前设的 opacity 可能被忽略，闪一帧全亮就压回来
+    setTimeout(dismissSplash, 120)
+  })
   reloadTries = 0
   win.loadURL(shellUrl())
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
@@ -332,7 +370,7 @@ async function restartFamily() {
   })
   if (r.ok) {
     log('服务家族重启完成——主窗带新 token 重载。')
-    closeSplash()
+    dismissSplash()
     if (win && !win.isDestroyed()) win.loadURL(shellUrl())
     else createMainWindow()
   } else {
@@ -354,8 +392,9 @@ async function boot() {
     return
   }
   sendBoot(r.started ? '识海已醒来——打开主界面…' : '识海已在役——打开主界面…', 'ok')
+  // task-10（Amikar 2026-12-07）：这里不再 closeSplash——splash 的退场由主窗
+  // ready-to-show 接管（先淡入主窗，120ms 后 splash 淡出），两窗接力无裸奔空档。
   createMainWindow()
-  closeSplash()
 }
 
 // ---------- IPC（preload 面向 splash 与将来页内集成；面窄、全显式） ----------
