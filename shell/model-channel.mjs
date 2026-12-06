@@ -148,7 +148,7 @@ async function callMessages({ ch, cred, system, history, tools, signal, fetchImp
       signal,
     })
   } catch (err) {
-    if (signal?.aborted) return { ok: false, code: 'ABORTED', truth: '调用被取消' }
+    if (signal?.aborted) return { ok: false, code: 'TIMEOUT', truth: '模型响应超时——H1 修：曾误标 ABORTED（重试/切key/切通道对超时全失效）' }
     return { ok: false, code: signal?.aborted ? 'TIMEOUT' : 'TRANSPORT', truth: String(err?.message ?? err).slice(0, 140) }
   }
   const text = await res.text().catch(() => '')
@@ -293,7 +293,7 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
       signal,
     })
   } catch (err) {
-    if (signal?.aborted) return { ok: false, code: 'ABORTED', truth: '调用被取消' }
+    if (signal?.aborted) return { ok: false, code: 'TIMEOUT', truth: '模型响应超时——H1 修：曾误标 ABORTED（重试/切key/切通道对超时全失效）' }
     return { ok: false, code: 'TRANSPORT', truth: String(err?.message ?? err).slice(0, 140) }
   }
   const text = await res.text().catch(() => '')
@@ -442,11 +442,14 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
   }
 
   /** 同模型重试（normal mode 照抄 dsh-llm-retry）。cred = 本把 key。返回 {ok:true,result} 或 {ok:false,failure}。 */
-  async function attemptWithKey(ch, cred, input) {
+  async function attemptWithKey(ch, cred, input, deadlineMs = 0) {
     const adapter = adapterOf(ch)
     for (let attempt = 0; attempt <= RETRY_DEFAULTS.maxRetries; attempt++) {
       const ac = new AbortController()
-      const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS)
+            // deadlineMs（墙钟）：单次尝试上限 = min(120s, 距墙钟剩余)——长重试链不再无限越过子循环墙钟
+      const remainMs = deadlineMs > 0 ? deadlineMs - Date.now() : REQUEST_TIMEOUT_MS
+      const timeoutMs = Math.max(2_000, Math.min(REQUEST_TIMEOUT_MS, remainMs))
+      const timer = setTimeout(() => ac.abort(), timeoutMs)
       let res
       try {
         res = await adapter({ ch, cred, ...input, signal: ac.signal, fetchImpl })
@@ -486,7 +489,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
    *  认证通过，key 是好的）**立即跳出池循环**走通道级 failover——换端点才是对症药，
    *  对着病端点烧完 6 把好 key 只会把游标推歪。 */
   const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT', 'EMPTY_RESPONSE'])
-  async function attemptWithRetry(ch, input) {
+  async function attemptWithRetry(ch, input, deadlineMs = 0) {
     const pool = [ch.credential, ...(Array.isArray(ch.keyPool) ? ch.keyPool.filter((k) => typeof k === 'string' && k) : [])]
     const start = Math.min(keyCursor.get(ch.name) || 0, pool.length - 1)
     let lastFailure = null
@@ -497,7 +500,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         lastFailure = { code: 'AUTH', truth: `通道 ${ch.name} 第 ${ki + 1} 把 key（${pool[ki]}）不在 credentials——跳过。` }
         continue
       }
-      const r = await attemptWithKey(ch, cred, input)
+      const r = await attemptWithKey(ch, cred, input, deadlineMs)
       if (r.ok) {
         keyCursor.set(ch.name, ki)
         return r
@@ -535,7 +538,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
       while (true) {
         if (tried.has(ch.name)) break
         tried.add(ch.name)
-        const r = await attemptWithRetry(ch, input)
+        const r = await attemptWithRetry(ch, input, Number(input?.deadlineMs) || 0)
         if (r.ok) {
           if (outageOn) {
             outageOn = false
@@ -563,6 +566,10 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
           }
         }
         lastFailure = r.failure
+        if (IGNORE_CODES.has(r.failure.code)) {
+          // H2 修：自伤型失败（请求太大/形状病）换模型救不了——不记熔断不切，原样上抛（此前 restChannel 先执行，健康通道被上 5 分钟熔断）
+          throw new ChannelError(`模型调用失败（${r.failure.code}）：${r.failure.truth}`, r.failure.code, { channel: ch.name })
+        }
         restChannel(ch, r.failure)
         // 401 → 清凭 → outage 旗标（§0.6 / #19）：AUTH 且凭证还在时清一次，真话出声。
         if (r.failure.code === 'AUTH' && ch.api === 'deepseek-account') {
@@ -573,10 +580,6 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
           } catch { /* 旗标回调出错不挡清凭 */ }
         } else if (r.failure.code === 'AUTH') {
           if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401/403：凭证已清——describe：缺。`)
-        }
-        if (IGNORE_CODES.has(r.failure.code)) {
-          // 永不切换的失败码：换模型救不了，原样上抛（README ignoreCodes 原口径）。
-          throw new ChannelError(`模型调用失败（${r.failure.code}）：${r.failure.truth}`, r.failure.code, { channel: ch.name })
         }
         switched++
         if (switched > cfg.maxSwitches) {
