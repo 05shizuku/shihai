@@ -1205,6 +1205,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
       <div class="tvsec"><div class="tvst">Agent 工作区</div><div id="tm-members" class="tvcards"></div></div>
       <div class="tvsec"><div class="tvst">任务看板</div><div id="tm-board"></div></div>
       <div class="tvsec"><div class="tvst">协作事件流</div><div id="tm-events"></div></div>
+      <div class="tvsec"><div class="tvst">子任务</div><div id="tm-subtasks"></div></div>
     </div>
     <div class="tvside">
       <div class="tvsec"><div class="tvst">团队成员</div><div id="tms-members" class="hint">—</div></div>
@@ -4134,16 +4135,19 @@ async function loadTeamView() {
     ev.innerHTML = events.length ? events.slice(0, 60).map((e) =>
       '<div class="eev"><div class="et">' + esc(new Date(e.at).toLocaleString()) + ' · ' + esc(e.type) + '</div><div class="es">' + esc(e.summary || e.type) + '</div></div>'
     ).join('') : '<div class="empty">还没有协作事件。</div>';
+    // Phase 9-D：团队页子任务区（复用 8-E 持久化区块，真实 subtasks.json）
+    await renderSubtaskSection('tm-subtasks');
   } catch (e) {
     sum.innerHTML = '<div class="empty">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
   }
 }
 
-async function renderSubtaskSection() {
+async function renderSubtaskSection(targetId) {
   // Phase 8-E 子任务区块升级：优先 /web/subtasks（持久化真实结果：goal/report/状态/轮数），
   // usage 账本（note=subtask + subtaskId）只作消耗补充——两类数据分开陈列（来源不混）
+  // Phase 9-D：targetId 参数化——团队页也复用（默认 rv-rows=轨迹页）
   try {
-    const box = document.getElementById('rv-rows');
+    const box = document.getElementById(targetId || 'rv-rows');
     if (!box || box.querySelector('.subsec')) return;
     const [sRes, uRes] = await Promise.all([
       fetch('/web/subtasks').then((r) => r.json()).catch(() => null),
