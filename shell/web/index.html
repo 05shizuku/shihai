@@ -3475,7 +3475,9 @@ async function renderOverview() {
       `<div class="skv"><span class="k">当前册</span><span class="v">${ds.bookLines != null ? ds.bookLines + ' 行' : '—'}</span></div>` +
       `<div class="skv"><span class="k">册列表</span><span class="v">顶栏册名 ▾（切走的随时切回）</span></div>` +
     `</div>`;
-  box.innerHTML = metricRow + `<div class="ovgrid">${cards}</div>`;
+  // A2-3 错误态可见性（授权项）：inbox 不可用时任务统计如实提示，不静默消失
+  const inboxErr = (inbox === null) ? '<div class="ovcards"><div class="ovcard"><div class="ok">任务统计</div><div class="os" style="color:var(--status-warning);">收件箱暂不可用（/web/inbox）——数据缺失如实提示；底栏状态仍为真实来源。</div></div></div>' : '';
+  box.innerHTML = inboxErr + metricRow + `<div class="ovgrid">${cards}</div>`;
 }
 // v2.0 视图 tabs（对齐青云川顶部 tabs 条）：统一切换器——入口点击与 tabs 点击共用同一套视图状态
 function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（曾因 settings/memory 未纳入互斥导致开一次就关不掉）
