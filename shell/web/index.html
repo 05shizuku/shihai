@@ -3118,15 +3118,31 @@ function renderTaskDetail(t) {
     (Array.isArray(t.scopePaths) && t.scopePaths.length ? sec('作用域（writeScopes，提示性白名单）', t.scopePaths.join('\n')) : '') +
     (Array.isArray(t.forbidden) && t.forbidden.length ? sec('禁止项', t.forbidden.join('\n')) : '') +
     (ops.length ? '<div class="dsec"><div class="dk">流转</div><div class="dv">' + ops.map((o) => '<button class="cbtn ghost" data-act="' + o[0] + '" data-rev="' + (t.revision ?? 1) + '" style="margin-right:6px;">' + esc(o[1]) + '</button>').join('') + '</div></div>' : '') +
+    '<div class="dsec"><div class="dv"><button class="cbtn ghost" data-del="1" style="color:#e6926f;">删除这张卡</button></div></div>' +
     '<div class="dsec"><div class="meta" id="td-msg"></div></div>';
   d.querySelectorAll('button[data-act]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {
-        const res = await fetch('/web/tasks/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, expectedRevision: Number(btn.dataset.rev), action: btn.dataset.act }) });
+        const res = await fetch('/web/tasks/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, expectedRevision: Number(btn.dataset.rev), action: btn.dataset.act, autoStart: true }) });
         const data = await res.json().catch(() => null);
-        if (res.ok && data && data.ok) loadTasksView();
-        else { const msg = document.getElementById('td-msg'); if (msg) msg.textContent = (data && data.error) || ('没成（HTTP ' + res.status + '）'); btn.disabled = false; }
+        if (res.ok && data && data.ok) {
+          const msg = document.getElementById('td-msg');
+          if (msg) msg.textContent = data.dispatched ? '已认领并下发给她开干 ✓（运行态看底部三灯与对话流）' : '已流转 ✓';
+          setTimeout(() => loadTasksView(), 800);
+        } else { const msg = document.getElementById('td-msg'); if (msg) msg.textContent = (data && data.error) || ('没成（HTTP ' + res.status + '）'); btn.disabled = false; }
+      } catch (e) { btn.disabled = false; }
+    });
+  });
+  d.querySelectorAll('button[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('删除任务卡「' + (t.subject ?? t.id) + '」？真删（不可恢复）——依赖它的卡会失去这条依赖。')) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/web/tasks/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id }) });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok) { document.body.classList.remove('tasks-open'); loadTasksView(); const d2 = document.getElementById('tv-detail'); if (d2) d2.innerHTML = '<div class="empty"><div class="eic">▣</div><div>已删除「' + esc(data.removed?.subject ?? t.id) + '」。</div></div>'; }
+        else { btn.disabled = false; const msg = document.getElementById('td-msg'); if (msg) msg.textContent = (data && data.error) || ('没删成（HTTP ' + res.status + '）'); }
       } catch (e) { btn.disabled = false; }
     });
   });

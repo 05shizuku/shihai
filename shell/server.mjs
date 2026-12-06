@@ -467,7 +467,30 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   } else {
     log('主动子系统挂载位在、未接：cfg.proactive.enabled=true 才构造（阶段 B 观察模式缺省关）。')
   }
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, budgetStatus: () => budgetGate.status(), taskboardOps: () => taskboard, busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
+  const web = mountWeb({
+  shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache,
+  bridgeStatus: bridgeHost ? () => bridgeHost.status() : null,
+  budgetStatus: () => budgetGate.status(),
+  taskboardOps: () => taskboard,
+  // M2.5 任务卡「认领即触发」：claim 后把任务目标注入同伴册对话轮——她带任务上下文
+  // 开干（工具循环真执行，busy 亮，干完用 task_card 标 done）。fire-and-forget：
+  // 不 await（claim 响应立回，执行在后台跑，运行态看 /web/session 的 busy 旗）。
+  taskRunner: (text) => {
+    const evt = {
+      v: 1,
+      id: `task-run-${Date.now()}-${randomBytes(4).toString('hex')}`,
+      at: Date.now(),
+      kind: 'message',
+      channel: 'web',
+      scene: 'private:companion',
+      from: '维护者',
+      origin: 'companion',
+      text,
+    }
+    handleEventSync(evt).catch((err) => log(`任务卡触发执行失败：${String(err?.stack ?? err?.message ?? err).slice(0, 200)}`))
+  },
+  busyOf: () => activeTurns.value > 0,
+  proactive: proactiveSystem })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**

@@ -99,3 +99,17 @@ test('任务卡：中文 subject 全链保真（UTF-8 语义——PS5.1 Invoke-R
     assert.equal(list[0].description.includes('飞书/TG'), true)
   } finally { f.cleanup() }
 })
+
+test('任务卡：remove 真删（列表移除 + 文件落盘）+ 不存在的 id 报错', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: '待删除的卡' })
+    assert.equal(f.tb.list().length, 1)
+    const removed = f.tb.remove(t.id)
+    assert.equal(removed.id, t.id)
+    assert.equal(f.tb.list().length, 0)
+    assert.throws(() => f.tb.remove(t.id), /任务卡不在/)
+    const raw = JSON.parse(readFileSync(join(f.dir, 'tasks.json'), 'utf8'))
+    assert.equal(raw.tasks.length, 0)
+  } finally { f.cleanup() }
+})

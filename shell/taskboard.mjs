@@ -114,6 +114,16 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     return t
   }
 
+  function remove(id) {
+    const state = load()
+    const t = find(state, id)
+    if (!t) throw new Error(`任务卡不在：${id}`)
+    state.tasks = state.tasks.filter((x) => x.id !== id)
+    save(state)
+    log(`任务卡：${id} 已删除（${t.subject.slice(0, 40)}）。`)
+    return { id, subject: t.subject }
+  }
+
   function stats() {
     const ts = load().tasks
     return {
@@ -124,5 +134,5 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     }
   }
 
-  return { list, create, update, stats }
+  return { list, create, update, remove, stats }
 }

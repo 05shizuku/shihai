@@ -611,7 +611,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, busyOf = null, proactiveSystem = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, busyOf = null, proactiveSystem = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1352,10 +1352,42 @@ function ensureGroupNames(gids) {
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       try {
         const t = taskboardOps().update({ id: body?.id, expectedRevision: body?.expectedRevision, action: body?.action, owner: '维护者', patch: body?.patch ?? {} })
-        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t })
+        // M2.5「认领即触发」：claim 成功 → 任务目标注入同伴册对话轮（fire-and-forget——
+        // 她带任务上下文开干，busy 亮，干完用 task_card 标 done；autoStart=false 只改状态不触发）
+        if (body?.action === 'claim' && body?.autoStart !== false && typeof taskRunner === 'function') {
+          const parts = [`[任务卡 ${t.id} 已认领——下发执行]`, `目标：${t.subject}`]
+          if (t.description) parts.push(`详情：${t.description}`)
+          if (t.acceptance) parts.push(`验收：${t.acceptance}`)
+          if ((t.scopePaths ?? []).length) parts.push(`作用域：${t.scopePaths.join('、')}`)
+          if ((t.forbidden ?? []).length) parts.push(`禁止：${t.forbidden.join('、')}`)
+          parts.push('请开干——干完用 task_card（action=update, updateAction=done）把它标完成。')
+          taskRunner(parts.join('\n'))
+        }
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t, dispatched: body?.action === 'claim' && body?.autoStart !== false && typeof taskRunner === 'function' })
       } catch (err) {
         const code = err?.code === 'TASK_STALE' ? 409 : 400
         sendJson(res, code, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
+    }
+    if (method === 'POST' && path === '/web/tasks/delete') {
+      // v1.8 任务卡删除（真删——任务卡非账本，无 append-only 义务；blockedBy 死引用由 depsOpen 宽容跳过）
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof taskboardOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '任务板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      try {
+        const removed = taskboardOps().remove(String(body?.id ?? ''))
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), removed })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
       return true
     }
