@@ -161,7 +161,6 @@
   body.has-nav #flow { left:var(--nav-w); right:var(--side-w); padding-bottom:142px; }
   body.has-nav #bar { left:var(--nav-w); right:var(--side-w); bottom:22px; }
   body.has-nav #thinking { left:var(--nav-w); right:var(--side-w); bottom:88px; }
-  body.has-nav #statusbar { left:var(--nav-w); right:var(--side-w); bottom:86px; }
   body.has-nav #foot { left:var(--nav-w); right:var(--side-w); }
   body.in-desktop #nav { top:0; z-index:22; }
   body.in-desktop #top { left:var(--nav-w); }
@@ -389,10 +388,7 @@
     border:1px dashed rgba(108,92,231,.3); border-radius:9px; user-select:none; }
   .proc:hover { border-color:rgba(108,92,231,.6); color:var(--ink); }
   .procbody { padding:0 0 4px 12px; border-left:2px solid rgba(108,92,231,.25); margin:0 0 6px 8px; }
-  /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟 */
-  #statusbar { position:fixed; left:0; right:0; bottom:64px; text-align:center; font-size:11px;
-    color:#c8d0e8; background:rgba(7,11,24,.92); padding:4px 0; z-index:999; pointer-events:none;
-    border-top:1px solid rgba(108,92,231,.2); }
+  /* R11 批 F 状态条已于 v1.5 退役——全量状态并入底部家族栏 #foot（f-stat，updateStatusBar 渲染） */
   /* R11 批 F（维护者「模型报错也弹个对应的报错」）：错误系统行红样式——DSH 式红条，问题出在哪一眼看到 */
   .sys.err { border-color:rgba(231,76,60,.55); background:rgba(231,76,60,.10); color:#ffb3ad; }
   /* ---------------- R9 壳批 D-2：身体面板（●状态点开；三层，样式照 ui.html R9 观察面同族） ---------------- */
@@ -478,7 +474,6 @@
     body.has-nav #flow { left:0; right:0; padding-bottom:120px; }
     body.has-nav #bar { left:0; right:0; bottom:0; }
     body.has-nav #thinking { left:0; right:0; bottom:66px; }
-    body.has-nav #statusbar { left:0; right:0; bottom:64px; }
     body.in-desktop #top { left:0; }
     #dash, #osrules, #urge, #bridge { right:12px; }
     /* v1.3.1 复审④：窄屏中栏视图/星图的 left 占位同步回退 */
@@ -558,9 +553,7 @@
   <span class="fitem" title="识海服务（12741，监督器心跳）"><span class="fdot" id="f-svc"></span>服务</span>
   <span class="fitem" title="QQ 桥（/web/bridge）"><span class="fdot" id="f-bridge"></span>桥</span>
   <span class="grow"></span>
-  <span class="fitem" id="f-ctx" title="当前册上下文占用（服务端按 usage.jsonl 算）">上下文 —</span>
-  <span class="fitem" id="f-primary" title="主力通道与最后一次实测延迟">主力 —</span>
-  <span class="fitem" id="f-today" title="今日模型消耗（全通道，来自 usage.jsonl）">今日 —</span>
+  <span class="fitem" id="f-stat" title="册行数 · 累计 · 今日 · 主力 · 上下文占用（usage.jsonl 真账）">…</span>
 </footer>
 <div id="starview"><iframe id="starframe" title="识海星图"></iframe></div>
 <div id="flow"></div>
@@ -694,8 +687,7 @@
 </div>
 <!-- R9 壳批 D-1 生成中指示（§2.6①）：同步应答制下请求未回 = 生成中——已等待秒数如实走表。 -->
 <div id="thinking"></div>
-<!-- R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力通道延迟 -->
-<div id="statusbar"></div>
+<!-- v1.5 布局审意：R11 悬浮状态条（#statusbar）退役——全量状态并入底部家族栏 #foot（f-stat） -->
 <script>
 'use strict';
 /* R6 壳批 D：聊天页逻辑（原生 JS，零依赖）。数据面 = /web/session（册尾回放）+ /chat（同一循环）。 */
@@ -3050,8 +3042,7 @@ setInterval(() => { if (document.visibilityState === 'visible') loadSession(fals
 /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟。
  * 数据源全是已有的：lastTotal（loadSession）、channels 的 usage/health（loadChannels）。 */
 function updateStatusBar() {
-  const bar = document.getElementById('statusbar');
-  if (!bar) return;
+  // v1.5 布局审意：悬浮状态条（#statusbar）退役——全量状态并入底部家族栏 f-stat（本函数唯一渲染出口）
   const parts = [];
   if (lastTotal >= 0) parts.push(`册 ${lastTotal} 行`);
   // R11 批 F（维护者「跟dsh一样做数据信息」）：DSH 式运行仪表——累计调用/tokens/主力延迟
@@ -3078,14 +3069,9 @@ function updateStatusBar() {
     ctxPct = Math.min(100, Math.round(cu.usageIn / cw * 100));
     parts.push(`上下文 ${ctxPct}%`);
   }
-  bar.textContent = parts.join(' · ');
-  // v1.2 底部家族状态栏：今日消耗搭车（todayCalls/todayToks 已在本函数作用域算好）
-  const fToday = document.getElementById('f-today');
-  if (fToday) fToday.textContent = (todayCalls || todayToks) ? `今日 ${todayCalls} 次 · ${todayToks.toLocaleString()} tok` : '今日 —';
-  const fCtx = document.getElementById('f-ctx');
-  if (fCtx) fCtx.textContent = ctxPct != null ? `上下文 ${ctxPct}%` : '上下文 —';
-  const fPr = document.getElementById('f-primary');
-  if (fPr) fPr.textContent = name ? `主力 ${name}${lat != null ? ` ${lat}ms` : ''}` : '主力 —';
+  // v1.5 布局审意：悬浮状态条退役——全量状态并入底部家族栏（f-stat 一条全含）
+  const fStat = document.getElementById('f-stat');
+  if (fStat) fStat.textContent = parts.join(' · ') || '—';
   // v1.3 右栏消耗区：同一拍数据直投（今日/累计/上下文/主力）
   const fUse = document.getElementById('s-use');
   if (fUse) {
