@@ -1562,3 +1562,12 @@ test('M2.5 熔断闸：/web/budget 状态端点（enabled/used/limit/pct 字段�
     assert.equal(res.json.budget.dayKey.includes('NaN'), false)
   } finally { await stopStack(stack) }
 })
+
+test('M2.5 熔断闸：/web/budget 无令牌 401 闸（authed 家族一致性——复审遗留③行为锁）', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'GET', '/web/budget')
+    assert.equal(anon.status, 401)
+    assert.match(anon.raw, /令牌缺失或不正确/)
+  } finally { await stopStack(stack) }
+})

@@ -1,13 +1,12 @@
-﻿/**
+/**
  * shell/lib/channel-test.mjs —— 模型通道配置面的测试与健康件（R9 A线续作，docs/模型通道配置面-施工稿.md
  * §0 契约钉 M0-3/M0-5/M0-7 的共享实现；models-admin.mjs 与 web.mjs 两处消费，单实现不复制）。
  *
  *   ① minChannelTest({ ch, credentials, fetchImpl, timeoutMs }) —— M0-3「切换即测试」的最小请求：
- *   （边界注记 M2.5 复审：本件直连模型 API——**不走 budget 熔断闸、不落 usage.jsonl**（维护者手动
- *     触发量小；熔断闸覆盖的是 agent-loop 三处对话调用——见 budget.mjs 头注覆盖边界声明）。）
- *   ① minChannelTest({ ch, credentials, fetchImpl, timeoutMs }) —— M0-3「切换即测试」的最小请求：
  *      max_tokens 8 + 单条 user 消息，双适配器线格式照抄 model-channel.mjs（deepseek-account 走
  *      /v1/messages + x-dsh-auth-token；openai-completions 走 /chat/completions + Bearer）。
+ *   （边界注记 M2.5 复审：本件直连模型 API——**不走 budget 熔断闸、不落 usage.jsonl**（维护者手动
+ *     触发量小；熔断闸覆盖的是 agent-loop 三处对话调用——见 budget.mjs 头注覆盖边界声明）。）
  *      只读凭证、只发一个请求——**不走 failover 链、不清凭、不碰熔断**（那是引擎的事，M0-8：
  *      配置面的测试不改变引擎状态）。零值：凭证头/值永不进返回与日志。
  *      可测性闸（记因）：api=deepseek-account 且 baseURL 缺时**不发请求**（调用侧有官方缺省端点，
