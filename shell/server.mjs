@@ -32,6 +32,7 @@ import { createBus } from './bus.mjs'
 import { createSessions } from './sessions.mjs'
 import { createChannel } from './model-channel.mjs'
 import { createTools } from './tools.mjs'
+import { createSubtaskStore } from './subtask-store.mjs'
 import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
 import { createBudget } from './budget.mjs' // M2.5 双维熔断闸
@@ -159,6 +160,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
 
   // ---- 启动序 ④⑤⑥：总线 → 会话 → 通道 → 组装器/工具面 → 循环 ----
   const bus = createBus({ log })
+  // Phase 8-B/C：子任务持久化存储（subtasks.json 原子写 + 启动恢复 running→interrupted）
+  const subtaskStore = createSubtaskStore(join(shellDir, 'subtasks.json'), log)
+  try { const rec = subtaskStore.recoverOnStart(); if (rec) log(`子任务恢复：${rec} 条 running 标记为 interrupted（重启未续跑，如实）`) } catch (err) { log(`子任务恢复失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
   const sessions = createSessions({ shellDir, log, error: (m) => log(m) })
   const channel = createChannel({ cfg, credentials, log, onOutage: writeOutage, onRecover: clearOutage, fetchImpl: opts.fetchImpl })
   // 识海服务地址：缺省 12741（在役面）；测试经 opts.serviceUrl 指临时实例（startServer({home: 临时目录})）。
@@ -182,10 +186,11 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
     taskboard,
+    subtaskStore, // Phase 8-B/C：子任务持久化（tools.mjs 的 allocSubtaskId/persistSubtask 用）
     // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
     // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；
     // tools 闭包晚绑定（sub_task 运行时 tools 已组装完）；readonly 由 subloop 内部裁（写类全拒）。
-    subTaskRunner: ({ goal, context, readonly, maxRounds, sid, depth }) => runSubLoop({
+    subTaskRunner: ({ goal, context, readonly, maxRounds, sid, depth, subtaskId }) => runSubLoop({
       channel,
       budgetGate,
       tools,
@@ -196,8 +201,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       maxRounds,
       readonly,
       depth: Number(depth ?? 0),
+      subtaskId: subtaskId ? String(subtaskId) : '',
       // 子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——预算回放不低估（M-C 复审缺口修复）
-      onRecord: (row) => { try { sessions.appendUsage({ sid: sid ?? '', ...row }) } catch (err) { log(`子循环落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } },
+      onRecord: (row) => { try { sessions.appendUsage({ sid: sid ?? '', ...(subtaskId ? { subtaskId } : {}), ...row }) } catch (err) { log(`子循环落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } },
       log,
       now: () => Date.now(),
     }),

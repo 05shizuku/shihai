@@ -316,11 +316,17 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
   let subTaskSeq = 0
+  // Phase 8-B/C（v4.0）：子任务身份与结果持久化——subtaskStore 注入（server 侧 subtasks.json 原子写）
+  const allocSubtaskId = () => {
+    if (subtaskStore && typeof subtaskStore.allocId === 'function') return subtaskStore.allocId()
+    return `sub-${++subTaskSeq}`
+  }
+  const persistSubtask = (rec) => { try { if (subtaskStore && typeof subtaskStore.upsert === 'function') subtaskStore.upsert(rec) } catch (err) { log(`子任务落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } }
   const executes = {
     async remember(args, ctx) {
       const got = await svcJson(serviceUrl, token, '/remember', {
@@ -805,20 +811,27 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
     // M-C-v2 async 并行：mode=async → 后台跑立刻回 taskId（她可连派多个并行）；Map 记进度，sub_status 查
     if (args?.mode === 'async') {
-      const taskId = `sub-${++subTaskSeq}`
+      const taskId = allocSubtaskId()
+      const createdAt = Date.now()
+      persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
       const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
       subTasks.set(taskId, entry)
       entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
-        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; return r })
-        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200) })
+        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); return r })
+        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }) })
       return clampReceipt('sub_task', { ok: true, taskId, status: 'running', note: '后台跑起来了——用 sub_status(taskId) 查进度与报告；可以继续派下一个（真并行）。' })
     }
     try {
-      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
-      return clampReceipt('sub_task', r)
+      const syncId = allocSubtaskId()
+      const syncStart = Date.now()
+      persistSubtask({ id: syncId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt: syncStart, startedAt: syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid, subtaskId: syncId })
+      persistSubtask({ id: syncId, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      return clampReceipt('sub_task', { ...r, taskId: syncId })
     } catch (err) {
       const msg = String(err?.message ?? err)
-      return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）` })
+      persistSubtask({ id: syncId, status: 'failed', error: msg.slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）`, taskId: syncId })
     }
   }
   if (name === 'sub_status') {

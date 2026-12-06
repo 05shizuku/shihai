@@ -37,6 +37,7 @@ export async function runSubLoop({
   userText = '',
   maxRounds = SUBLOOP_DEFAULTS.maxRounds,
   readonly = false,
+  subtaskId = '', // Phase 8-D：当前子任务身份（usage 关联用——可证明时落账）
   onRecord = null, // M-C 复审缺口修复：子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——不落则重启回放低估当日用量
   depth = 0, // M-C 复审 F2-①：嵌套深度（0=她派的小弟；≥1=小弟的小弟——被 tools.sub_task 分支拒绝，防失控递归）
   wallClockMs = 300_000, // M-C 复审 F2-②：墙钟时长硬顶（同步阻塞主循环的时长闸——到顶交半程报告真话）
@@ -74,7 +75,7 @@ export async function runSubLoop({
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
     if (onRecord) {
       try {
-        onRecord({ channel: result.channel ?? 'subtask', model: result.model ?? '', estTok: 0, water: 0, usageIn: result.usage?.input ?? 0, usageOut: result.usage?.output ?? 0, latencyMs: result.latencyMs ?? 0, note: 'subtask' })
+        onRecord({ channel: result.channel ?? 'subtask', model: result.model ?? '', estTok: 0, water: 0, usageIn: result.usage?.input ?? 0, usageOut: result.usage?.output ?? 0, latencyMs: result.latencyMs ?? 0, note: 'subtask', ...(subtaskId ? { subtaskId } : {}) })
       } catch { /* 落账失败不打扰子循环（内存账已记——重启回放少计方向，真话在日志） */ }
     }
     lastText = String(result.text ?? '')

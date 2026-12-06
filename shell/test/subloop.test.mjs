@@ -194,3 +194,40 @@ test('M-C-v2 async 并行钉：mode=async 立回 taskId + sub_status 查到 done
   const miss = await tools.runTool('sub_status', { taskId: 'sub-999' })
   assert.equal(miss.ok, false)
 })
+
+
+/* ---------------- Phase 8-B/C 子任务持久化钉（v4.0 Phase 8）---------------- */
+
+test('8-B/C subtask-store：持久化 ID / 幂等 upsert / 终态不被覆盖 / 重启恢复 running→interrupted', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { createSubtaskStore } = await import('../subtask-store.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'substore-'))
+  const file = join(dir, 'subtasks.json')
+  try {
+    // ① 分配 ID：持久化 seq（重开文件不重置）
+    const s1 = createSubtaskStore(file, () => {})
+    const id1 = s1.allocId()
+    const id2 = s1.allocId()
+    assert.equal(id1, 'sub-1'); assert.equal(id2, 'sub-2')
+    const s2 = createSubtaskStore(file, () => {})
+    assert.equal(s2.allocId(), 'sub-3', '重启后 seq 续上（不复用旧 ID）')
+    // ② 幂等 upsert + 终态保护
+    s2.upsert({ id: 'sub-3', status: 'running', goal: 'g' })
+    s2.upsert({ id: 'sub-3', status: 'completed', report: 'r', rounds: 2 })
+    s2.upsert({ id: 'sub-3', status: 'running', goal: 'g2' }) // 迟到 running 不覆盖终态
+    assert.equal(s2.get('sub-3').status, 'completed', '终态不被 running 覆盖')
+    assert.equal(s2.get('sub-3').report, 'r', 'report 保留')
+    // ③ 重启恢复：running → interrupted
+    s2.upsert({ id: 'sub-4', status: 'running', goal: 'still running' })
+    const s3 = createSubtaskStore(file, () => {})
+    const rec = s3.recoverOnStart()
+    assert.equal(rec, 1, '一条 running 被恢复')
+    assert.equal(s3.get('sub-4').status, 'interrupted', '不伪装成完成')
+    assert.equal(s3.get('sub-3').status, 'completed', '终态不被恢复逻辑改写')
+    // ④ 统计
+    const st = s3.stats()
+    assert.equal(st.completed, 1); assert.equal(st.interrupted, 1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
