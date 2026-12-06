@@ -3149,7 +3149,7 @@ if (deskState.sideOn) loadBodySide();
   if (!p || !n || !chat) return;
   const sync = () => {
     n.classList.toggle('on', p.open);
-    if (p.open) { closeStar(); closeTasks(); document.body.classList.remove('traces-open'); } // v1.3.1+v1.8+v2.0 面板开 = 星图/任务卡/轨迹视图收（中栏单视图互斥）
+    if (p.open) closeAllViews(); // v1.3.1+v2.3 面板开 = 全部视图收（中栏单视图互斥）
     chat.classList.toggle('on', !['overview', 'dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; })); // v1.4 审修 F2：总览入列（曾致双亮）
   };
   p.addEventListener('toggle', sync);
@@ -3226,10 +3226,13 @@ async function renderOverview() {
 function updateViewTabs(v) {
   document.querySelectorAll('#viewtabs .vt').forEach((x) => x.classList.toggle('on', x.dataset.view === v));
 }
-function switchView(v) {
+function closeAllViews() { // v2.3 收敛：全部中栏视图一次收干净（曾因 settings/memory 未纳入互斥导致开一次就关不掉）
   closeStar();
   closeTasks();
   document.body.classList.remove('traces-open', 'settings-open', 'memory-open');
+}
+function switchView(v) {
+  closeAllViews();
   closeAllPanels(null);
   if (v === 'tasks') { document.body.classList.add('tasks-open'); loadTasksView(); }
   else if (v === 'traces') { document.body.classList.add('traces-open'); loadTracesView(); }
@@ -3367,7 +3370,7 @@ const nTasks = document.getElementById('n-tasks');
 let lastTeamData = null;
 if (nTasks) nTasks.addEventListener('click', () => {
   const open = !document.body.classList.contains('tasks-open');
-  closeStar();
+  closeAllViews();
   closeAllPanels(open ? 'none' : null);
   document.body.classList.toggle('tasks-open', open);
   if (open) loadTasksView();
@@ -3383,8 +3386,7 @@ const nTraces = document.getElementById('n-traces');
 let traceFilter = 'all';
 if (nTraces) nTraces.addEventListener('click', () => {
   const open = !document.body.classList.contains('traces-open');
-  closeStar();
-  closeTasks();
+  closeAllViews();
   closeAllPanels(open ? 'none' : null);
   document.body.classList.toggle('traces-open', open);
   if (open) loadTracesView();
@@ -3570,8 +3572,7 @@ const nOver = document.getElementById('n-over');
 if (nOver && overviewPanel) nOver.addEventListener('click', () => {
   const next = !overviewPanel.open;
   closeAllPanels(next ? 'overview' : null);
-  closeTasks(); // v1.8 视图互斥对称：总览开 = 任务卡/星图收
-  document.body.classList.remove('traces-open'); // v2.0：轨迹视图同收
+  closeAllViews(); // v2.3：总览开 = 全视图收
   overviewPanel.open = next;
   if (next) { renderOverview(); loadBodySide(); }
 });
@@ -3680,7 +3681,7 @@ const starLink = document.getElementById('star');
 const starFrame = document.getElementById('starframe');
 function closeStar() { document.body.classList.remove('star-open'); }
 function openStar() {
-  closeTasks(); // v1.8 视图互斥对称：星图开 = 任务卡收
+  closeAllViews(); // v2.3：星图开 = 全视图收
   ['dash', 'osrules', 'urge', 'bridge'].forEach((id) => { const p = document.getElementById(id); if (p) p.open = false; });
   if (starFrame && !starFrame.src) starFrame.src = '/web/star'; // 懒加载：首开才请求（壳代理，token 服务端注入）
   document.body.classList.add('star-open');
@@ -3692,8 +3693,7 @@ if (nStar) nStar.addEventListener('click', (ev) => {
 });
 const nChat = document.getElementById('n-chat');
 if (nChat) nChat.addEventListener('click', () => {
-  closeStar();
-  closeTasks();
+  closeAllViews(); // v2.3：对话 = 全视图收
   closeAllPanels(null);
   toBottom(true);
 });
