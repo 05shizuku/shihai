@@ -53,7 +53,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     return load().tasks
   }
 
-  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], owner = '维护者' } = {}) {
+  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], targetSid = '', owner = '维护者' } = {}) {
     if (!subject || !String(subject).trim()) throw new Error('subject 缺——任务卡要有目标（最小可执行单元的第一要素）。')
     const state = load()
     const id = `task-${state.nextId}`
@@ -68,17 +68,19 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       forbidden: Array.isArray(forbidden) ? forbidden.map(String).slice(0, 20) : [],
       status: 'pending',
       owner,
+      targetSid: String(targetSid ?? '').slice(0, 120), // v1.8.1 派给哪个会话（web 家族 sid；空=默认同伴册）
       blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String).slice(0, 10) : [],
+      execution: null, // { startedAt, dispatched } —— 认领触发后记录（运行轨迹锚点）
       createdAt: now(),
       updatedAt: now(),
     }
     state.tasks.push(t)
     save(state)
-    log(`任务卡：${id} 已建（${t.subject.slice(0, 40)}）by ${owner}。`)
+    log(`任务卡：${id} 已建（${t.subject.slice(0, 40)}）by ${owner}${t.targetSid ? ' → ' + t.targetSid : ''}。`)
     return t
   }
 
-  function update({ id, expectedRevision, action, owner = '维护者', patch = {} } = {}) {
+  function update({ id, expectedRevision, action, owner = '维护者', patch = {}, targetSid = '' } = {}) {
     const state = load()
     const t = find(state, id)
     if (!t) throw new Error(`任务卡不在：${id}`)
@@ -92,6 +94,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       if (patch.subject != null) t.subject = String(patch.subject).slice(0, 300)
       if (patch.description != null) t.description = String(patch.description).slice(0, 4000)
       if (patch.acceptance != null) t.acceptance = String(patch.acceptance).slice(0, 2000)
+      if (patch.targetSid != null) t.targetSid = String(patch.targetSid).slice(0, 120)
       t.updatedAt = now()
       t.revision += 1
       save(state)
@@ -105,6 +108,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       const open = depsOpen(state, t)
       if (open.length) throw new Error(`依赖未完成：${open.join('、')}——先等它们 done（或改 blockedBy）。`)
       t.owner = owner
+      if (targetSid) t.targetSid = String(targetSid).slice(0, 120) // 认领时可指定派给哪个会话
     }
     t.status = tr[1]
     t.updatedAt = now()
@@ -112,6 +116,16 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     save(state)
     log(`任务卡：${id} ${act} → ${t.status}（by ${owner}）。`)
     return t
+  }
+
+  function markDispatched(id, targetSid) {
+    // 执行锚点：认领触发成功后落卡（运行轨迹：从这张卡触发的会话与时刻——任务卡详情/轨迹视图用）
+    const state = load()
+    const t = find(state, id)
+    if (!t) return
+    t.execution = { sid: String(targetSid ?? t.targetSid ?? ''), startedAt: now(), dispatched: true }
+    t.updatedAt = now()
+    save(state)
   }
 
   function remove(id) {
@@ -134,5 +148,5 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     }
   }
 
-  return { list, create, update, remove, stats }
+  return { list, create, update, remove, markDispatched, stats }
 }

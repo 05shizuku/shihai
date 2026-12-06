@@ -475,13 +475,18 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // M2.5 任务卡「认领即触发」：claim 后把任务目标注入同伴册对话轮——她带任务上下文
   // 开干（工具循环真执行，busy 亮，干完用 task_card 标 done）。fire-and-forget：
   // 不 await（claim 响应立回，执行在后台跑，运行态看 /web/session 的 busy 旗）。
-  taskRunner: (text) => {
+  taskRunner: (text, targetSid) => {
+    // v1.8.1 派给会话：targetSid（web 家族 sid）→ channel 反推（web-<nonce> / web）——
+    // 空目标 = 默认同伴册；QQ 册只读不派（syncComposer 同款语义，任务执行只在可聊册）
+    let channel = 'web'
+    const m = String(targetSid ?? '').match(/^web-(.+)-private-companion$/)
+    if (m) channel = `web-${m[1]}`
     const evt = {
       v: 1,
       id: `task-run-${Date.now()}-${randomBytes(4).toString('hex')}`,
       at: Date.now(),
       kind: 'message',
-      channel: 'web',
+      channel,
       scene: 'private:companion',
       from: '维护者',
       origin: 'companion',

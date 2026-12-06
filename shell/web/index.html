@@ -3077,11 +3077,17 @@ async function loadTasksView() {
 function renderTaskForm() {
   const d = document.getElementById('tv-detail');
   if (!d) return;
+  // 派给会话下拉：web 家族可聊册（默认册 + web-nonce 册）——qq 册只读不派
+  const books = ((lastBooksData || {}).books || []).filter((b) => b.sid.startsWith('web-'));
+  const options = ['<option value="">默认同伴册（web-private-companion）</option>']
+    .concat(books.filter((b) => b.sid !== 'web-private-companion').map((b) => '<option value="' + esc(b.sid) + '">' + esc(b.title || b.sid) + '</option>'))
+    .join('');
   d.innerHTML =
     '<div class="dt">＋ 新建任务卡</div>' +
     '<div class="dsec"><div class="dk">目标标题（必填）</div><input class="kin" id="tf-subject" style="width:100%" placeholder="一句话目标（最小可执行单元）"></div>' +
     '<div class="dsec"><div class="dk">详情：要做什么、怎么干</div><textarea class="kin" id="tf-desc" rows="5" style="width:100%" placeholder="背景、步骤、涉及的文件/系统……"></textarea></div>' +
     '<div class="dsec"><div class="dk">验收标准（可选）：跑什么命令/看什么结果算完</div><textarea class="kin" id="tf-acc" rows="3" style="width:100%"></textarea></div>' +
+    '<div class="dsec"><div class="dk">派给哪个会话（认领后任务注入该会话的对话轮，她带着目标开干）</div><select class="kin" id="tf-target" style="width:100%">' + options + '</select></div>' +
     '<div class="dsec"><div class="dk">作用域（可选，逗号分隔的文件/目录白名单）</div><input class="kin" id="tf-scope" style="width:100%" placeholder="shell/xxx.mjs, docs/…"></div>' +
     '<div class="dsec"><div class="dk">禁止项（可选，逗号分隔）</div><input class="kin" id="tf-forb" style="width:100%" placeholder="不许动 prod、不许删账……"></div>' +
     '<div class="dsec"><button class="cbtn" id="tf-save" type="button">建卡下发</button> <span class="meta" id="tf-msg"></span></div>';
@@ -3092,9 +3098,9 @@ function renderTaskForm() {
     save.disabled = true;
     document.getElementById('tf-msg').textContent = '建卡中…';
     try {
-      const res = await fetch('/web/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject, description: document.getElementById('tf-desc').value, acceptance: document.getElementById('tf-acc').value, scopePaths: document.getElementById('tf-scope').value.split(',').map((s) => s.trim()).filter(Boolean), forbidden: document.getElementById('tf-forb').value.split(',').map((s) => s.trim()).filter(Boolean) }) });
+      const res = await fetch('/web/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject, description: document.getElementById('tf-desc').value, acceptance: document.getElementById('tf-acc').value, scopePaths: document.getElementById('tf-scope').value.split(',').map((s) => s.trim()).filter(Boolean), forbidden: document.getElementById('tf-forb').value.split(',').map((s) => s.trim()).filter(Boolean), targetSid: document.getElementById('tf-target').value }) });
       const data = await res.json().catch(() => null);
-      if (res.ok && data && data.ok) { document.getElementById('tf-msg').textContent = '已下发 ✓（' + (data.task?.id ?? '') + '）——她下次对话会看到这张卡。'; loadTasksView(); }
+      if (res.ok && data && data.ok) { document.getElementById('tf-msg').textContent = '已下发 ✓（' + (data.task?.id ?? '') + '）——认领后任务会注入派给的会话。'; loadTasksView(); }
       else { document.getElementById('tf-msg').textContent = (data && data.error) || ('没建成（HTTP ' + res.status + '）'); save.disabled = false; }
     } catch (e) { document.getElementById('tf-msg').textContent = '壳连不上：' + esc(String((e && e.message) || e)); save.disabled = false; }
   });
@@ -3114,17 +3120,19 @@ function renderTaskDetail(t) {
     sec('目标 / 详情', t.description) +
     (t.acceptance ? sec('验收标准', t.acceptance) : '') +
     sec('状态', (t.status ?? '—') + ' · revision ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')) +
+    sec('派给会话', t.targetSid ? (t.targetSid === 'web-private-companion' ? '默认同伴册' : t.targetSid) : '默认同伴册') +
+    (t.execution && t.execution.startedAt ? sec('执行', '已下发 → ' + (t.execution.sid || '默认同伴册') + '（' + new Date(t.execution.startedAt).toLocaleString() + '）') : '') +
     (Array.isArray(t.blockedBy) && t.blockedBy.length ? sec('依赖（blockedBy，全 done 才能认领）', t.blockedBy.join('、')) : '') +
     (Array.isArray(t.scopePaths) && t.scopePaths.length ? sec('作用域（writeScopes，提示性白名单）', t.scopePaths.join('\n')) : '') +
     (Array.isArray(t.forbidden) && t.forbidden.length ? sec('禁止项', t.forbidden.join('\n')) : '') +
-    (ops.length ? '<div class="dsec"><div class="dk">流转</div><div class="dv">' + ops.map((o) => '<button class="cbtn ghost" data-act="' + o[0] + '" data-rev="' + (t.revision ?? 1) + '" style="margin-right:6px;">' + esc(o[1]) + '</button>').join('') + '</div></div>' : '') +
+    (ops.length ? '<div class="dsec"><div class="dk">流转</div><div class="dv">' + ops.map((o) => '<button class="cbtn ghost" data-act="' + o[0] + '" data-rev="' + (t.revision ?? 1) + '" data-target="' + esc(t.targetSid ?? '') + '" style="margin-right:6px;">' + esc(o[1]) + '</button>').join('') + '</div></div>' : '') +
     '<div class="dsec"><div class="dv"><button class="cbtn ghost" data-del="1" style="color:#e6926f;">删除这张卡</button></div></div>' +
     '<div class="dsec"><div class="meta" id="td-msg"></div></div>';
   d.querySelectorAll('button[data-act]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       try {
-        const res = await fetch('/web/tasks/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, expectedRevision: Number(btn.dataset.rev), action: btn.dataset.act, autoStart: true }) });
+        const res = await fetch('/web/tasks/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, expectedRevision: Number(btn.dataset.rev), action: btn.dataset.act, targetSid: btn.dataset.target || undefined, autoStart: true }) });
         const data = await res.json().catch(() => null);
         if (res.ok && data && data.ok) {
           const msg = document.getElementById('td-msg');
