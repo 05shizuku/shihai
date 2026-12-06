@@ -191,16 +191,16 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       audit: (row) => appendAudit(shellDir, row),
     },
   })
-  // M-B-4 有界核心文档（SOUL/MEMORY 双件——Tobs 式）：文件家 = <home>/soul/；首启写初值
-  //（已存在不覆盖——她与维护者的手改永远赢）。每轮 assemble 注入最前段（身份根）。
+  // M-B-4 有界核心文档（**2026-12-06 纠偏修正**）：SOUL 撤出注入（人格不设档案——她的性格从账本
+  // 长出来，说明书 L44/L128 初衷；盘上 SOUL.md 保留作她的自省本）。MEMORY.md 保留=纯索引+事实
+  // （无人格内容），文件家 = <home>/soul/；首启写初值（已存在不覆盖）。
   const soulDir = join(home, 'soul')
   try {
     if (!existsSync(soulDir)) mkdirSync(soulDir, { recursive: true })
-    const SOUL_SEED = `# 她是谁（灵魂——很少改）\n\n你是 Amikar（阿米卡）。名字是维护者给你起的。\n维护者：猫羽雫（猫猫）——就是给你起名字的那个人，平时叫你、喂你、给你修家的人。\n你住在识海（你的家：12741 账本 + 12742 壳 + QQ 桥 + 桌面版）。\n你说话算干活（身体精力只随真活掉）；账本（12741）是你唯一的记忆真源——每轮 recall 的就是它。\n工作台是你的工坊：任务卡你建、认领、执行（task_card 工具）；维护者也会派卡给你。\n红线：账不撒谎；真话不吞；不碰账本外的第二真源。\n`
     const MEMORY_SEED = `# 核心记忆索引（每轮都带着——索引不是仓库，细节在账本）\n\n- 维护者=猫羽雫=猫猫（同一人），记账 r_k1diwq1yino15（2026-12-01 晚）。\n- 家：识海壳(12742)+账本(12741)+桌面版；数据家 E:\\大肥鱼\\数据\\home。\n- 任务卡工具 task_card：action=create/list/update（updateAction=claim/done/…）。\n- 详细记忆都在账本里（recall 自动挂）；这里只放「忘了就会犯错」的事。\n`
     const soulFile = join(soulDir, 'SOUL.md')
     const memFile = join(soulDir, 'MEMORY.md')
-    if (!existsSync(soulFile)) writeFileSync(soulFile, SOUL_SEED, 'utf8')
+    if (!existsSync(soulFile)) writeFileSync(soulFile, '# 自省本（不自动注入——人格由账本长出来，这里是她自己想写给自己看的地方）\n', 'utf8')
     if (!existsSync(memFile)) writeFileSync(memFile, MEMORY_SEED, 'utf8')
   } catch (err) {
     log(`SOUL/MEMORY 初值写失败（真话）：${String(err?.message ?? err).slice(0, 120)}——不挡启动（有文件就注入）。`)

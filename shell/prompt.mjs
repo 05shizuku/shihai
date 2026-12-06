@@ -21,12 +21,12 @@ export class PromptError extends Error {}
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// M-B-4 有界核心文档（Tobs 式双件——MIT 设计借鉴，docs/独立系统-任务书融合路线.md §四½）：
-//   SOUL.md（她是谁——性格/原则/身份红线，很少改）+ MEMORY.md（核心记忆索引——索引不是仓库，
-//   细节在账本）。字符上限（不是 token——字符自己能数）；超限**不删减**：截断 + 一行提示
-//   （完整文件在盘上）。每轮 assemble 读一次——文件不变则前缀稳定（prompt cache 友好）；
-//   改动下一轮自然生效（壳每轮重组，无 Session 冻结概念，文件内容相同即前缀相同）。
-const SOUL_LIMIT = 5_000
+// M-B-4 有界核心文档（**2026-12-06 纠偏修正**）：原设计 SOUL+MEMORY 双件常驻——维护者指出违背
+// 《Amikar完整功能与实现说明书》初衷（L44「已经长出来的性格（全部有账可查）」、L128「人格没有档案，
+// 靠习惯账隐式存在」）——**人格不设档案、她自己随意发挥**：SOUL.md 撤出注入（盘上文件保留作她
+// 的自省本，想看才读）。MEMORY.md 保留=纯索引+事实（导航工具，无人格内容——细节全在账本）。
+// 字符上限（不是 token——字符自己能数）；超限**不删减**：截断 + 一行提示（完整文件在盘上）。
+// 每轮 assemble 读一次——文件不变则前缀稳定（prompt cache 友好）；改动下一轮自然生效。
 const MEMORY_LIMIT = 3_000
 
 function boundedDoc(file, limit, label) {
@@ -110,15 +110,11 @@ export function createPrompt({ serviceUrl, token, fetchImpl = fetch, soulDir = n
       throw new PromptError(`/sections 拿不到段（HTTP ${status}）——prompt 段唯一出口不可达就没有轮（§0.2）。`)
     }
     const s = json.sections
-    // ---- 固定顺序（§4.4 + M-B-4 扩展）：SOUL/MEMORY 段（身份根最锚）→ OS 段 → 情绪/身体段 → 账本段 → 工具纪律段 ----
+    // ---- 固定顺序（§4.4 + M-B-4 扩展）：MEMORY 段（核心记忆索引——纯事实导航）→ OS 段 → 情绪/身体段 → 账本段 → 工具纪律段 ----
+    // （SOUL 段已撤：人格不设档案——她的性格从账本长出来，说明书 L44/L128 初衷。2026-12-06 纠偏。）
     const used = []
     const parts = []
-    // [SOUL/MEMORY 段]（M-B-4：Tobs 式双件常驻——身份根最锚；无文件/空文件不挂段，契约 3 同款）
-    const soulText = boundedDoc(soulDir ? join(soulDir, 'SOUL.md') : '', SOUL_LIMIT, '她的灵魂')
-    if (soulText) {
-      parts.push(soulText)
-      used.push('soul')
-    }
+    // [MEMORY 段]（纯索引+事实；无文件/空文件不挂段，契约 3 同款）
     const memoryText = boundedDoc(soulDir ? join(soulDir, 'MEMORY.md') : '', MEMORY_LIMIT, '核心记忆索引')
     if (memoryText) {
       parts.push(memoryText)

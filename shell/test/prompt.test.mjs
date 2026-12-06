@@ -34,7 +34,7 @@ function fixture(files = {}) {
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-test('M-B-4 ①：SOUL/MEMORY 注入——身份根最锚（SOUL 在 OS 段之前，used 记 soul/memory）', async () => {
+test('M-B-4 ①（纠偏版）：MEMORY 索引注入 + **SOUL 不注入**（人格不设档案——她的性格从账本长出来）', async () => {
   const f = fixture({
     'SOUL.md': '# 她是谁\n\n你是 Amikar。维护者：猫羽雫（猫猫）。',
     'MEMORY.md': '# 核心记忆索引\n\n- 维护者=猫羽雫=猫猫（同一人）。',
@@ -42,27 +42,27 @@ test('M-B-4 ①：SOUL/MEMORY 注入——身份根最锚（SOUL 在 OS 段之�
   try {
     const prompt = createPrompt({ serviceUrl: 'http://127.0.0.1:12741', token: 'TEST', fetchImpl: mockSections(), soulDir: f.dir })
     const r = await prompt.assemble({ scene: 'private:companion' })
-    const soulAt = r.system.indexOf('【她的灵魂】')
     const memAt = r.system.indexOf('【核心记忆索引】')
     const osAt = r.system.indexOf('OS 段测试文本')
-    assert.ok(soulAt >= 0, 'system 含【她的灵魂】段')
-    assert.ok(memAt > soulAt, 'MEMORY 段在 SOUL 之后')
-    assert.ok(osAt > memAt, 'OS 段在 SOUL/MEMORY 之后（身份根最锚）')
-    assert.ok(r.system.includes('猫羽雫（猫猫）'), 'SOUL 内容在场')
-    assert.deepEqual(r.used.slice(0, 2), ['soul', 'memory'], 'used 前两位 = soul/memory（审计面）')
+    assert.ok(memAt >= 0, 'system 含【核心记忆索引】段（纯事实导航）')
+    assert.ok(osAt > memAt, 'OS 段在 MEMORY 之后')
+    assert.equal(r.system.includes('【她的灵魂】'), false, 'SOUL 不注入（人格不设档案——2026-12-06 纠偏）')
+    assert.equal(r.system.includes('你是 Amikar。维护者'), false, 'SOUL 的人格内容不进 prompt（她的性格由账本长出）')
+    assert.equal(r.used.includes('soul'), false, 'used 不记 soul（撤出注入）')
+    assert.equal(r.used[0], 'memory', 'used 首位 = memory')
     assert.ok(r.used.includes('os') && r.used.includes('main'), '既有段不丢（os/账本段照挂）')
   } finally { f.cleanup() }
 })
 
 test('M-B-4 ②：超限截断——不删减原文，截断 + 提示（完整文件在盘上）', async () => {
-  const f = fixture({ 'SOUL.md': '长'.repeat(6_000) })
+  const f = fixture({ 'MEMORY.md': '长'.repeat(4_000) })
   try {
     const prompt = createPrompt({ serviceUrl: 'http://127.0.0.1:12741', token: 'TEST', fetchImpl: mockSections(), soulDir: f.dir })
     const r = await prompt.assemble({ scene: 'solo' })
     assert.ok(r.system.includes('已截断'), '截断提示在场')
-    assert.ok(r.system.includes('6000 字符超上限 5000'), '报告原文长度与上限')
-    assert.equal(r.system.indexOf('长'.repeat(5_000)) >= 0, true, '截断体在场（5000 字符）')
-    assert.equal(readFileSync(join(f.dir, 'SOUL.md'), 'utf8').length, 6_000, '原文件一字不动（超限不删减）')
+    assert.ok(r.system.includes('4000 字符超上限 3000'), '报告原文长度与上限')
+    assert.equal(r.system.indexOf('长'.repeat(3_000)) >= 0, true, '截断体在场（3000 字符）')
+    assert.equal(readFileSync(join(f.dir, 'MEMORY.md'), 'utf8').length, 4_000, '原文件一字不动（超限不删减）')
   } finally { f.cleanup() }
 })
 
