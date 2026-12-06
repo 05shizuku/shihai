@@ -135,6 +135,24 @@
   body.has-nav #foot { left:var(--nav-w); right:var(--side-w); }
   body.in-desktop #nav { top:0; z-index:22; }
   body.in-desktop #top { left:var(--nav-w); }
+  /* v1.3.1 中栏视图化：面板 open = 覆盖中栏的视图层（左栏即视图切换器，不再是右浮窗） */
+  body.has-nav #dash[open], body.has-nav #osrules[open],
+  body.has-nav #urge[open], body.has-nav #bridge[open] {
+    left: var(--nav-w); right: var(--side-w); top: 52px; bottom: 22px;
+    margin: 0; border: 0; border-radius: 0; background: rgba(7,11,24,.97); z-index: 26;
+  }
+  body.has-nav #dash[open] > summary, body.has-nav #osrules[open] > summary,
+  body.has-nav #urge[open] > summary, body.has-nav #bridge[open] > summary { display: none; }
+  body.has-nav #dash[open] .pane, body.has-nav #osrules[open] .pane,
+  body.has-nav #urge[open] .pane, body.has-nav #bridge[open] .pane {
+    width: 100%; height: 100%; max-height: none; max-width: none; margin: 0;
+    border: 0; border-radius: 0; overflow-y: auto;
+  }
+  /* v1.3.1 星图视图：中栏就地嵌入（/web/star 壳代理 iframe，token 服务端注入） */
+  #starview { position:fixed; top:52px; left:var(--nav-w); right:var(--side-w); bottom:22px;
+    z-index:26; display:none; background:#070b18; }
+  body.star-open #starview { display:block; }
+  #starview iframe { width:100%; height:100%; border:0; display:block; background:#070b18; }
   /* v1.3 拖拽手柄（左右栏缘，col-resize；窄屏隐藏） */
   #nav-handle, #side-handle { position:fixed; top:52px; bottom:22px; width:7px; z-index:23;
     cursor:col-resize; background:transparent; transition:background .15s; touch-action:none; }
@@ -146,7 +164,7 @@
     display:none; flex-direction:column; overflow-y:auto; overflow-x:hidden;
     background:rgba(7,11,24,.92); border-left:1px solid var(--line); backdrop-filter:blur(8px); }
   body.side-open #side { display:flex; }
-  body.side-open #side-handle { display:block; }
+  /* 右缘手柄常驻（收起态也有 4px 透明可拖带——边缘拖开 = 有意的开栏 affordance，双击/再拖回） */
   #side .st { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; padding:12px 14px 5px; flex:none; }
   #side .sc { padding:0 14px 12px; font-size:12px; color:var(--ink); border-bottom:1px solid rgba(108,92,231,.18); }
   #side .sc:last-child { border-bottom:0; }
@@ -494,6 +512,7 @@
   <span class="fitem" id="f-primary" title="主力通道与最后一次实测延迟">主力 —</span>
   <span class="fitem" id="f-today" title="今日模型消耗（全通道，来自 usage.jsonl）">今日 —</span>
 </footer>
+<div id="starview"><iframe id="starframe" title="识海星图"></iframe></div>
 <div id="flow"></div>
 <!-- R9 A线 M0-1 两页合一（2026-12-02 施工）：「模型密钥」（#keys，R8 批 D 建）与「模型管理」
      （#models，R9 A线建）两页废弃，唯一配置面板 = 下面的「通道仪表盘」（#dash）。
@@ -2710,6 +2729,7 @@ function updateFoot() {
   }).catch(() => { if (fBridge) fBridge.className = 'fdot bad'; });
 }
 setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible' && document.body.classList.contains('side-open')) loadBodySide(); }, 60000); // v1.3 审修①：右栏常开时「她」区跟随刷新（心跳年龄不再越放越假；bodySideLoading 防重入）
 updateFoot();
 
 /* ---------------- v1.3 可拖拽三栏工作台：宽度变量 + 双手柄 + 右侧上下文栏 ----------------
@@ -2743,8 +2763,9 @@ function bindHDrag(handleId, apply) {
     h.classList.add('dragging');
     const startX = ev.clientX;
     const startW = apply.snapshot();
-    const move = (e2) => { apply.resize(startW + (handleId === 'nav-handle' ? (e2.clientX - startX) : (startX - e2.clientX))); };
-    const up = () => {
+    const move = (e2) => { if (e2.pointerId !== ev.pointerId) return; apply.resize(startW + (handleId === 'nav-handle' ? (e2.clientX - startX) : (startX - e2.clientX))); };
+    const up = (e2) => {
+      if (e2.pointerId !== ev.pointerId) return; // v1.3 审修④：只认发起指针——多点触控下第二指不误清监听
       h.classList.remove('dragging');
       h.removeEventListener('pointermove', move);
       h.removeEventListener('pointerup', up);
@@ -2825,6 +2846,7 @@ if (deskState.sideOn) loadBodySide();
   if (!p || !n || !chat) return;
   const sync = () => {
     n.classList.toggle('on', p.open);
+    if (p.open) closeStar(); // v1.3.1 面板开 = 星图视图收（中栏单视图互斥）
     chat.classList.toggle('on', !['dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; }));
   };
   p.addEventListener('toggle', sync);
@@ -2842,13 +2864,24 @@ const nGear = document.getElementById('n-gear');
 if (nGear) nGear.addEventListener('click', () => { const g = document.getElementById('gear'); if (g) g.open = !g.open; });
 const nStar = document.getElementById('n-star');
 const starLink = document.getElementById('star');
-if (nStar && starLink) nStar.addEventListener('click', (ev) => {
+const starFrame = document.getElementById('starframe');
+function closeStar() { document.body.classList.remove('star-open'); }
+function openStar() {
+  ['dash', 'osrules', 'urge', 'bridge'].forEach((id) => { const p = document.getElementById(id); if (p) p.open = false; });
+  if (starFrame && !starFrame.src) starFrame.src = '/web/star'; // 懒加载：首开才请求（壳代理，token 服务端注入）
+  document.body.classList.add('star-open');
+}
+if (nStar) nStar.addEventListener('click', (ev) => {
   ev.preventDefault();
-  if (starLink.href && !starLink.href.endsWith('#')) window.open(starLink.href, '_blank', 'noopener');
-  else starLink.click();
+  if (document.body.classList.contains('star-open')) closeStar();
+  else openStar();
 });
 const nChat = document.getElementById('n-chat');
-if (nChat) nChat.addEventListener('click', () => { toBottom(true); });
+if (nChat) nChat.addEventListener('click', () => {
+  closeStar();
+  ['dash', 'osrules', 'urge', 'bridge'].forEach((id) => { const p = document.getElementById(id); if (p) p.open = false; });
+  toBottom(true);
+});
 setInterval(() => { if (document.visibilityState === 'visible') loadSession(false); }, 10000);
 
 /* R11 批 F（维护者「跟dsh一样下面做个数据信息」）：底部状态条——册行数/今日消耗/主力延迟。

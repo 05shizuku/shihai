@@ -783,11 +783,11 @@ function ensureGroupNames(gids) {
       }
       // 验签后派发会话 cookie——页面的同源 fetch 不带 token 头，靠 cookie 过 /web/session 的闸
       //（cookie 名与服务刻意不同名：cookie 不隔离端口，同名会互相踩——见头注）。
-      // v1.3：no-store——页面是活文档（会话/布局状态随版本演进），客户端绝不吃缓存旧页
-      //（2026-12-06 实案：桌面版 Chromium 缓存了坏版本页面，Edge 新开无缓存反而正常）。
+      // 验签后派发会话 cookie——页面的同源 fetch 不带 token 头，靠 cookie 过 /web/session 的闸
+      //（cookie 名与服务刻意不同名：cookie 不隔离端口，同名会互相踩——见头注）。
+      // no-store 由 sendHtml 内置（页面是活文档，客户端绝不吃缓存旧页）——此处不重复声明。
       sendHtml(res, 200, html, {
         'set-cookie': `${COOKIE_NAME}=${encodeURIComponent(webToken.token)}; Path=/; HttpOnly; SameSite=Strict`,
-        'cache-control': 'no-store',
       })
       return true
     }
@@ -1297,6 +1297,34 @@ function ensureGroupNames(gids) {
         return true
       }
       return await osProxy(req, res, '/dsh-qq-bridge/status', { label: '桥状态面板' })
+    }
+
+    // ---- v1.3.1 星图就地视图：壳页 iframe 内嵌服务 /ui——页面与数据全走壳代理（token 服务端
+    // 注入），iframe 跨站带不出 SameSite=Strict 的 cookie（2026-12-06 实探：服务 cookie
+    // shihai_token SameSite=Strict，直嵌数据面必 401）——代理是唯一正路，页面零密钥不变。
+    if (method === 'GET' && path === '/web/star') {
+      if (!serviceToken) {
+        sendHtml(res, 503, '<!doctype html><meta charset="utf-8"><body style="background:#070b18;color:#8fa0c9;font:13px/1.7 sans-serif;display:grid;place-items:center;height:100%"><p>壳没拿到识海服务 token——先起服务（12741），星图等它回来。</p></body>')
+        return true
+      }
+      try {
+        const upstream = await fetch(`${serviceUrl}/ui?token=${encodeURIComponent(serviceToken)}`, { signal: AbortSignal.timeout(8000) })
+        const html = await upstream.text()
+        sendHtml(res, upstream.status, html, { 'cache-control': 'no-store' })
+      } catch (err) {
+        sendHtml(res, 502, `<!doctype html><meta charset="utf-8"><body style="background:#070b18;color:#8fa0c9;font:13px/1.7 sans-serif;display:grid;place-items:center;height:100%"><p>识海服务不在——星图等它回来（${String(err?.name ?? err)}）。</p></body>`)
+      }
+      return true
+    }
+    if ((method === 'GET' || method === 'POST') && (path === '/dsh-remember/config' || path === '/dsh-remember/forget' || path === '/dsh-remember/selftest' || path === '/dsh-qq-bridge/status')) {
+      // 星图页面（/web/star iframe 内）的数据面：同路径代理 12741——iframe 里相对根 fetch 落到壳，壳转手注入 token。
+      // 桥状态照星图设计原样转发：服务侧 503 = 星图的黄色 transitional「桥已迁壳侧（真值看聊天页家族灯）」——语义准确。
+      const raw = method === 'POST' ? await readBody(req) : null
+      return await osProxy(req, res, path, { method, body: raw, label: '星图数据面' })
+    }
+    if (method === 'GET' && path === '/dsh-body/status') {
+      // 星图 iframe 内的身体状态：转 12741（服务侧在役，200 实测）
+      return await osProxy(req, res, '/dsh-body/status', { label: '星图身体状态' })
     }
 
     // §2.6④：撤回自己刚发的（POST /web/session/withdraw {id}）——「前端删 DOM + 记系统行」的
