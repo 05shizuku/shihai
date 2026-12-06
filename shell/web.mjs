@@ -194,6 +194,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 import { sidFor } from './sessions.mjs'
 import { minChannelTest, appendAudit } from './lib/channel-test.mjs' // R9 A线续作：M0-3 换 key 即测试 + M0-5 审计（单实现）
+import { BUDGET_DEFAULTS } from './budget.mjs'
 import { parseUrge } from '../dsh-reach/lib/reach.js' // R9 D-4：挂起闸认灯（urge-hook 同一裁决器，单实现不复制）
 import { URGE_FRESH_MS } from './urge-hook.mjs' // R9 D-4：灯保鲜窗（urge-hook 单一事实源）
 import { readBooksMeta, writeBooksMeta, writeExportTxt, savePhoto, appendWithdrawRow, sweepPhotos, sweepLooks, sweepSpill, bumpBalance, readGroupNames as readGroupNamesStore, updateGroupName } from './lib/bookshelf.mjs' // R9 D-4 册架件 + R11 D-5 发图落盘/§2.6④ 撤回系统行/photos TTL/批 F 加饭写面+looks/spill TTL（新写面独立成件——web.mjs 零写调用形状照旧，见该件头注）
@@ -611,7 +612,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, busyOf = null, proactiveSystem = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1338,6 +1339,84 @@ function ensureGroupNames(gids) {
       }
       return true
     }
+    // ---- v2.0 设置中心（P0-1）：预算闸/执行面参数可视化——读现行值 + 分段写 config.json 热生效 ----
+    if (method === 'GET' && path === '/web/settings') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const cfgNow = readJsonSafe(join(shellDir, 'config.json'), {}) ?? {}
+      sendJson(res, 200, {
+        v: 1, ok: true, at: new Date().toISOString(),
+        budget: cfgNow.budget ?? {},
+        budgetDefaults: BUDGET_DEFAULTS,
+        budgetStatus: typeof budgetStatus === 'function' ? budgetStatus() : null,
+        exec: { toolTimeoutMs: cfgNow.toolTimeoutMs ?? 30_000, toolReceiptMaxBytes: cfgNow.toolReceiptMaxBytes ?? 16_384 },
+      })
+      return true
+    }
+    if (method === 'POST' && path === '/web/settings') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof settingsOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '设置未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      try {
+        const out = settingsOps().apply(body ?? {})
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), ...out })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
+    }
+    // ---- v2.0 记忆面板（P0-2）：MEMORY.md 读写 + recall 检索（壳代理 12741）----
+    if ((method === 'GET' || method === 'POST') && path === '/web/memory/files') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof memoryOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '记忆面板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      if (method === 'GET') {
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), ...memoryOps().read() })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      try {
+        const out = memoryOps().write(String(body?.text ?? ''))
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), ...out })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
+    }
+    if (method === 'GET' && path === '/web/memory/search') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const q = String(url.searchParams.get('q') ?? '').trim()
+      if (!q) { sendJson(res, 400, { ok: false, error: 'q 缺——检索要一个关键词。' }); return true }
+      try {
+        const r = await fetchImpl(`${serviceUrl}/recall?${new URLSearchParams({ q, limit: '12', audience: 'solo' })}`, { headers: { 'x-shihai-token': serviceToken }, signal: AbortSignal.timeout(8000) })
+        const data = await r.json().catch(() => null)
+        sendJson(res, r.status === 200 ? 200 : 502, data ?? { ok: false, error: `服务 ${r.status}` })
+      } catch (err) {
+        sendJson(res, 502, { ok: false, error: `识海服务连不上（${String(err?.message ?? err).slice(0, 100)}）` })
+      }
+      return true
+    }
+
     if (method === 'GET' && path === '/web/inbox') {
       // M-C-4 待办收件箱（Tobs 式两级收件箱的用户侧）：汇总「需要维护者看/拍板」的事项——
       // v1 = 任务板视角：待认领的卡（pending）+ 进行中的卡（in_progress，她手上）+ 带报告未读的卡。

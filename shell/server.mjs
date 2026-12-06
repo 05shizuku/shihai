@@ -528,6 +528,38 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     }
     handleEventSync(evt).catch((err) => log(`任务卡触发执行失败：${String(err?.stack ?? err?.message ?? err).slice(0, 200)}`))
   },
+  // v2.0 设置中心：读现行 config + 分段写 config.json（sanitize 后热更新 budget 实例）
+  settingsOps: () => ({
+    apply: (patch) => {
+      const cur = readJsonSafe(join(shellDir, 'config.json'), {}) ?? {}
+      const merged = { ...cur }
+      if (patch.budget && typeof patch.budget === 'object') merged.budget = { ...(cur.budget ?? {}), ...patch.budget }
+      if (patch.exec && typeof patch.exec === 'object') {
+        if (patch.exec.toolTimeoutMs != null) merged.toolTimeoutMs = Number(patch.exec.toolTimeoutMs)
+        if (patch.exec.toolReceiptMaxBytes != null) merged.toolReceiptMaxBytes = Number(patch.exec.toolReceiptMaxBytes)
+      }
+      const clean = sanitizeConfig(merged)
+      atomicWriteJson(join(shellDir, 'config.json'), clean)
+      budgetGate.applyCfg(clean.budget)
+      log(`设置中心：config.json 已更新（budget=${JSON.stringify(clean.budget)}）。`)
+      return { needRestart: false, budgetStatus: budgetGate.status() }
+    },
+  }),
+  // v2.0 记忆面板：MEMORY.md 读写（soulDir 是唯一写面——与 prompt 注入同源）
+  memoryOps: () => ({
+    read: () => {
+      const f = join(soulDir, 'MEMORY.md')
+      let text = ''
+      try { text = existsSync(f) ? readFileSync(f, 'utf8') : '' } catch { text = '' }
+      return { text, path: f }
+    },
+    write: (text2) => {
+      const f = join(soulDir, 'MEMORY.md')
+      writeFileSync(f, String(text2 ?? ''), 'utf8')
+      log('记忆面板：MEMORY.md 已更新（下一轮生效——prompt 每轮重读）。')
+      return { ok: true, chars: String(text2 ?? '').length }
+    },
+  }),
   busyOf: () => activeTurns.value > 0,
   proactive: proactiveSystem })
 

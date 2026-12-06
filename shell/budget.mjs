@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/budget.mjs —— 双维熔断闸（M2.5，吸收《DSH可执行任务书》§3.1.1 硬闸门哲学）：
  *   她可以 7×24 自主干活，但必须有刹车型安全带——token/费用超限 = 硬熔断，不是提示词承诺。
  *
@@ -43,11 +43,23 @@ function dayKeyOf(ms) {
 
 export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.now() } = {}) {
   const conf = cfg && typeof cfg === 'object' ? cfg : {}
-  const enabled = conf.enabled !== false
-  const dailyEnabled = conf.dailyEnabled === true // M-B 单日总闸开关（2026-12-06 维护者拍板：缺省不启用，等量测数据）
-  const limit = Math.max(1, Math.floor(Number(conf.dailyTokenLimit) || BUDGET_DEFAULTS.dailyTokenLimit))
-  const warnPct = Math.min(100, Math.max(1, Math.floor(Number(conf.warnPct) || BUDGET_DEFAULTS.warnPct)))
-  const maxTurnTokens = Math.min(5_000_000, Math.max(20_000, Math.floor(Number(conf.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
+  // v2.0 设置中心：配置可变（applyCfg 原地热更新——闭包同一实例，loop/web 面的引用全部照旧生效）
+  let enabled = conf.enabled !== false
+  let dailyEnabled = conf.dailyEnabled === true // M-B 单日总闸开关（2026-12-06 维护者拍板：缺省不启用，等量测数据）
+  let limit = Math.max(1, Math.floor(Number(conf.dailyTokenLimit) || BUDGET_DEFAULTS.dailyTokenLimit))
+  let warnPct = Math.min(100, Math.max(1, Math.floor(Number(conf.warnPct) || BUDGET_DEFAULTS.warnPct)))
+  let maxTurnTokens = Math.min(5_000_000, Math.max(20_000, Math.floor(Number(conf.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
+  /** v2.0 设置中心热更新：sanitize 后的 budget 段原地生效（不改闭包引用——loop 挂点无需重建）。 */
+  function applyCfg(next) {
+    const c = next && typeof next === 'object' ? next : {}
+    enabled = c.enabled !== false
+    dailyEnabled = c.dailyEnabled === true
+    limit = Math.max(1, Math.floor(Number(c.dailyTokenLimit) || BUDGET_DEFAULTS.dailyTokenLimit))
+    warnPct = Math.min(100, Math.max(1, Math.floor(Number(c.warnPct) || BUDGET_DEFAULTS.warnPct)))
+    maxTurnTokens = Math.min(5_000_000, Math.max(20_000, Math.floor(Number(c.maxTurnTokens) || BUDGET_DEFAULTS.maxTurnTokens)))
+    log(`预算闸：配置热更新（${enabled ? '开' : '关'} · 单日${dailyEnabled ? '闸' : '只记'} · 单轮 ${maxTurnTokens.toLocaleString()} · 单日 ${limit.toLocaleString()} · 预警 ${warnPct}%）。`)
+    return status()
+  }
   const usageFile = join(shellDir, 'usage.jsonl')
 
   const st = { dayKey: dayKeyOf(now()), used: 0, warned: false, tripped: false }
@@ -146,6 +158,6 @@ export function createBudget({ cfg, shellDir, log = () => {}, now = () => Date.n
     }
   }
 
-  return { preflight, record, checkTurn, status }
+  return { preflight, record, checkTurn, status, applyCfg }
 }
 

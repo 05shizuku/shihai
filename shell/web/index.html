@@ -662,6 +662,7 @@
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
+  <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="ngt">运行面</div>
   <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
@@ -671,6 +672,7 @@
   <div class="ngt">配置</div>
   <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
   <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
+  <div class="ni" id="n-settings" title="设置中心（预算闸/熔断/执行面参数——保存即生效）"><span class="ic">⚙</span><span class="nl">设置</span></div>
   <div class="ngt">册子</div>
   <div id="navbooks" aria-label="会话册列表"><div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div></div>
   <div class="grow"></div>
@@ -710,6 +712,8 @@
   </div>
   <div class="tdetail" id="tv-detail"><div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div><div style="font-size:11.5px;color:var(--dim)">任务卡是最小可执行单元：目标、验收、作用域与禁止项——她与维护者共看同一块板。</div></div></div>
 </div>
+<div id="settingsview"><div class="sgroup" id="set-body"><div class="sgt">设置中心</div><div class="hint">读设置…</div></div></div>
+<div id="memoryview"><div class="sgroup"><div class="sgt">核心记忆（MEMORY.md）</div><div class="hint">读记忆…</div></div></div>
 <div id="tracesview">
   <div class="rlist">
     <div class="rhead"><span class="tt">运行轨迹</span><span class="grow"></span><span class="meta" id="rv-meta">—</span></div>
@@ -723,6 +727,8 @@
   <span class="vt" data-view="traces">▷ 运行轨迹</span>
   <span class="vt" data-view="overview">◎ 总览</span>
   <span class="vt" data-view="star">◈ 星图</span>
+  <span class="vt" data-view="memory">◈ 记忆</span>
+  <span class="vt" data-view="settings">⚙ 设置</span>
   <span class="grow"></span>
   <span class="vtmeta" id="vt-meta"></span>
 </div>
@@ -3167,14 +3173,97 @@ function updateViewTabs(v) {
 function switchView(v) {
   closeStar();
   closeTasks();
-  document.body.classList.remove('traces-open');
+  document.body.classList.remove('traces-open', 'settings-open', 'memory-open');
   closeAllPanels(null);
   if (v === 'tasks') { document.body.classList.add('tasks-open'); loadTasksView(); }
   else if (v === 'traces') { document.body.classList.add('traces-open'); loadTracesView(); }
   else if (v === 'star') { openStar(); }
+  else if (v === 'settings') { document.body.classList.add('settings-open'); loadSettingsView(); }
+  else if (v === 'memory') { document.body.classList.add('memory-open'); loadMemoryView(); }
   else if (v === 'overview') { const ov = document.getElementById('overview'); if (ov) { ov.open = true; renderOverview(); loadBodySide(); } }
   updateViewTabs(v);
 }
+async function loadSettingsView() {
+  const box = document.getElementById('set-body');
+  if (!box) return;
+  box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">读设置…</div>';
+  try {
+    const r = await fetch('/web/settings');
+    const d = await r.json().catch(() => null);
+    if (!d || d.ok !== true) { box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">' + esc((d && d.error) || '读不出设置') + '</div>'; return; }
+    const b = d.budget || {};
+    const bs = d.budgetStatus || {};
+    const ex = d.exec || {};
+    box.innerHTML =
+      '<div class="sgt">预算闸</div>' +
+      '<div class="srow"><span class="sk">总开关</span><span class="sv"><input type="checkbox" id="set-enabled"' + (b.enabled === false ? '' : ' checked') + '></span></div>' +
+      '<div class="srow"><span class="sk">单日总闸（只记不闸=关）</span><span class="sv"><input type="checkbox" id="set-daily"' + (b.dailyEnabled === true ? ' checked' : '') + '></span></div>' +
+      '<div class="srow"><span class="sk">单轮上限（tok）</span><span class="sv"><input type="number" id="set-turntok" min="20000" max="5000000" step="10000" value="' + (b.maxTurnTokens ?? d.budgetDefaults.maxTurnTokens) + '"><span class="snote">20k~5M · 缺省 ' + (d.budgetDefaults.maxTurnTokens / 1000) + 'k</span></span></div>' +
+      '<div class="srow"><span class="sk">单日额度（tok）</span><span class="sv"><input type="number" id="set-dailytok" min="100000" step="1000000" value="' + (b.dailyTokenLimit ?? d.budgetDefaults.dailyTokenLimit) + '"></span></div>' +
+      '<div class="srow"><span class="sk">预警线（%）</span><span class="sv"><input type="number" id="set-warn" min="1" max="100" value="' + (b.warnPct ?? d.budgetDefaults.warnPct) + '"></span></div>' +
+      '<div class="srow"><span class="sk">今日状态</span><span class="sv"><span class="snote">' + (bs.used != null ? Number(bs.used).toLocaleString() + ' / ' + Number(bs.limit).toLocaleString() + ' tok（' + bs.pct + '%）' + (bs.tripped ? ' · 已熔断' : '') : '—') + '</span></span></div>' +
+      '<div class="srow"><span class="sk">执行面</span><span class="sv"><span class="snote">工具超时 ' + ex.toolTimeoutMs + 'ms · 回执上限 ' + ex.toolReceiptMaxBytes + 'B（改需重启）</span></span></div>' +
+      '<div class="srow"><button class="btn sbtn" id="set-save" type="button">保存并生效</button><span class="snote" id="set-msg"></span></div>';
+    const save = document.getElementById('set-save');
+    if (save) save.addEventListener('click', async () => {
+      save.disabled = true;
+      document.getElementById('set-msg').textContent = '保存中…';
+      try {
+        const res = await fetch('/web/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ budget: { enabled: document.getElementById('set-enabled').checked, dailyEnabled: document.getElementById('set-daily').checked, maxTurnTokens: Number(document.getElementById('set-turntok').value), dailyTokenLimit: Number(document.getElementById('set-dailytok').value), warnPct: Number(document.getElementById('set-warn').value) } }) });
+        const out = await res.json().catch(() => null);
+        if (res.ok && out && out.ok) { document.getElementById('set-msg').textContent = '已保存并热生效 ✓（预算闸实例原地更新）'; setTimeout(loadSettingsView, 700); }
+        else { document.getElementById('set-msg').textContent = (out && out.error) || '没保存成功'; save.disabled = false; }
+      } catch (e) { document.getElementById('set-msg').textContent = '壳连不上'; save.disabled = false; }
+    });
+  } catch (e) { box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>'; }
+}
+async function loadMemoryView() {
+  const box = document.getElementById('memoryview');
+  if (!box) return;
+  box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆（MEMORY.md）</div><div class="hint">读记忆…</div></div>';
+  try {
+    const r = await fetch('/web/memory/files');
+    const d = await r.json().catch(() => null);
+    const text = (d && d.ok === true) ? String(d.text ?? '') : '';
+    box.innerHTML =
+      '<div class="sgroup"><div class="sgt">核心记忆（MEMORY.md · ' + text.length + ' 字符 · 每轮注入她）</div>' +
+        '<textarea class="mta" id="mem-ta" placeholder="索引不是仓库：只放「忘了就会犯错」的事——细节让她记账本">' + esc(text) + '</textarea>' +
+        '<div class="srow" style="margin-top:8px;"><button class="btn" id="mem-save" type="button">保存（下一轮生效）</button><span class="snote" id="mem-msg"></span></div>' +
+      '</div>' +
+      '<div class="sgroup"><div class="sgt">账本检索（12741 recall）</div>' +
+        '<div class="srow"><input type="text" id="mem-q" placeholder="关键词——查她账本里记了什么" style="flex:1;max-width:420px;"><button class="btn" id="mem-search" type="button">检索</button></div>' +
+        '<div id="mem-results"></div>' +
+      '</div>';
+    const save = document.getElementById('mem-save');
+    if (save) save.addEventListener('click', async () => {
+      save.disabled = true;
+      document.getElementById('mem-msg').textContent = '保存中…';
+      try {
+        const res = await fetch('/web/memory/files', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: document.getElementById('mem-ta').value }) });
+        const out = await res.json().catch(() => null);
+        document.getElementById('mem-msg').textContent = (res.ok && out && out.ok) ? '已保存 ✓ 下一轮生效' : ((out && out.error) || '没保存成功');
+      } catch (e) { document.getElementById('mem-msg').textContent = '壳连不上'; }
+      save.disabled = false;
+    });
+    const search = document.getElementById('mem-search');
+    if (search) search.addEventListener('click', async () => {
+      const q = document.getElementById('mem-q').value.trim();
+      if (!q) return;
+      const box2 = document.getElementById('mem-results');
+      box2.innerHTML = '<div class="hint">检索中…</div>';
+      try {
+        const res = await fetch('/web/memory/search?q=' + encodeURIComponent(q));
+        const out = await res.json().catch(() => null);
+        if (!out || out.ok !== true) { box2.innerHTML = '<div class="hint">' + esc((out && out.error) || '检索失败') + '</div>'; return; }
+        const items = out.items || out.results || [];
+        if (!items.length) { box2.innerHTML = '<div class="hint">没搜到（账本里没有相关的）。</div>'; return; }
+        box2.innerHTML = items.map((x) => { const txt = (typeof x === 'string') ? x : String(x.text ?? x.summary ?? ''); const meta = (typeof x === 'string') ? '' : String((x.kind ?? '') + ' · ' + (x.at ? new Date(x.at).toLocaleString() : '')); return '<div class="mres"><div class="mt">' + esc(txt.slice(0, 240)) + '</div>' + (meta ? '<div class="mm">' + esc(meta) + '</div>' : '') + '</div>'; }).join('');
+      } catch (e) { box2.innerHTML = '<div class="hint">壳连不上</div>'; }
+    });
+  } catch (e) { box.innerHTML = '<div class="sgroup"><div class="sgt">核心记忆</div><div class="hint">壳连不上</div></div>'; }
+}
+document.getElementById('n-settings')?.addEventListener('click', () => switchView('settings'));
+document.getElementById('n-memory')?.addEventListener('click', () => switchView('memory'));
 document.querySelectorAll('#viewtabs .vt').forEach((tab) => {
   tab.addEventListener('click', () => switchView(tab.dataset.view));
 });
