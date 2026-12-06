@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/config.mjs —— 壳的配置与凭证（R6 批 A，施工稿 §3.2「配置 + 凭证」行）。
  *
  * 家目录解析：SHIHAI_HOME ?? DSH_HOME ?? ~/.dsh（口径同 service/server.mjs resolveShihaiHome——
@@ -60,7 +60,7 @@ export const TOOL_RECEIPT_MAX_BYTES = 16_384
 export const SYNC_TIMEOUT_MS = 120_000
 /** failover 常数（dsh-model-failover README 同名键同默认：breaker 5 / cooldown 10 / maxSwitches 8）。 */
 export const FAILOVER_DEFAULTS = { breakerMinutes: 5, cooldownMinutes: 10, maxSwitches: 8 }
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 80_000 } // M2.5 双维熔断闸（CNY 维度预留）+ M-B-1 单轮闸（双定义由 equality 钉锁同值）
+export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 400_000 } // M2.5 双维熔断闸（CNY 维度预留）+ M-B-1 单轮闸（双定义由 equality 钉锁同值；400k=量测修正——她单轮实测 144k，80k 拍脑袋缺省曾误伤日常）
 /** retry 常数（dsh-llm-retry normal mode 照抄：可重试名单 / 最多 5 次 / 500ms→10s / 10% 对称抖动）。 */
 export const RETRY_DEFAULTS = {
   retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
@@ -158,7 +158,7 @@ export function sanitizeConfig(raw) {
         dailyTokenLimit: Math.max(100_000, Math.floor(num(b.dailyTokenLimit, BUDGET_DEFAULTS.dailyTokenLimit))),
         dailyBudgetCny: Math.max(0, num(b.dailyBudgetCny, 0)), // v1 预留：价格表落地前不参与判定
         warnPct: Math.min(100, Math.max(1, Math.floor(num(b.warnPct, BUDGET_DEFAULTS.warnPct)))),
-        // M-B-1 单轮硬闸（任务书单任务维度）：20k 下限 / 500k 上限（20 万级上下文模型的单轮合理量）
+        // M-B-1 单轮硬闸（任务书单任务维度）：20k 下限 / 500k 上限；缺省 400k=量测修正（她单轮实测 144k，2026-12-06 生产实案——80k 拍脑袋缺省曾误伤日常群聊）
         maxTurnTokens: Math.min(500_000, Math.max(20_000, Math.floor(num(b.maxTurnTokens, BUDGET_DEFAULTS.maxTurnTokens)))),
       }
     })(),
@@ -323,3 +323,4 @@ export function loadShellConfig(home) {
   const credentials = createDynamicCredentials({ local, refs, channels: cfg.channels })
   return { cfg, credentials, refs, local, shellDir }
 }
+

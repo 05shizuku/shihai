@@ -30,7 +30,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 80_000 }
+export const BUDGET_DEFAULTS = { enabled: true, dailyTokenLimit: 25_000_000, warnPct: 80, maxTurnTokens: 400_000 } // 单轮闸缺省 400k（2026-12-06 量测修正：她一轮群挂起实测 144k——80k 拍脑袋缺省曾误伤日常群聊，生产实案）
 
 function dayKeyOf(ms) {
   const d = new Date(ms)

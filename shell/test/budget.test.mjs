@@ -174,3 +174,18 @@ test('M-B-1 单轮硬闸：checkTurn 超 maxTurnTokens 拒绝（单日闸之外�
     assert.equal(cfgHi.budget.maxTurnTokens, 500_000)
   } finally { f.cleanup() }
 })
+
+test('M-B-1 缺省量测钉：maxTurnTokens 缺省 400k（2026-12-06 生产实案——她单轮实测 144k，80k 拍脑袋缺省曾误伤日常群聊；常数必须有量测依据）', async () => {
+  const cfgMod = await import('../config.mjs')
+  assert.equal(cfgMod.BUDGET_DEFAULTS.maxTurnTokens, 400_000)
+  const { sanitizeConfig } = await import('../config.mjs')
+  const cfg = sanitizeConfig({ ...testShellConfig({}) })
+  assert.equal(cfg.budget.maxTurnTokens, 400_000, '未配置时走缺省 400k（她的正常工作形态不被单轮闸误伤）')
+  // 她的真实形态回放：144k 单轮在新缺省下放行
+  const f = fixture({ usageLines: [] })
+  try {
+    const g = createBudget({ cfg: cfg.budget, shellDir: f.dir, log: () => {}, now: f.now })
+    assert.equal(g.checkTurn(144_346).ok, true, '实测 144k 单轮放行（生产实案回归钉）')
+    assert.equal(g.checkTurn(450_000).ok, false, '450k 仍被刹（飞跑保护在）')
+  } finally { f.cleanup() }
+})
