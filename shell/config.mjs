@@ -90,7 +90,7 @@ function defaultChannels() {
 export function sanitizeConfig(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const notes = []
-  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'actEnabled', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches', 'proactive']
+  const known = ['v', 'port', 'transport', 'urgeStatePath', 'lampWindowStart', 'lampWindowEnd', 'channels', 'compaction', 'images', 'actEnabled', 'toolTimeoutMs', 'toolReceiptMaxBytes', 'syncTimeoutMs', 'breakerMinutes', 'cooldownMinutes', 'maxSwitches', 'proactive', 'budget']
   const ignored = Object.keys(src).filter((k) => !known.includes(k))
   if (ignored.length) notes.push(`config 未认得的键（忽略）：${ignored.join('、')}`)
   const comp = src.compaction && typeof src.compaction === 'object' ? src.compaction : {}

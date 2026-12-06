@@ -225,7 +225,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // M2.5 双维熔断闸：预算快照/回放/判定全在 budget.mjs（usage.jsonl 当日真源）；闸挂 loop 的
   // 三处模型调用前（主/压缩/重试）——BUDGET_TRIPPED 走 responder「通道活着、错在请求」族，
   // 人话原样进对话流，不触发断供竿。
-  const budgetGate = createBudget({ cfg, shellDir, log, now: () => Date.now() })
+  // M2.5 复审 P1 修正：budget.mjs 读传入对象的**顶层**字段——这里必须传 cfg.budget 段（sanitize 后必在），
+  // 传整个 cfg 会让配置整段失效（提额/降额/关闸全部无效，生产恰被默认值掩盖的实案）。
+  const budgetGate = createBudget({ cfg: cfg.budget, shellDir, log, now: () => Date.now() })
   const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf, budgetGate })
 
   // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑计数——

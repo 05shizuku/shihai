@@ -16,6 +16,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBudget } from '../budget.mjs'
+import { testShellConfig } from './helpers.mjs'
 
 function fixture({ usageLines = [], dayOffsetMs = 0, budget = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'shihai-budget-'))
@@ -123,5 +124,31 @@ test('预算闸：无参调用（status/record 缺省 now）不误判跨日—�
     f.budgetGate.record(100_000, 0) // 无参 record 同理
     assert.equal(f.budgetGate.status().used, 7_600_000)
     assert.equal(f.budgetGate.preflight().ok, true)
+  } finally { f.cleanup() }
+})
+
+test('M2.5 双定义一致性：config.BUDGET_DEFAULTS 与 budget.mjs 导出同值（漂移护栏——复审遗留⑥）', async () => {
+  const cfgMod = await import('../config.mjs')
+  const budMod = await import('../budget.mjs')
+  assert.deepEqual(cfgMod.BUDGET_DEFAULTS, budMod.BUDGET_DEFAULTS)
+  assert.equal(cfgMod.BUDGET_DEFAULTS.dailyTokenLimit, 25_000_000)
+})
+
+test('M2.5 端到端钉：server 接线形状（完整 sanitized cfg → cfg.budget 段生效——复审 P1 回归钉）', async () => {
+  const { sanitizeConfig } = await import('../config.mjs')
+  const cfg = sanitizeConfig({ ...testShellConfig({}), budget: { enabled: true, dailyTokenLimit: 5_000_000, warnPct: 50 } })
+  const f = fixture({ usageLines: [line(4_800_000, 0)] })
+  try {
+    // server.mjs 的真实接线形状：createBudget({ cfg: cfg.budget, ... })——自定义限额必须生效
+    const g = createBudget({ cfg: cfg.budget, shellDir: f.dir, log: () => {}, now: f.now })
+    const st = g.status(f.now())
+    assert.equal(st.limit, 5_000_000, 'cfg.budget.dailyTokenLimit 必须生效（P1：传整个 cfg 曾整段失效）')
+    assert.equal(st.pct, 96)
+    assert.equal(g.preflight(f.now()).ok, true) // 96% < 100% 放行（预警态）
+    // enabled:false 关闸路径（P1 的「无法关闸」半边）
+    const cfgOff = sanitizeConfig({ ...testShellConfig({}), budget: { enabled: false } })
+    const g2 = createBudget({ cfg: cfgOff.budget, shellDir: f.dir, log: () => {}, now: f.now })
+    assert.equal(g2.preflight(f.now()).ok, true)
+    assert.equal(g2.status(f.now()).enabled, false)
   } finally { f.cleanup() }
 })

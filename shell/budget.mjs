@@ -17,6 +17,8 @@
  *   · status()：{ enabled, dayKey, used, limit, pct, tripped, warned }（/web/budget + 底栏灯）。
  *
  * 零依赖；审计走 log（壳日志）——audit.jsonl 写面留在 server 接线（v1.1）。
+ * 已知第 4 消费点：shell/lib/channel-test.mjs（维护者手动通道测试/健康缓存）直连模型——
+ * 不走本闸、不落 usage.jsonl（手动触发量小；边界如实记，M2.5 复审核注）。
  *
  * ★覆盖边界（M2.5 复审②）：本闸只闸**壳对话引擎自身**的模型调用（agent-loop 三处挂点）。
  *   DSH 侧消耗（teammate 会话、DSH 宿主内模型调用）不在本闸——那本账在 DSH 侧，别把

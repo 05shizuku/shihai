@@ -1300,7 +1300,11 @@ function ensureGroupNames(gids) {
     }
 
     if (method === 'GET' && path === '/web/budget') {
-      // M2.5 熔断闸状态：底栏预算灯/右栏/总览的数据源（budget.mjs status 快照，零密钥）
+      // M2.5 熔断闸状态：底栏预算灯/右栏/总览的数据源（budget.mjs status 快照）。authed 家族一致性（复审 P3）
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
       if (typeof budgetStatus !== 'function') {
         sendJson(res, 503, { ok: false, error: '预算闸未接线（旧壳进程？）——重启壳家族。' })
         return true
