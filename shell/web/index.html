@@ -168,7 +168,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #foot .fdot.ok { background:var(--ok); } #foot .fdot.bad { background:var(--warn); }
   #foot .fitem { display:inline-flex; align-items:center; white-space:nowrap; }
   #foot .grow { flex:1; }
-  body.has-nav #flow { left:var(--nav-w); right:var(--side-w); padding-bottom:142px; }
+  body.has-nav #flow { left:var(--nav-w); right:var(--side-w); padding-top:10px; padding-bottom:142px; }
   body.has-nav #bar { left:var(--nav-w); right:var(--side-w); bottom:22px; }
   body.has-nav #thinking { left:var(--nav-w); right:var(--side-w); bottom:88px; }
   body.has-nav #foot { left:var(--nav-w); right:var(--side-w); }
@@ -177,8 +177,8 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   /* v1.3.1 中栏视图化：面板 open = 覆盖中栏的视图层（左栏即视图切换器，不再是右浮窗） */
   body.has-nav #dash[open], body.has-nav #osrules[open],
   body.has-nav #urge[open], body.has-nav #bridge[open], body.has-nav #overview[open] {
-    left: var(--nav-w); right: var(--side-w); top: 52px; bottom: 22px;
-    margin: 0; border: 0; border-radius: 0; background: rgba(7,11,24,.97); z-index: 26;
+    left: var(--nav-w); right: var(--side-w); top: 44px; bottom: 22px;
+    margin: 0; border: 0; border-radius: 0; background: var(--bg-0); z-index: 26;
   }
   body.has-nav #dash[open] > summary, body.has-nav #osrules[open] > summary,
   body.has-nav #urge[open] > summary, body.has-nav #bridge[open] > summary,
@@ -299,7 +299,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
     color:var(--dim); cursor:pointer; user-select:none; }
   #tasksview .tab.on { background:rgba(108,92,231,.2); border-color:rgba(108,92,231,.6); color:var(--ink); }
   /* v1.3 拖拽手柄（左右栏缘，col-resize；窄屏隐藏） */
-  #nav-handle, #side-handle { position:fixed; top:52px; bottom:22px; width:7px; z-index:23;
+  #nav-handle, #side-handle { position:fixed; top:44px; bottom:22px; width:7px; z-index:23;
     cursor:col-resize; background:transparent; transition:background .15s; touch-action:none; }
   #nav-handle { left:calc(var(--nav-w) - 3px); }
   #side-handle { right:calc(var(--side-w) - 3px); }
@@ -969,7 +969,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
 window.addEventListener('error', (e) => {
   try {
     const d = document.createElement('div');
-    d.style.cssText = 'position:fixed;top:52px;left:2%;right:2%;z-index:99999;background:#5a1a1a;color:#ffd7d7;border:1px solid #a33;border-radius:10px;padding:10px 14px;font-size:12px;font-family:monospace;max-height:40vh;overflow:auto;white-space:pre-wrap';
+    d.style.cssText = 'position:fixed;top:44px;left:2%;right:2%;z-index:99999;background:#5a1a1a;color:#ffd7d7;border:1px solid #a33;border-radius:10px;padding:10px 14px;font-size:12px;font-family:monospace;max-height:40vh;overflow:auto;white-space:pre-wrap';
     d.textContent = 'JS 错误：' + String(e.message || e.error) + '\n位置：' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno;
     document.body.appendChild(d);
   } catch { }
