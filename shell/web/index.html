@@ -748,7 +748,7 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
   <div class="ni" id="n-memory" title="记忆（MEMORY.md 编辑 + 账本检索）"><span class="ic">◈</span><span class="nl">记忆</span></div>
   <a class="ni" id="n-star" title="星图（记忆与技能）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
-  <div class="ngt">运行面</div>
+  <div class="ngt">工作运行</div>
   <div class="ni" id="n-team" title="团队空间（成员/任务板/协作动态）"><span class="ic">⬡</span><span class="nl">团队协作</span></div>  <div class="ni" id="n-tasks" title="任务卡（她与维护者的共同任务板）"><span class="ic">▣</span><span class="nl">任务卡</span></div>
   <div class="ni" id="n-traces" title="运行轨迹（执行记录与报告——谁在跑、跑完交了什么）"><span class="ic">▷</span><span class="nl">运行轨迹</span></div>
   <div class="ni" id="n-urge" title="Urge 灯（主动性 7×24）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
@@ -3462,7 +3462,7 @@ async function loadTeamView() {
       const b = await fetch('/web/body');
       const bd = await b.json().catch(() => null);
       if (bd && bd.ok && bd.readings) {
-        sa.innerHTML = '<div class="mres"><div class="mt">精力 ' + Math.round(bd.readings.energy) + '/5 · 饱 ' + Math.round(5 - bd.readings.hunger) + '/5</div><div class="mm">心情 ' + Math.round(bd.readings.mood) + ' · 心跳正常</div></div>';
+        sa.innerHTML = '<div class="mres"><div class="mt">精力 ' + Math.round(bd.readings.energy / 20) + '/5 · 饱 ' + Math.round(5 - bd.readings.hunger / 20) + '/5</div><div class="mm">心情 ' + Math.round(bd.readings.mood / 20) + '/5 · 心跳正常</div></div>';
       } else { sa.innerHTML = '<div class="hint">身体没起来（真话）。</div>'; }
     } catch { sa.innerHTML = '<div class="hint">状态读不到。</div>'; }
     const bRes = await fetch('/web/bridge');
