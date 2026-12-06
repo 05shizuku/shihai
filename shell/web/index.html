@@ -609,6 +609,8 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   .subcard { background:var(--bg-card); border:1px solid var(--border-default); border-radius:var(--r-md); padding:8px 12px; margin:6px 0; }
   .subcard .sc-head { font-size:12.5px; font-weight:650; color:var(--text-primary); }
   .subcard .sc-meta { font-size:11px; color:var(--text-muted); margin-top:3px; }
+  .subcard .sc-jump { margin-top:8px; background:transparent; border:1px solid var(--border-default); border-radius:999px; color:#A5B4FC; font-size:11px; padding:3px 10px; cursor:pointer; }
+  .subcard .sc-jump:hover { border-color:var(--border-active); }
   /* ═══════════════════════════════════════════════════════════════════
      Phase 9-B 工作台（v4.0 Phase 9·局部作用域 #workview，不批量替换全局 CSS）
      布局：左导航 260 + 中栏自适应 + 工作台内 aside 340；底部状态栏保留
@@ -1505,7 +1507,12 @@ function renderFlow(rows, meta) {
         const card = el('div', 'subcard');
         card.appendChild(el('div', 'sc-head', '⬡ 子任务 · ' + (r.ok ? '已派出' : '失败') + ' · ' + fmtAt(r.at)));
         card.appendChild(el('div', 'sc-meta', '参数：' + (Array.isArray(r.argKeys) ? r.argKeys.join(', ') : '—') + ' · 结果摘要未落账（显示面纪律：参数值不进面板）'));
-        card.title = '打开运行轨迹看子任务消耗（usage 账本 note=subtask 真实记录）';
+        // Phase 9-C（v4.0 Phase 9）：跳转入口——轨迹页有 8-E 持久化子任务区块（真实 subtasks.json）
+        const jmp = el('button', 'sc-jump', '查看子任务详情 →');
+        jmp.type = 'button';
+        jmp.title = '跳到运行轨迹——那里有持久化的子任务结果与消耗（subtasks.json + usage 账本）';
+        jmp.addEventListener('click', (ev2) => { ev2.stopPropagation(); switchView('traces'); });
+        card.appendChild(jmp);
         body.appendChild(card);
         continue;
       }
