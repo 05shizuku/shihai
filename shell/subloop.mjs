@@ -69,6 +69,8 @@ export async function runSubLoop({
       const pf = budgetGate.preflight(now())
       if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' })
     }
+    // 2026-12-07 诊断（临时）：每轮 history 的 assistant/tool 配对 summary
+    log('子循环轮 ' + (round + 1) + ' history: ' + JSON.stringify(messages.map((m) => ({ r: m.role, tc: m.toolCalls ? m.toolCalls.length : 0, tid: m.toolCallId || '', id: (m.toolCalls && m.toolCalls[0] && m.toolCalls[0].id) || '' })).slice(-6)))
     const result = await channel.call({ system, history: messages, tools: toolSchema }) // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
@@ -110,7 +112,9 @@ export async function runSubLoop({
       else {
         try { receipt = await tools.runTool(tc.name, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
       }
-      messages.push({ role: 'tool', toolCallId: tc.id, content: JSON.stringify(receipt).slice(0, 16_000) }) // 字符串（OpenAI tool 消息形状；数组会变 [object Object]）
+      // 2026-12-07 修（真根因）：wire 转换只认 role='tool_result'——此前 push 'tool' 落进兜底分支变 user 消息
+      // → assistant(tool_calls) 后没有 tool 响应 → API 判「must be followed by tool messages」
+      messages.push({ role: 'tool_result', toolCallId: tc.id, content: JSON.stringify(receipt).slice(0, 16_000) })
     }
   }
   return { ok: true, text: lastText, rounds, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `轮数到顶（${rounds}）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }

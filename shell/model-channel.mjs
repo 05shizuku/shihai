@@ -267,7 +267,7 @@ async function callOpenAi({ ch, cred, system, history, tools, signal, fetchImpl 
       // 缺失 = INVALID_REQUEST「must be passed back to the API」（她实测：上轮成功本轮炸）
       if (row.reasoning_content) m.reasoning_content = String(row.reasoning_content)
       messages.push(m)
-    } else if (row.role === 'tool_result') {
+    } else if (row.role === 'tool_result' || row.role === 'tool') { // 兼容 subloop 历史两种写法（旧 'tool' 落兜底变 user 的 bug 已修）
       messages.push({ role: 'tool', tool_call_id: row.toolCallId, content: String(row.content ?? '') })
       // R11 批 F：工具回执带图（look 截屏）→ OpenAI 的 tool 消息只收文本——图跟一条合成 user 图消息
       if (row.image && row.image.base64) {

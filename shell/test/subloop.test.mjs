@@ -67,7 +67,7 @@ test('M-C-1 ②：工具轮——子循环跑工具并继续想（结果回灌�
   assert.equal(r.text, '查完了：X 的结论是 B。')
   const round2 = ch.seen[1].history
   assert.equal(round2.length, 3, 'user + assistant(toolCalls) + tool(结果回灌)')
-  assert.equal(round2[2].role, 'tool')
+  assert.equal(round2[2].role, 'tool_result')
   assert.match(String(round2[2].content), /查到 X 的记录 3 条/) // content 为字符串（OpenAI tool 形状）
   assert.equal(round2[2].toolCallId, 'c1', 'tool_call_id 与 assistant.toolCalls[0].id 一致')
 })
@@ -82,7 +82,7 @@ test('M-C-1 ③：readonly=true 冷上下文审核——工具调用被拒（只
   const r = await runSubLoop({ channel: ch, tools, userText: '审这段材料', readonly: true })
   assert.equal(toolRan, false, 'readonly 子循环的工具**没有真跑**（冷上下文审核——写/执行不进场）')
   assert.match(r.text, /只读评审/)
-  assert.ok(ch.seen.every((s) => s.history.every((m) => m.role !== 'tool' || String(m.content).includes('只读子循环'))), '拒答真话回灌（小弟知道自己被限了）')
+  assert.ok(ch.seen.every((s) => s.history.every((m) => m.role !== 'tool_result' || String(m.content).includes('只读子循环'))), '拒答真话回灌（小弟知道自己被限了）')
 })
 
 test('M-C-1 ④：轮数硬顶——到顶交半程报告（真话 note，不假装跑完）', async () => {
@@ -243,7 +243,7 @@ test('2026-12-07 钉：toolCall 无 id 时 assistant 与 tool 的 id 必须一�
   assert.equal(r.ok, true)
   const round2 = ch.seen[1].history
   const asst = round2.find((m) => m.role === 'assistant' && m.toolCalls)
-  const toolMsg = round2.find((m) => m.role === 'tool')
+  const toolMsg = round2.find((m) => m.role === 'tool_result')
   assert.ok(asst && toolMsg, 'assistant + tool 都在')
   assert.equal(toolMsg.toolCallId, asst.toolCalls[0].id, '两侧 id 一致（此前 undefined vs call-* 不匹配致 API 拒）')
 })
