@@ -303,29 +303,9 @@ function imageExtOf(buf) {
  * 超上限 → 返回 ''（调用方按坏请求拒；不把超长体读进内存）。
  */
 function readBody(req, maxBytes = CRED_BODY_MAX) {
-  return new Promise((resolvePromise) => {
-    const chunks = []
-    let size = 0
-    let done = false
-    const finish = (v) => {
-      if (done) return
-      done = true
-      resolvePromise(v)
-    }
-    req.on?.('data', (c) => {
-      size += c.length
-      if (size > maxBytes) {
-        finish('')
-        try {
-          req.destroy?.()
-        } catch { /* ignore */ }
-        return
-      }
-      chunks.push(c)
-    })
-    req.on?.('end', () => finish(Buffer.concat(chunks).toString('utf8')))
-    req.on?.('error', () => finish(''))
-  })
+  // 2026-12-07 修（评审 L2/N1）：旧实现溢出 finish('') + req.destroy()——destroy 拆 socket 连 400 都发不出、'' 让调用方误判「缺字段」。
+  // 统一走 readBodyRaw（溢出 finish(null) + 摘监听排空不拆 socket）；调用方判 null（/web/subtask 据此回 413）。
+  return readBodyRaw(req, maxBytes)
 }
 
 /**
@@ -1433,6 +1413,8 @@ function ensureGroupNames(gids) {
       // 只转发：alloc/persist 由 tools 的 sub_task async 分支统一负责（避免双 ID）
       try {
         const receipt = await subTaskRunner({ goal, readonly, sid, mode: 'async' })
+        // N2（评审 MEDIUM）：并发上限命中等拒绝返回 ok:false——曾无条件 202 {ok:true}，前端弹「已派出：null」
+        if (receipt && receipt.ok === false) { sendJson(res, 429, { ok: false, error: String(receipt.note ?? '派活被拒').slice(0, 200) }); return true }
         log('网页派子任务：' + String(receipt?.taskId ?? '?') + '（' + goal.slice(0, 40) + '）')
         sendJson(res, 202, { ok: true, taskId: receipt?.taskId ?? null, status: 'running', note: receipt?.note ?? '后台跑起来了——轨迹页/团队页看进度与结果（结果落 subtasks.json，真实返回值）' })
       } catch (err) {

@@ -182,7 +182,9 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', log 
    *  服务单线程永远在算这个——星图慢/身体面板掉线 flap 的总根）。镜像行 append-only 不可变、
    *  normIntentEvent 是 raw 的纯函数（now 参数实测未被引用）→ 归一结果按位缓存（同位对齐数组，
    *  新行追加时才归一新位）；tombstone 判定照旧每 call 现算（撤回面会变）。 */
-  let intentEvCache = []
+  // 2026-12-07 修（services 评审 HIGH）：按位数组在 book.intentRaw 裁旧（slice(-copyCap)）后整体错位——
+  // 意图读面从此永久返回被裁旧事件、新事件永不进情绪流/recall。改 WeakMap<rawRow, ev|null>：
+  // 键随行对象，裁掉的行连同缓存一起被 GC，新行天然未命中。
   function intentAllEvents(now = Date.now()) {
     if (!book) throw new Error('intentAllEvents：createRuntimeInit 没给 book——镜像读面需要账本实例')
     const t0 = performance.now()
@@ -190,11 +192,12 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', log 
     const out = []
     const raws = book.intentRaw
     for (let i = 0; i < raws.length; i++) {
-      let ev = intentEvCache[i]
+      const raw = raws[i]
+      let ev = (raw && typeof raw === 'object') ? intentEvCache.get(raw) : undefined
       if (ev === undefined) {
         misses += 1
-        ev = normIntentEvent(raws[i], { now })
-        intentEvCache[i] = ev ?? null
+        ev = normIntentEvent(raw, { now })
+        if (raw && typeof raw === 'object') intentEvCache.set(raw, ev ?? null)
       }
       if (!ev) continue
       if (ev.mid && book.intentTombstoned.has(ev.mid)) continue

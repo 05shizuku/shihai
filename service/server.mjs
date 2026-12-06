@@ -602,10 +602,12 @@ export async function startServer(opts = {}) {
         send(res, 503, { ok: false, error: '鉴权组件不可用（fail closed）' })
         return
       }
+function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return String(s ?? '') } } // S9 修：畸形 % 序列曾 500（外层兜住但不真话）
+
       let cookieToken = ''
       for (const part of String(req.headers.cookie ?? '').split(';')) {
         const idx = part.indexOf('=')
-        if (idx > 0 && part.slice(0, idx).trim() === 'shihai_token') cookieToken = decodeURIComponent(part.slice(idx + 1).trim())
+        if (idx > 0 && part.slice(0, idx).trim() === 'shihai_token') cookieToken = decodeSafe(part.slice(idx + 1).trim())
       }
       const presented = req.headers['x-shihai-token'] ?? (cookieToken || undefined)
       if (Array.isArray(presented) || !tokenMatches(presented, auth.token)) {
