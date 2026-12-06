@@ -28,6 +28,17 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const dshHome = join(homedir(), '.dsh')
 
+/** M-B-3 tasklist CSV 的 WorkingSet 解析（纯函数，单测直钉——复审 F1：千分位逗号曾致整值失配）。
+ *  真实输出形状："node.exe","90360","Console","1","66,060 K" → 66,060 K = 67,645,440 字节。 */
+export function parseTasklistK(out) {
+  try {
+    const m = String(out ?? '').match(/"([\d,]+)\s*K"/) // 千分位逗号并入捕获（[\d,]+），后置去逗号
+    if (!m) return null
+    const k = parseInt(m[1].replace(/[^\d]/g, ''), 10)
+    return Number.isFinite(k) && k > 0 ? k * 1024 : null
+  } catch { return null }
+}
+
 /**
  * createSupervisor({ children, log, now, restartDelayMs, fastExitMs, fastRestartLimit,
  *                    escalatedDelayMs, monitorPollMs, healthWaitMs })
@@ -222,13 +233,7 @@ export function createSupervisor({
         try { p = spawn('tasklist', ['/FI', `PID eq ${r.child.pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }) } catch { return resolve(null) }
         let out = ''
         p.stdout?.on('data', (d) => { out += String(d) })
-        p.on('exit', () => {
-          try {
-            const m = out.match(/"(\d+)\s*K"/) // CSV 末列 WorkingSet（"xx,xxx K"）
-            if (!m) return resolve(null)
-            resolve(parseInt(m[1].replace(/[^\d]/g, ''), 10) * 1024)
-          } catch { resolve(null) }
-        })
+        p.on('exit', () => resolve(parseTasklistK(out)))
         p.on('error', () => resolve(null))
       })
     }
@@ -237,14 +242,19 @@ export function createSupervisor({
       try {
         for (const [name, r] of st) {
           if (r.mode !== 'owned' || !r.child) continue
+          const pidAtRead = r.child.pid
           const bytes = await readRss(r)
           if (!bytes || bytes <= 0) continue
-          const rising = (r.rssLast ?? 0) > 0 && bytes > r.rssLast
-          const streak = rising ? (r.rssStreak ?? 0) + 1 : 0
-          st.set(name, { ...r, rssLast: bytes, rssStreak: streak })
+          // 复审 F2：await 期间 child 可能已快退/重启——set 前重取现场（用当前条目回写，只动 rss 两字段，
+          // 不回滚 crashTimes/fastRestarts/storm）；杀决策也核对 PID（防误杀新实例）。
+          const cur = st.get(name) ?? r
+          if (!cur.child || cur.child.pid !== pidAtRead) continue
+          const rising = (cur.rssLast ?? 0) > 0 && bytes > cur.rssLast
+          const streak = rising ? (cur.rssStreak ?? 0) + 1 : 0
+          st.set(name, { ...cur, rssLast: bytes, rssStreak: streak })
           if (bytes > rssMaxBytes && streak >= rssRiseStreak) {
-            log(`监督器：⚠ ${name} RSS ${Math.round(bytes / 1024 / 1024)}MB 超阈值（${Math.round(rssMaxBytes / 1024 / 1024)}MB）且连续 ${streak} 拍上升——安全重启（按 PID ${r.child.pid} 精确杀，走重启管道，零僵尸）。`)
-            try { r.child.kill() } catch { /* 已死就算了 */ }
+            log(`监督器：⚠ ${name} RSS ${Math.round(bytes / 1024 / 1024)}MB 超阈值（${Math.round(rssMaxBytes / 1024 / 1024)}MB）且连续 ${streak} 拍上升——安全重启（按 PID ${pidAtRead} 精确杀，走重启管道，零僵尸）。`)
+            try { cur.child.kill() } catch { /* 已死就算了 */ }
           } else if (bytes > rssMaxBytes) {
             log(`监督器：${name} RSS ${Math.round(bytes / 1024 / 1024)}MB 超阈值（上升 ${streak}/${rssRiseStreak} 拍）——观察中。`)
           }

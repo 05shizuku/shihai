@@ -190,3 +190,13 @@ test('监督器⑥（M-B-3）：RSS 超阈值且连续上升 → 按 PID 精确�
   assert.ok(killed >= 1, '超阈值连续上升 → child 被精确杀（exit 在场）')
   assert.ok(logs.every((m) => !m.includes('taskkill /IM')), '零按进程名杀（红线合规——按 PID）')
 })
+
+test('M-B-3 复审 F1 钉：parseTasklistK 解析真实 tasklist CSV（千分位逗号曾致整值失配）', async () => {
+  const { parseTasklistK } = await import('../supervisor.mjs')
+  const realOut = '"node.exe","90360","Console","1","66,060 K"\r\n'
+  assert.equal(parseTasklistK(realOut), 66_060 * 1024, '真实形状 66,060 K → 67,645,440B（千分位并入捕获）')
+  assert.equal(parseTasklistK('"node.exe","123","Console","1","1,234,567 K"'), 1_234_567 * 1024, '多级千分位')
+  assert.equal(parseTasklistK('INFO: No tasks are running.'), null, '无匹配行 → null（真话跳过）')
+  assert.equal(parseTasklistK(''), null)
+  assert.equal(parseTasklistK('"x","y","0 K"'), null, '0 K 视为无效（k>0 守卫）')
+})
