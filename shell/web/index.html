@@ -3867,6 +3867,29 @@ async function loadTeamView() {
     sum.innerHTML = '<div class="empty">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
   }
 }
+
+async function renderSubtaskSection() {
+  // Phase 6-D 子任务执行区块（真实账本 note=subtask 明细；与任务运行分开陈列，不同来源不混账）
+  try {
+    const box = document.getElementById('rv-rows');
+    if (!box || box.querySelector('.subsec')) return;
+    const uRes = await fetch('/web/usage?range=all');
+    const u = await uRes.json().catch(() => null);
+    const subs = (u && u.ok === true && Array.isArray(u.subtasks)) ? u.subtasks : [];
+    if (!subs.length) return;
+    const sec = el('div', 'subsec');
+    sec.appendChild(el('div', 'subsec-t', '子任务执行（' + subs.length + ' 条 · usage 账本 note=subtask）'));
+    for (const s of subs.slice(0, 20)) {
+      const row = el('div', 'subrow');
+      row.appendChild(el('span', 'sr-t', fmtAt(s.at)));
+      row.appendChild(el('span', 'sr-i', '耗 ' + (s.latencyMs ? Math.round(s.latencyMs / 1000) + 's' : '—') + ' · in ' + s.usageIn + ' / out ' + s.usageOut));
+      row.appendChild(el('span', 'sr-c', s.channel || '—'));
+      sec.appendChild(row);
+    }
+    sec.appendChild(el('div', 'subsec-n', '结果摘要未落账（显示面纪律）；无 taskId 不做任务级分摊（不伪造）'));
+    box.appendChild(sec);
+  } catch { }
+}
 async function loadTracesView() {
   const rowsBox = document.getElementById('rv-rows');
   const meta = document.getElementById('rv-meta');
@@ -3880,27 +3903,9 @@ async function loadTracesView() {
       .concat((data.inProgress || []).map((t) => ({ ...t, _phase: 'in_progress' })))
       .concat((data.withReport || []).map((t) => ({ ...t, _phase: 'done' })));
     if (meta) meta.textContent = runs.length + ' 次运行';
-    // Phase 6-D 子任务执行区块（真实账本 note=subtask 明细；与任务运行分开陈列，不同来源不混账）
-    try {
-      const uRes = await fetch('/web/usage?range=all');
-      const u = await uRes.json().catch(() => null);
-      const subs = (u && u.ok === true && Array.isArray(u.subtasks)) ? u.subtasks : [];
-      if (subs.length) {
-        const box = document.getElementById('rv-rows');
-        const sec = el('div', 'subsec');
-        sec.appendChild(el('div', 'subsec-t', '子任务执行（' + subs.length + ' 条 · usage 账本 note=subtask）'));
-        for (const s of subs.slice(0, 20)) {
-          const row = el('div', 'subrow');
-          row.appendChild(el('span', 'sr-t', fmtAt(s.at)));
-          row.appendChild(el('span', 'sr-i', '耗 ' + (s.latencyMs ? Math.round(s.latencyMs / 1000) + 's' : '—') + ' · in ' + s.usageIn + ' / out ' + s.usageOut));
-          row.appendChild(el('span', 'sr-c', s.channel || '—'));
-          sec.appendChild(row);
-        }
-        sec.appendChild(el('div', 'subsec-n', '结果摘要未落账（显示面纪律）；无 taskId 不做任务级分摊（不伪造）'));
-        if (box) box.appendChild(sec);
-      }
-    } catch { }
-    if (!runs.length) { rowsBox.innerHTML = '<div class="hint">还没有运行记录——任务卡认领开干后，运行会出现在这里（带执行报告与证据）。</div>'; return; }
+
+    
+if (!runs.length) { rowsBox.innerHTML = '<div class="hint">还没有运行记录——任务卡认领开干后，运行会出现在这里（带执行报告与证据）。</div>'; await renderSubtaskSection(); return; }
     rowsBox.innerHTML = '';
     for (const t of runs) {
       const row = el('div', 'rrow');
@@ -3919,6 +3924,7 @@ async function loadTracesView() {
       });
       rowsBox.appendChild(row);
     }
+    await renderSubtaskSection();
     const first = rowsBox.querySelector('.rrow');
     if (first) first.click();
   } catch (e) {
