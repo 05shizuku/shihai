@@ -100,6 +100,7 @@ const LOCAL_SPECS = [
         description: { type: 'string', description: 'create/edit 的详情：要做什么、怎么验收（≤4000 字）' },
         acceptance: { type: 'string', description: 'create/edit 可选：验收标准（跑什么命令/看什么结果算完）' },
         scopePaths: { type: 'array', items: { type: 'string' }, description: 'create 可选：允许触碰的文件/目录路径（白名单提示）' },
+        evidence: { type: 'boolean', description: 'create 可选：true=这张卡完成前必须附执行报告，报告里的 [证据: 文件路径] 会自动算 SHA-256 存档（缺报告或缺文件会被门禁驳回）' },
         forbidden: { type: 'array', items: { type: 'string' }, description: 'create 可选：明确禁止项' },
         blockedBy: { type: 'array', items: { type: 'string' }, description: 'create 可选：依赖的任务卡 id 列表（全 done 才能认领）' },
         id: { type: 'string', description: 'update 的任务卡 id（task-N）' },
@@ -798,7 +799,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   if (name === 'task_card') {
     if (!taskboard) return clampReceipt('task_card', { ok: false, note: '任务板未接线（taskboard 缺）——真话不假装。' })
     try {
-      if (args?.action === 'create') return clampReceipt('task_card', { ok: true, created: taskboard.create({ subject: args.subject, description: args.description, acceptance: args.acceptance, scopePaths: args.scopePaths, forbidden: args.forbidden, blockedBy: args.blockedBy, owner: 'amikar' }) })
+      if (args?.action === 'create') return clampReceipt('task_card', { ok: true, created: taskboard.create({ subject: args.subject, description: args.description, acceptance: args.acceptance, scopePaths: args.scopePaths, forbidden: args.forbidden, blockedBy: args.blockedBy, targetSid: args.targetSid, evidence: args.evidence, owner: 'amikar' }) })
       if (args?.action === 'list') return clampReceipt('task_card', { ok: true, tasks: taskboard.list(), stats: taskboard.stats() })
       if (args?.action === 'update') return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id: args.id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
       return clampReceipt('task_card', { ok: false, note: '未知 action——create/list/update。' })

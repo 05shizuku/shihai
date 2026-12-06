@@ -1331,11 +1331,32 @@ function ensureGroupNames(gids) {
       let body = null
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       try {
-        const t = taskboardOps().create({ subject: body?.subject, description: body?.description, acceptance: body?.acceptance, scopePaths: body?.scopePaths, forbidden: body?.forbidden, blockedBy: body?.blockedBy, targetSid: body?.targetSid, owner: '维护者' })
+        const t = taskboardOps().create({ subject: body?.subject, description: body?.description, acceptance: body?.acceptance, scopePaths: body?.scopePaths, forbidden: body?.forbidden, blockedBy: body?.blockedBy, targetSid: body?.targetSid, evidence: body?.evidence, owner: '维护者' })
         sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t })
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
+      return true
+    }
+    if (method === 'GET' && path === '/web/inbox') {
+      // M-C-4 待办收件箱（Tobs 式两级收件箱的用户侧）：汇总「需要维护者看/拍板」的事项——
+      // v1 = 任务板视角：待认领的卡（pending）+ 进行中的卡（in_progress，她手上）+ 带报告未读的卡。
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof taskboardOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '任务板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      const all = taskboardOps().list()
+      sendJson(res, 200, {
+        v: 1, ok: true, at: new Date().toISOString(),
+        awaitingClaim: all.filter((t) => t.status === 'pending'), // 待认领（可以派给她或自己干）
+        inProgress: all.filter((t) => t.status === 'in_progress'), // 她手上在干的（运行态看对话流）
+        withReport: all.filter((t) => t.status === 'done' && t.execution?.report), // 完成带报告（可回看/验收）
+        stats: taskboardOps().stats(),
+      })
       return true
     }
     if (method === 'POST' && path === '/web/tasks/update') {

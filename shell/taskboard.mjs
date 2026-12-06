@@ -12,6 +12,8 @@
  */
 
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { atomicWriteJson, readJsonSafe } from '../dsh-remember/lib/store.js'
 
 const TRANSITIONS = {
@@ -53,7 +55,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     return load().tasks
   }
 
-  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], targetSid = '', owner = '维护者' } = {}) {
+  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], targetSid = '', evidence = false, owner = '维护者' } = {}) {
     if (!subject || !String(subject).trim()) throw new Error('subject 缺——任务卡要有目标（最小可执行单元的第一要素）。')
     const state = load()
     const id = `task-${state.nextId}`
@@ -69,6 +71,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       status: 'pending',
       owner,
       targetSid: String(targetSid ?? '').slice(0, 120), // v1.8.1 派给哪个会话（web 家族 sid；空=默认同伴册）
+      evidence: evidence === true, // M-C-3 证据门禁标记（true=完成前必附报告+证据文件 SHA-256）
       blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String).slice(0, 10) : [],
       execution: null, // { startedAt, dispatched } —— 认领触发后记录（运行轨迹锚点）
       createdAt: now(),
@@ -78,6 +81,20 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     save(state)
     log(`任务卡：${id} 已建（${t.subject.slice(0, 40)}）by ${owner}${t.targetSid ? ' → ' + t.targetSid : ''}。`)
     return t
+  }
+
+  /** M-C-3 证据门禁（任务书终局验收 5 的识海版）：done 前——①evidence:true 的卡必须有执行报告；
+   *  ②报告里的「[证据: <path>]」标记自动算 SHA-256 附 execution.evidence（文件在才算证据，缺文件=门禁驳回）。
+   *  非证据卡（evidence 未标）不受限——查账/汇报类任务不误伤。 */
+  function collectEvidence(t) {
+    const marks = String(t.execution?.report ?? '').match(/\[证据:\s*([^\]\n]+)\]/g) ?? []
+    const out = []
+    for (const m of marks) {
+      const p = m.replace(/^\[证据:\s*/, '').replace(/\]$/, '').trim()
+      if (!p || !existsSync(p)) return { ok: false, missing: p }
+      out.push({ path: p, sha256: createHash('sha256').update(readFileSync(p)).digest('hex') })
+    }
+    return { ok: true, evidence: out }
   }
 
   function update({ id, expectedRevision, action, owner = '维护者', patch = {}, targetSid = '', report = '' } = {}) {
@@ -119,6 +136,21 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       // M-C-4 报告回卡：完成时附执行报告（她/子循环干了什么、结果如何——卡上留档，维护者在视图里看）
       if (report && String(report).trim()) {
         t.execution = { ...(t.execution ?? {}), report: String(report).slice(0, 4000), finishedAt: now() }
+      }
+      // M-C-3 证据门禁：evidence:true 的卡——①报告必附（无报告=驳回）②报告里的 [证据: path] 自动算 SHA-256
+      if (t.evidence === true) {
+        if (!String(t.execution?.report ?? '').trim()) {
+          const e = new Error(`证据门禁：这张卡标了要证据（evidence），完成前必须附执行报告（干了什么/结果如何/证据文件路径）。`)
+          e.code = 'EVIDENCE_REQUIRED'
+          throw e
+        }
+        const ev = collectEvidence(t)
+        if (!ev.ok) {
+          const e = new Error(`证据门禁：报告里标了 [证据: ${ev.missing}] 但文件不在盘上——证据必须真实存在（哈希才算数）。`)
+          e.code = 'EVIDENCE_MISSING'
+          throw e
+        }
+        t.execution.evidence = ev.evidence
       }
     }
     t.updatedAt = now()

@@ -1602,3 +1602,21 @@ test('v1.7.1 册树分组钉：/web/books 响应 access 字段（缺省判定 mi
     assert.equal(bad.status, 400)
   } finally { await stopStack(stack) }
 })
+
+test('M-C-4 待办收件箱：/web/inbox 汇总三桶（待认领/进行中/带报告）+ 401 闸', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'GET', '/web/inbox')
+    assert.equal(anon.status, 401)
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/inbox', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true)
+    assert.ok(Array.isArray(res.json.awaitingClaim), '待认领桶在场')
+    assert.ok(Array.isArray(res.json.inProgress), '进行中桶在场')
+    assert.ok(Array.isArray(res.json.withReport), '带报告桶在场')
+    assert.ok(res.json.stats, 'stats 在场')
+  } finally { await stopStack(stack) }
+})

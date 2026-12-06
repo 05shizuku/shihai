@@ -1,12 +1,13 @@
-﻿/**
+/**
  * shell/test/taskboard.test.mjs —— 识海任务卡系统钉（M2.5/M3）：
  *   建卡/CAS 乐观锁/状态机流转/blockedBy 依赖闸/原子持久化/字段截断。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { createTaskboard } from '../taskboard.mjs'
 
 function fixture() {
@@ -125,5 +126,33 @@ test('M-C-4 报告回卡：done 附报告（execution.report 落卡 + revision �
     assert.ok(done.execution.finishedAt, '完成时刻落档')
     const list = f.tb.list()
     assert.equal(list[0].execution.report.includes('全绿'), true, '报告随卡持久化')
+  } finally { f.cleanup() }
+})
+
+test('M-C-3 证据门禁：evidence 卡无报告拒 done / 报告带 [证据:路径] 自动算 SHA-256 / 缺文件驳回', async () => {
+  const f = fixture()
+  try {
+    const tb = createTaskboard({ shellDir: f.dir, log: () => {} })
+    const evFile = join(f.dir, 'evidence.txt')
+    writeFileSync(evFile, '这是证据文件的内容', 'utf8')
+    const t = tb.create({ subject: '要证据的活', evidence: true })
+    tb.update({ id: t.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    // ① 无报告 → EVIDENCE_REQUIRED
+    assert.throws(() => tb.update({ id: t.id, expectedRevision: 2, action: 'done' }), (e) => e.code === 'EVIDENCE_REQUIRED')
+    // ② 报告带 [证据: 存在的文件] → SHA-256 自动算附卡
+    const done = tb.update({ id: t.id, expectedRevision: 2, action: 'done', report: `干完了。结论：通过。\n[证据: ${evFile}]` })
+    assert.equal(done.status, 'done')
+    assert.equal(done.execution.evidence.length, 1)
+    assert.equal(done.execution.evidence[0].path, evFile)
+    assert.equal(done.execution.evidence[0].sha256, createHash('sha256').update(readFileSync(evFile)).digest('hex'), 'SHA-256 与文件实算一致')
+    // ③ 缺文件驳回（EVIDENCE_MISSING）
+    const t2 = tb.create({ subject: '证据缺文件的卡', evidence: true })
+    tb.update({ id: t2.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    assert.throws(() => tb.update({ id: t2.id, expectedRevision: 2, action: 'done', report: '[证据: 不存在的文件.txt]' }), (e) => e.code === 'EVIDENCE_MISSING')
+    // ④ 非证据卡不受限（查账/汇报类不误伤）
+    const t3 = tb.create({ subject: '普通卡' })
+    tb.update({ id: t3.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    const d3 = tb.update({ id: t3.id, expectedRevision: 2, action: 'done' })
+    assert.equal(d3.status, 'done', '非证据卡无报告也放行（不误伤日常）')
   } finally { f.cleanup() }
 })
