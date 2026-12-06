@@ -776,6 +776,53 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #memoryview .mres .mm { font-size: 10.5px; color: var(--dim); margin-top: 3px; }
   #memoryview input[type=text] { background: var(--bg-1); border: 1px solid var(--line-3); border-radius: var(--r-sm); color: var(--ink); padding: 6px 10px; font-size: 12.5px; }
   #memoryview .srow2 { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  /* ═══════════════════════════════════════════════════════════════════
+     A-1b 记忆页组件对齐（Amikar Design System v1.0 · 2026-12-06 维护者批准）
+     边界：只作用于 #memoryview；四条共用组合选择器一律未动；
+     交互语义 S1-S8 全部保留（JS 零改动）——回滚 = 删本块
+     新增选择器（9 条）：.sgroup/.sgt/.mta/.mta:focus/input[type=text]/.mres/.mt/.mm/#mem-save
+     ═══════════════════════════════════════════════════════════════════ */
+  #memoryview .sgroup {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-card);
+    padding: 20px;
+    margin-bottom: 16px;
+    max-width: 880px;
+  }
+  #memoryview .sgt {
+    font-size: 16px; font-weight: 650; letter-spacing: 0;
+    color: var(--text-primary); margin-bottom: 16px;
+  }
+  #memoryview .mta {
+    background: var(--bg-input); border: 1px solid var(--border-default);
+    border-radius: var(--r-md); color: var(--text-primary);
+    font-size: 13px; line-height: 1.75; padding: 12px 14px;
+    width: 100%; min-height: 220px; resize: vertical;
+  }
+  #memoryview .mta:focus { border-color: var(--brand-primary); box-shadow: var(--shadow-glow); outline: none; }
+  #memoryview input[type=text] {
+    background: var(--bg-input); border: 1px solid var(--border-default);
+    border-radius: var(--r-sm); color: var(--text-primary);
+    padding: 8px 12px; font-size: 13px; transition: .18s ease;
+  }
+  #memoryview input[type=text]:focus { border-color: var(--brand-primary); box-shadow: var(--shadow-glow); outline: none; }
+  #memoryview .mres {
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--r-md); padding: 10px 12px; margin-bottom: 8px;
+    transition: .18s ease;
+  }
+  #memoryview .mres:hover { border-color: var(--border-active); }
+  #memoryview .mres .mt { font-size: 13px; color: var(--text-primary); line-height: 1.65; }
+  #memoryview .mres .mm { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+  #memoryview #mem-save {
+    border: none; color: #fff;
+    background: linear-gradient(110deg, #8B5CF6, #4F6BFA);
+    box-shadow: var(--shadow-glow);
+    border-radius: 999px; padding: 9px 20px; transition: .18s ease;
+  }
+  #memoryview #mem-save:hover { filter: brightness(1.12); }
 </style>
 </head>
 <body class="has-nav">
