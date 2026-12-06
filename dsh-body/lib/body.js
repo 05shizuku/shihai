@@ -67,7 +67,7 @@ export function sleepMinutesBetween(fromMs, toMs, startMin, endMin, tzOffsetMinu
   let total = 0
   const day = 24 * 3600 * 1000
   // tz 帧：from/to 平移进目标时区再切窗（时长不变量，帧内交集等长）
-const tzShift = tzOffsetMinutes == null ? 0 : (tzOffsetMinutes * 60 + new Date(fromMs).getTimezoneOffset()) * 60000
+const tzShift = tzOffsetMinutes == null ? 0 : (tzOffsetMinutes + new Date(fromMs).getTimezoneOffset()) * 60000 // S3 修：参数是分钟——曾 ×60 当小时（东八区偏 ~20 天，睡眠窗判定全废）
 const fromV = fromMs - tzShift
 const toV = toMs - tzShift
 for (let d = dayStartMs(new Date(fromV)) - day; d <= dayStartMs(new Date(toV)) + day; d += day) {
