@@ -70,6 +70,7 @@
   * { box-sizing:border-box; margin:0; padding:0; }
   html,body { height:100%; background:#070b18; color:var(--ink);
     font-family:'Segoe UI','Microsoft YaHei',system-ui,sans-serif; overflow:hidden; }
+  body { --nav-w:54px; --side-w:0px; } /* v1.3 可拖拽三栏：左导航宽 / 右上下文栏宽（JS 拖拽改写，localStorage 记忆） */
   #top { position:fixed; top:0; left:0; right:0; height:52px; display:flex; align-items:center; gap:10px;
     padding:0 14px; background:rgba(7,11,24,.9); border-bottom:1px solid var(--line);
     backdrop-filter:blur(8px); z-index:20; }
@@ -103,9 +104,9 @@
      图标只触发现有元素（n-dash→m-dash 等零逻辑重写）；底栏数据复用现有轮询（/health、
      /web/family 监督器心跳、/web/bridge、updateStatusBar 的今日消耗）。窄屏（≤640px）
      隐藏增强回退原布局。 */
-  #nav { position:fixed; top:52px; left:0; bottom:0; width:54px; z-index:21;
+  #nav { position:fixed; top:52px; left:0; bottom:0; width:var(--nav-w); z-index:21;
     display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 0;
-    background:rgba(7,11,24,.92); border-right:1px solid var(--line); backdrop-filter:blur(8px); }
+    background:rgba(7,11,24,.92); border-right:1px solid var(--line); backdrop-filter:blur(8px); overflow:hidden; }
   #nav .ni { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
     font-size:17px; color:var(--dim); cursor:pointer; border:1px solid transparent; background:transparent;
     text-decoration:none; transition:all .15s; flex:none; }
@@ -113,6 +114,12 @@
   #nav .ni.on { background:rgba(108,92,231,.2); color:var(--ink); border-color:rgba(108,92,231,.5); }
   #nav .nsep { width:26px; height:1px; background:var(--line); margin:3px 0; flex:none; }
   #nav .grow { flex:1; }
+  /* v1.3 左栏展开态（--nav-w > 100px 时 JS 挂 body.nav-wide）：图标+文字标签 */
+  #nav .ni .nl { display:none; font-size:12.5px; white-space:nowrap; }
+  body.nav-wide #nav { align-items:stretch; padding:10px 8px; }
+  body.nav-wide #nav .ni { width:auto; padding:0 10px; justify-content:flex-start; gap:9px; }
+  body.nav-wide #nav .ni .nl { display:inline; }
+  body.nav-wide #nav .nsep { width:auto; }
   #foot { position:fixed; left:54px; right:0; bottom:0; height:22px; z-index:21; display:none;
     align-items:center; gap:14px; padding:0 14px; background:rgba(7,11,24,.94);
     border-top:1px solid var(--line); font-size:11px; color:var(--dim); }
@@ -121,13 +128,41 @@
   #foot .fdot.ok { background:var(--ok); } #foot .fdot.bad { background:var(--warn); }
   #foot .fitem { display:inline-flex; align-items:center; white-space:nowrap; }
   #foot .grow { flex:1; }
-  body.has-nav #flow { left:54px; padding-bottom:142px; }
-  body.has-nav #bar { left:54px; bottom:22px; }
-  body.has-nav #thinking { left:54px; bottom:88px; }
-  body.has-nav #statusbar { bottom:86px; }
+  body.has-nav #flow { left:var(--nav-w); right:var(--side-w); padding-bottom:142px; }
+  body.has-nav #bar { left:var(--nav-w); right:var(--side-w); bottom:22px; }
+  body.has-nav #thinking { left:var(--nav-w); right:var(--side-w); bottom:88px; }
+  body.has-nav #statusbar { left:var(--nav-w); right:var(--side-w); bottom:86px; }
+  body.has-nav #foot { left:var(--nav-w); right:var(--side-w); }
   body.in-desktop #nav { top:0; z-index:22; }
-  body.in-desktop #top { left:54px; }
-  #dash { position:fixed; top:58px; right:12px; z-index:25; }
+  body.in-desktop #top { left:var(--nav-w); }
+  /* v1.3 拖拽手柄（左右栏缘，col-resize；窄屏隐藏） */
+  #nav-handle, #side-handle { position:fixed; top:52px; bottom:22px; width:7px; z-index:23;
+    cursor:col-resize; background:transparent; transition:background .15s; touch-action:none; }
+  #nav-handle { left:calc(var(--nav-w) - 3px); }
+  #side-handle { right:calc(var(--side-w) - 3px); }
+  #nav-handle:hover, #side-handle:hover, #nav-handle.dragging, #side-handle.dragging { background:rgba(108,92,231,.3); }
+  /* v1.3 右侧上下文栏（她 / 家族 / 消耗 三区；--side-w=0 时收起） */
+  #side { position:fixed; top:52px; right:0; bottom:22px; width:var(--side-w); z-index:20;
+    display:none; flex-direction:column; overflow-y:auto; overflow-x:hidden;
+    background:rgba(7,11,24,.92); border-left:1px solid var(--line); backdrop-filter:blur(8px); }
+  body.side-open #side { display:flex; }
+  body.side-open #side-handle { display:block; }
+  #side .st { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; padding:12px 14px 5px; flex:none; }
+  #side .sc { padding:0 14px 12px; font-size:12px; color:var(--ink); border-bottom:1px solid rgba(108,92,231,.18); }
+  #side .sc:last-child { border-bottom:0; }
+  #side .srow { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  #side .srow .lb { width:30px; color:var(--dim); font-size:11px; flex:none; }
+  #side .srow .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
+  #side .srow .fill { height:100%; border-radius:3px; }
+  #side .srow .tx { width:38px; color:var(--dim); font-size:10.5px; text-align:right; flex:none; }
+  #side .skv { display:flex; justify-content:space-between; gap:8px; margin-bottom:5px; font-size:11.5px; }
+  #side .skv .k { color:var(--dim); }
+  #side .skv .v { text-align:right; word-break:break-all; }
+  #side .sdot { width:7px; height:7px; border-radius:999px; display:inline-block; background:var(--dim); margin-right:6px; flex:none; }
+  #side .sdot.ok { background:var(--ok); } #side .sdot.bad { background:var(--warn); }
+  #side .slink { color:var(--dim); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  #side .slink:hover { color:var(--ink); }
+  #dash { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
   #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #dash > summary::-webkit-details-marker { display:none; }
   #dash[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
@@ -139,7 +174,7 @@
   /* ---------------- R9 D-3 第二步：OS 规则编辑器面板（#osrules——照 #dash 面板家族形状：
      summary 藏进 ⚙ 菜单、.pane 定宽滚动、行卡/徽章/表单复用 .crow/.csrc/.cstat/.kin/.kgrid 家族；
      移动端窄屏适配走家族既有 media 断点（.pane 92vw 自适应），不另立一套） ---------------- */
-  #osrules { position:fixed; top:58px; right:12px; z-index:25; }
+  #osrules { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
   #osrules > summary { display:none; }
   #osrules .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
     padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--panel);
@@ -159,7 +194,7 @@
   #osrules .ossences label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
   #osrules .ossences input { accent-color:var(--acc); }
   /* R11 §2.5：Urge 灯 / 桥状态只读面板（照 #osrules 面板家族形状） */
-  #urge, #bridge { position:fixed; top:58px; right:12px; z-index:25; }
+  #urge, #bridge { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
   #urge > summary, #bridge > summary { display:none; }
   #urge .pane, #bridge .pane { margin-top:8px; width:min(92vw, 560px); max-height:min(68vh, 620px); overflow-y:auto;
     background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px; }
@@ -382,14 +417,15 @@
     #newbook .full { display:none; }
     #newbook .min { display:inline; }
     #send { padding:9px 12px; }
-    /* v1.2 窄屏回退：左导航/底栏隐藏，让位全部还原（D0-8 移动端基线零回归） */
-    #nav { display:none; }
+    /* v1.2 窄屏回退：左导航/底栏隐藏，让位全部还原（D0-8 移动端基线零回归）；v1.3 右栏与手柄同隐 */
+    #nav, #side, #nav-handle, #side-handle { display:none; }
     body.has-nav #foot { display:none; }
-    body.has-nav #flow { left:0; padding-bottom:120px; }
-    body.has-nav #bar { left:0; bottom:0; }
-    body.has-nav #thinking { left:0; bottom:66px; }
-    body.has-nav #statusbar { bottom:64px; }
+    body.has-nav #flow { left:0; right:0; padding-bottom:120px; }
+    body.has-nav #bar { left:0; right:0; bottom:0; }
+    body.has-nav #thinking { left:0; right:0; bottom:66px; }
+    body.has-nav #statusbar { left:0; right:0; bottom:64px; }
     body.in-desktop #top { left:0; }
+    #dash, #osrules, #urge, #bridge { right:12px; }
   }
 </style>
 </head>
@@ -410,6 +446,7 @@
     <div id="bodypane"><div class="hint">展开后读身体…（数据走壳的服务代理，页面零密钥）</div></div>
   </details>
   <a class="btn" id="star" href="#" target="_blank" rel="noopener" title="识海星图（服务 /ui?token= 入口，新开页）">星图</a>
+  <button class="btn" id="sidebtn" type="button" title="上下文栏（她 / 家族 / 消耗）">◫</button>
   <button class="btn" id="newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="full">+新册</span><span class="min">+</span></button>
   <details id="gear">
     <summary class="btn" title="设置（低频入口）">⚙</summary>
@@ -428,16 +465,26 @@
 <!-- v1.2 工作台骨架：左导航（图标只触发现有元素，零逻辑重写）+ 底部家族状态栏
      （壳=/health、服务=/web/family 监督器心跳、桥=/web/bridge、今日=updateStatusBar 搭车）。 -->
 <nav id="nav" aria-label="识海导航">
-  <div class="ni on" id="n-chat" title="对话（当前页）">✦</div>
-  <a class="ni" id="n-star" title="星图（识海服务 /ui，新开窗）" href="#">◈</a>
+  <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
+  <a class="ni" id="n-star" title="星图（识海服务 /ui，新开窗）" href="#"><span class="ic">◈</span><span class="nl">星图</span></a>
   <div class="nsep" title="面板"></div>
-  <div class="ni" id="n-dash" title="通道仪表盘（主力/延迟/健康/今日消耗）">▦</div>
-  <div class="ni" id="n-osrules" title="OS 规则（append-only + 编译预览）">▤</div>
-  <div class="ni" id="n-urge" title="Urge 灯（主动性只读页）">⏱</div>
-  <div class="ni" id="n-bridge" title="桥状态（QQ/NapCat 五要素）">🔗</div>
+  <div class="ni" id="n-dash" title="通道仪表盘（主力/延迟/健康/今日消耗）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
+  <div class="ni" id="n-osrules" title="OS 规则（append-only + 编译预览）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
+  <div class="ni" id="n-urge" title="Urge 灯（主动性只读页）"><span class="ic">⏱</span><span class="nl">Urge 灯</span></div>
+  <div class="ni" id="n-bridge" title="桥状态（QQ/NapCat 五要素）"><span class="ic">🔗</span><span class="nl">桥状态</span></div>
   <div class="grow"></div>
-  <div class="ni" id="n-gear" title="更多设置">⛭</div>
+  <div class="ni" id="n-gear" title="更多设置"><span class="ic">⛭</span><span class="nl">更多</span></div>
 </nav>
+<aside id="side" aria-label="上下文">
+  <div class="st">她</div>
+  <div class="sc" id="s-her"><div class="hint">读身体…</div></div>
+  <div class="st">家族</div>
+  <div class="sc" id="s-fam"><div class="hint">读家族…</div></div>
+  <div class="st">消耗</div>
+  <div class="sc" id="s-use"><div class="hint">读消耗…</div></div>
+</aside>
+<div id="nav-handle" title="拖拽调宽 · 双击回默认"></div>
+<div id="side-handle" title="拖拽调宽 · 双击收起"></div>
 <footer id="foot" aria-label="家族状态">
   <span class="fitem" title="壳健康（/health 三项）"><span class="fdot" id="f-shell"></span>壳</span>
   <span class="fitem" title="识海服务（12741，监督器心跳）"><span class="fdot" id="f-svc"></span>服务</span>
@@ -596,6 +643,7 @@ let lastContextUsage = null; // R11 批 F：当前册最后一次调用的上下
 let urgeEstPrev = null;      // R11 批 F（Q-U2）：上次观测的攒劲+时间戳——两次观测算速率出弱预估
 let lastContextWindow = 128000; // R11 批 F：当前模型的上下文窗口
 let usageTotals = null;    // R11 批 F：累计用量汇总（/web/channels 的 usageTotals）
+const lastFoot = { shell: null, svc: null, bridge: null }; // v1.3 右栏家族区快照（pollHealth/updateFoot 各自投喂，renderSideFam 统一渲染）
 
 /* ---------------- R9 壳批 D-1：新册与册切换（当前册 nonce 存 localStorage——刷新不失册） ----------------
  * 唯一事实源 = sessions.mjs sidFor：channel=`web${nonce ? '-' + nonce : ''}`、scene 转写（: → -）
@@ -1020,7 +1068,7 @@ async function pollHealth() {
     const h = await res.json();
     const dot = document.getElementById('hdot');
     const tx = document.getElementById('htext');
-    if (h && h.ok) { dot.className = 'dot ok'; tx.textContent = '安好'; const fsh = document.getElementById('f-shell'); if (fsh) fsh.className = 'fdot ok'; }
+    if (h && h.ok) { dot.className = 'dot ok'; tx.textContent = '安好'; const fsh = document.getElementById('f-shell'); if (fsh) fsh.className = 'fdot ok'; lastFoot.shell = true; renderSideFam(); }
     else {
       dot.className = 'dot bad';
       const fails = [];
@@ -1030,11 +1078,13 @@ async function pollHealth() {
       if (c.serviceToken && c.serviceToken.ok === false) fails.push('服务token');
       tx.textContent = fails.length ? `有恙：${fails.join('/')}` : '有恙';
       const fsh2 = document.getElementById('f-shell'); if (fsh2) fsh2.className = 'fdot bad';
+      lastFoot.shell = false; renderSideFam();
     }
   } catch {
     document.getElementById('hdot').className = 'dot bad';
     document.getElementById('htext').textContent = '壳够不着';
     const fsh3 = document.getElementById('f-shell'); if (fsh3) fsh3.className = 'fdot bad';
+    lastFoot.shell = false; renderSideFam();
   }
 }
 
@@ -2644,8 +2694,9 @@ function updateFoot() {
     if (!fSvc) return;
     const kids = Array.isArray(d && d.family && d.family.children) ? d.family.children : [];
     const svc = kids.find((k) => String(k.name || '').indexOf('12741') >= 0);
-    if (svc) { const st = svc.alive === false ? 'bad' : (svc.alive === true ? 'ok' : ''); fSvc.className = 'fdot' + (st ? ' ' + st : ''); fSvc.title = '识海服务（12741）· ' + (svc.alive === false ? '不在' : (svc.alive === true ? '在役' : '接管监视（alive=null）')); }
-    else { fSvc.className = 'fdot'; fSvc.title = '识海服务（12741）· 心跳未到'; }
+    if (svc) { const st = svc.alive === false ? 'bad' : (svc.alive === true ? 'ok' : ''); fSvc.className = 'fdot' + (st ? ' ' + st : ''); fSvc.title = '识海服务（12741）· ' + (svc.alive === false ? '不在' : (svc.alive === true ? '在役' : '接管监视（alive=null）')); lastFoot.svc = st || 'mid'; }
+    else { fSvc.className = 'fdot'; fSvc.title = '识海服务（12741）· 心跳未到'; lastFoot.svc = null; }
+    renderSideFam();
   }).catch(() => { if (fSvc) fSvc.className = 'fdot bad'; });
   fetch('/web/bridge').then((r) => r.json()).then((d) => {
     if (!fBridge) return;
@@ -2653,11 +2704,132 @@ function updateFoot() {
       const running = (d.bridge || {}).running !== false;
       fBridge.className = 'fdot ' + (running ? 'ok' : 'bad');
       fBridge.title = 'QQ 桥 · ' + (running ? '在役' : '停机');
-    } else { fBridge.className = 'fdot'; fBridge.title = 'QQ 桥 · 状态读不出（' + ((d && d.error) || '过渡期') + '）'; }
+      lastFoot.bridge = { running, pending: Number((d.bridge || {}).pendingSize) || 0, uptimeMs: Number((d.bridge || {}).uptimeMs) || 0 };
+    } else { fBridge.className = 'fdot'; fBridge.title = 'QQ 桥 · 状态读不出（' + ((d && d.error) || '过渡期') + '）'; lastFoot.bridge = null; }
+    renderSideFam();
   }).catch(() => { if (fBridge) fBridge.className = 'fdot bad'; });
 }
 setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); }, 60000);
 updateFoot();
+
+/* ---------------- v1.3 可拖拽三栏工作台：宽度变量 + 双手柄 + 右侧上下文栏 ----------------
+   左栏 --nav-w（54–260，>100 展开文字标签，双击左柄回默认），右栏 --side-w（0 收起 / 220–440，
+   双击右柄收起）；宽度 localStorage 记忆；窄屏媒体块全回退。右栏三区数据全走既有轮询真源：
+   她=/web/body（身体五条 + 心跳年龄），家族=lastFoot 快照（pollHealth/updateFoot 各自投喂），
+   消耗=updateStatusBar 作用域变量（todayCalls/todayToks/totalCalls/totalTok/ctxPct/name/lat）。 */
+function clampNum(v, d, min, max) { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d; }
+const deskState = {
+  navW: clampNum(Number(localStorage.getItem('shihai:navw')), 54, 54, 260),
+  sideW: clampNum(Number(localStorage.getItem('shihai:sidew')), 300, 220, 440),
+  sideOn: localStorage.getItem('shihai:sideon') === '1',
+};
+function applyDesk() {
+  document.body.style.setProperty('--nav-w', deskState.navW + 'px');
+  document.body.style.setProperty('--side-w', deskState.sideOn ? deskState.sideW + 'px' : '0px');
+  document.body.classList.toggle('nav-wide', deskState.navW > 100);
+  document.body.classList.toggle('side-open', deskState.sideOn);
+  try {
+    localStorage.setItem('shihai:navw', String(deskState.navW));
+    localStorage.setItem('shihai:sidew', String(deskState.sideW));
+    localStorage.setItem('shihai:sideon', deskState.sideOn ? '1' : '0');
+  } catch { /* 存不进就算了 */ }
+}
+function bindHDrag(handleId, apply) {
+  const h = document.getElementById(handleId);
+  if (!h) return;
+  h.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    try { h.setPointerCapture(ev.pointerId); } catch { /* 老实现无 capture 就直拖 */ }
+    h.classList.add('dragging');
+    const startX = ev.clientX;
+    const startW = apply.snapshot();
+    const move = (e2) => { apply.resize(startW + (handleId === 'nav-handle' ? (e2.clientX - startX) : (startX - e2.clientX))); };
+    const up = () => {
+      h.classList.remove('dragging');
+      h.removeEventListener('pointermove', move);
+      h.removeEventListener('pointerup', up);
+      h.removeEventListener('pointercancel', up);
+    };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', up);
+    h.addEventListener('pointercancel', up);
+  });
+  h.addEventListener('dblclick', () => apply.dbl());
+}
+applyDesk();
+bindHDrag('nav-handle', {
+  snapshot: () => deskState.navW,
+  resize: (w) => { deskState.navW = clampNum(w, 54, 54, 260); applyDesk(); },
+  dbl: () => { deskState.navW = 54; applyDesk(); },
+});
+bindHDrag('side-handle', {
+  snapshot: () => (deskState.sideOn ? deskState.sideW : 300),
+  resize: (w) => { deskState.sideOn = true; deskState.sideW = clampNum(w, 300, 220, 440); applyDesk(); if (deskState.sideOn) loadBodySide(); },
+  dbl: () => { deskState.sideOn = false; applyDesk(); },
+});
+const sideBtn = document.getElementById('sidebtn');
+if (sideBtn) sideBtn.addEventListener('click', () => {
+  deskState.sideOn = !deskState.sideOn;
+  if (deskState.sideOn && deskState.sideW < 220) deskState.sideW = 300;
+  applyDesk();
+  if (deskState.sideOn) loadBodySide();
+});
+function sideBar(lb, frac, color, tx) {
+  return `<div class="srow"><span class="lb">${esc(lb)}</span><div class="rail"><div class="fill" style="width:${(clamp01(frac) * 100).toFixed(1)}%;background:${color}"></div></div><span class="tx">${esc(tx)}</span></div>`;
+}
+function renderSideFam() {
+  const box = document.getElementById('s-fam');
+  if (!box) return;
+  const row = (label, st, note) => `<div class="skv"><span class="k"><span class="sdot ${st || ''}"></span>${esc(label)}</span><span class="v">${esc(note || '')}</span></div>`;
+  const sh = lastFoot.shell, sv = lastFoot.svc, br = lastFoot.bridge;
+  box.innerHTML =
+    row('壳', sh === null ? '' : (sh ? 'ok' : 'bad'), sh === null ? '…' : (sh ? '健康' : '有恙')) +
+    row('服务', !sv ? '' : (sv === 'bad' ? 'bad' : (sv === 'ok' ? 'ok' : '')), !sv ? '…' : (sv === 'bad' ? '不在' : (sv === 'ok' ? '在役' : '接管监视'))) +
+    row('桥', br === null ? '' : (br.running ? 'ok' : 'bad'), br === null ? '…' : (br.running ? `在役 · 挂起 ${br.pending} · ${Math.max(1, Math.round(br.uptimeMs / 60000))}min` : '停机'));
+}
+function renderBodySide(data) {
+  const box = document.getElementById('s-her');
+  if (!box) return;
+  const rd = data && data.readings;
+  if (!rd) { box.innerHTML = `<div class="hint" style="font-size:11px;color:var(--dim)">${esc((data && data.error) || '身体没起来（真话，不假装）。')}</div>`; return; }
+  const hb = (data && data.heartbeat) || {};
+  const beat = hb.ageMs != null ? (hb.ageMs < 90000 ? `${Math.max(1, Math.round(hb.ageMs / 1000))}s 前` : `${Math.round(hb.ageMs / 60000)}m 前`) : '—';
+  box.innerHTML =
+    sideBar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
+    sideBar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
+    sideBar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? '#6c5ce7' : '#0984e3', num(rd.mood, 0)) +
+    sideBar('烦躁', rd.anger / 100, '#ff7675', num(rd.anger, 0)) +
+    sideBar('低落', rd.sadness / 100, '#74b9ff', num(rd.sadness, 0)) +
+    `<div class="skv"><span class="k">心跳</span><span class="v">${esc(beat)}</span></div>` +
+    `<div class="skv"><span class="k">身体面板</span><span class="v"><span class="slink" id="s-bodylink">打开 ▸</span></span></div>`;
+  const bl = document.getElementById('s-bodylink');
+  if (bl) bl.addEventListener('click', () => { const bb = document.getElementById('bodybox'); if (bb) { bb.open = true; loadBody(); } });
+}
+let bodySideLoading = false;
+async function loadBodySide() {
+  if (bodySideLoading || !document.body.classList.contains('side-open')) return;
+  bodySideLoading = true;
+  try {
+    const res = await fetch('/web/body');
+    let data = null; try { data = await res.json(); } catch { data = null; }
+    if (res.status === 401) { const b = document.getElementById('s-her'); if (b) b.innerHTML = '<div class="hint" style="font-size:11px;color:var(--dim)">会话过期：带 ?token= 重开本页。</div>'; return; }
+    renderBodySide(data);
+  } catch { /* 壳连不上：底栏壳灯已示警，右栏不重复报 */ } finally { bodySideLoading = false; }
+}
+if (deskState.sideOn) loadBodySide();
+/* 面板 ↔ 左栏联动高亮：面板开 = 对应图标 on；全关时 ✦对话 回归 on（互斥逻辑照旧，外观同步） */
+[['dash', 'n-dash'], ['osrules', 'n-osrules'], ['urge', 'n-urge'], ['bridge', 'n-bridge']].forEach(([panelId, navId]) => {
+  const p = document.getElementById(panelId);
+  const n = document.getElementById(navId);
+  const chat = document.getElementById('n-chat');
+  if (!p || !n || !chat) return;
+  const sync = () => {
+    n.classList.toggle('on', p.open);
+    chat.classList.toggle('on', !['dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; }));
+  };
+  p.addEventListener('toggle', sync);
+  sync();
+});
 const nDash = document.getElementById('n-dash');
 if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
 const nOs = document.getElementById('n-osrules');
@@ -2718,6 +2890,15 @@ function updateStatusBar() {
   if (fCtx) fCtx.textContent = ctxPct != null ? `上下文 ${ctxPct}%` : '上下文 —';
   const fPr = document.getElementById('f-primary');
   if (fPr) fPr.textContent = name ? `主力 ${name}${lat != null ? ` ${lat}ms` : ''}` : '主力 —';
+  // v1.3 右栏消耗区：同一拍数据直投（今日/累计/上下文/主力）
+  const fUse = document.getElementById('s-use');
+  if (fUse) {
+    fUse.innerHTML =
+      `<div class="skv"><span class="k">今日</span><span class="v">${(todayCalls || todayToks) ? `${todayCalls} 次 · ${todayToks.toLocaleString()} tok` : '—'}</span></div>` +
+      `<div class="skv"><span class="k">累计</span><span class="v">${totalCalls ? `${totalCalls} 次 · ${totalTok.toLocaleString()} tok` : '—'}</span></div>` +
+      `<div class="skv"><span class="k">上下文</span><span class="v">${ctxPct != null ? ctxPct + '%' : '—'}</span></div>` +
+      `<div class="skv"><span class="k">主力</span><span class="v">${name ? esc(name) + (lat != null ? ` · ${lat}ms` : '') : '—'}</span></div>`;
+  }
 }
 </script>
 </body>

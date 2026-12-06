@@ -783,8 +783,11 @@ function ensureGroupNames(gids) {
       }
       // 验签后派发会话 cookie——页面的同源 fetch 不带 token 头，靠 cookie 过 /web/session 的闸
       //（cookie 名与服务刻意不同名：cookie 不隔离端口，同名会互相踩——见头注）。
+      // v1.3：no-store——页面是活文档（会话/布局状态随版本演进），客户端绝不吃缓存旧页
+      //（2026-12-06 实案：桌面版 Chromium 缓存了坏版本页面，Edge 新开无缓存反而正常）。
       sendHtml(res, 200, html, {
         'set-cookie': `${COOKIE_NAME}=${encodeURIComponent(webToken.token)}; Path=/; HttpOnly; SameSite=Strict`,
+        'cache-control': 'no-store',
       })
       return true
     }
