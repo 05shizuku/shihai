@@ -20,7 +20,7 @@ import { ChannelError } from './model-channel.mjs'
 export const SUBLOOP_DEFAULTS = { maxRounds: 6, maxRoundsLimit: 12 }
 
 // 只读白名单（维护者实测暴露的 readonly 缺陷修复）：readonly 放行读类，写/执行类不进场
-const READONLY_ALLOW = new Set(['look', 'readDoc', 'winRead', 'recall', 'sub_status'])
+const READONLY_ALLOW = new Set(['look', 'readDoc', 'winRead', 'recall', 'sub_status', 'listDir', 'readFile']) // 2026-12-07：新文件读类进白名单（冷审核要读得了文件；writeFile 仍禁止）
 
 /**
  * runSubLoop({ channel, budgetGate, tools, systemText, userText, maxRounds, readonly, log, now })
