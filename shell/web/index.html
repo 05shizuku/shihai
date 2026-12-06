@@ -3138,52 +3138,60 @@ let lastBooksData = null;
 function renderNavBooks() {
   const box = document.getElementById('navbooks');
   if (!box) return;
-  const data = lastBooksData;
-  if (!data || !Array.isArray(data.books)) { box.innerHTML = '<div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div>'; return; }
-  const books = data.books || [];
-  // v1.7.1 册树分组：接入识海（她的认知场——QQ 册/同伴册）在前，工作会话（维护者的施工/测试册）在后
-  const mind = [];
-  const work = [];
-  const rows = books.map((b) => {
-    const access = b.access || (b.sid.startsWith('qq-') || b.sid === 'web-private-companion' ? 'mind' : 'work');
-    (access === 'mind' ? mind : work).push(b);
-    return {
-      b, access,
-      cur: b.sid === curSid,
-      label: b.sid === data.default ? `默认册${b.title ? '：' + b.title : ''}` : (b.title || nonceOfSid(b.sid) || b.sid),
-      icon: b.sid.startsWith('qq-') ? '🐧' : (b.sid.startsWith('web-') ? '💬' : '📄'),
-    };
-  });
-  const rowHtml = (r) => `
-    <div class="nbrow${r.cur ? ' cur' : ''}" data-sid="${esc(r.b.sid)}" title="${esc(r.label)} · ${r.b.total} 行 · ${r.access === 'mind' ? '接入识海' : '工作会话'} · 点击${r.cur ? '已在看' : '切换'}">
-      <div class="b1"><span class="bdot"></span><span class="bt">${esc(r.icon + ' ' + r.label)}</span></div>
-      <div class="b2">${r.b.total} 行 · ${fmtWhen(r.b.lastAt)}</div>
-    </div>`;
-  let html = '';
-  if (mind.length) html += '<div class="ngt mind">接入识海</div>' + mind.map(rowHtml).join('');
-  if (work.length) html += '<div class="ngt">工作会话</div>' + work.map(rowHtml).join('');
-  if (!rows.some((r) => r.cur)) {
-    const curAccess = curSid.startsWith('qq-') || curSid === 'web-private-companion' ? 'mind' : 'work';
-    const ghost = `<div class="nbrow cur"><div class="b1"><span class="bdot"></span><span class="bt">当前册（未落第一行）</span></div><div class="b2">0 行</div></div>`;
-    html = (curAccess === 'mind'
-      ? html.replace('<div class="ngt mind">接入识海</div>', '<div class="ngt mind">接入识海</div>' + ghost)
-      : html.replace('<div class="ngt">工作会话</div>', '<div class="ngt">工作会话</div>' + ghost));
-  }
-  box.innerHTML = html;
-  box.querySelectorAll('.nbrow[data-sid]').forEach((row) => {
-    row.addEventListener('click', () => {
-      const b = ((lastBooksData || {}).books || []).find((x) => x.sid === row.getAttribute('data-sid'));
-      if (!b || b.sid === curSid) return;
-      curSid = b.sid;
-      if (b.sid.startsWith('web-')) setBookNonce(nonceOfSid(b.sid));
-      syncComposer();
-      lastTotal = -1;
-      closeStar();
-      closeAllPanels(null);
-      loadSession(true);
-      renderNavBooks();
+  try {
+    const data = lastBooksData;
+    if (!data || !Array.isArray(data.books)) { box.innerHTML = '<div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div>'; return; }
+    const books = data.books || [];
+    // v1.7.1 册树分组（v1.4 审修后重写）：构造行对象再分组——push 原始 book 曾致形状错配常态炸（复审 P1）
+    function makeRow(b, access, cur, ghost) {
+      return {
+        b, access, cur, ghost,
+        label: ghost ? '当前册（未落第一行）' : (b.sid === data.default ? `默认册${b.title ? '：' + b.title : ''}` : (b.title || nonceOfSid(b.sid) || b.sid)),
+        icon: ghost ? '✦' : (b.sid.startsWith('qq-') ? '🐧' : (b.sid.startsWith('web-') ? '💬' : '📄')),
+        total: ghost ? 0 : (b.total ?? 0),
+        lastAt: ghost ? null : (b.lastAt ?? null),
+      };
+    }
+    const groups = { mind: [], work: [] };
+    let hasCur = false;
+    for (const b of books) {
+      const access = String(b.access || (b.sid.startsWith('qq-') || b.sid === 'web-private-companion' ? 'mind' : 'work')) === 'mind' ? 'mind' : 'work';
+      const cur = b.sid === curSid;
+      if (cur) hasCur = true;
+      groups[access].push(makeRow(b, access, cur, false));
+    }
+    if (!hasCur) {
+      // 当前册还没落第一行——ghost 归入其所属组（构造式：空组也出标题，ghost 永不丢——复审 F2 修正）
+      const curAccess = curSid.startsWith('qq-') || curSid === 'web-private-companion' ? 'mind' : 'work';
+      groups[curAccess].push(makeRow({ sid: curSid, total: 0, lastAt: null, title: null }, curAccess, true, true));
+    }
+    const rowHtml = (r) => `
+      <div class="nbrow${r.cur ? ' cur' : ''}" data-sid="${esc(r.b.sid)}" title="${esc(r.label)} · ${r.total} 行 · ${r.access === 'mind' ? '接入识海' : '工作会话'} · 点击${r.cur ? '已在看' : '切换'}">
+        <div class="b1"><span class="bdot"></span><span class="bt">${esc(r.icon + ' ' + r.label)}</span></div>
+        <div class="b2">${r.total} 行 · ${r.lastAt ? fmtWhen(r.lastAt) : (r.ghost ? '未落账' : '—')}</div>
+      </div>`;
+    let html = '';
+    if (groups.mind.length) html += '<div class="ngt mind">接入识海</div>' + groups.mind.map(rowHtml).join('');
+    if (groups.work.length) html += '<div class="ngt">工作会话</div>' + groups.work.map(rowHtml).join('');
+    box.innerHTML = html;
+    box.querySelectorAll('.nbrow[data-sid]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const b = ((lastBooksData || {}).books || []).find((x) => x.sid === row.getAttribute('data-sid'));
+        if (!b || b.sid === curSid) return;
+        curSid = b.sid;
+        if (b.sid.startsWith('web-')) setBookNonce(nonceOfSid(b.sid));
+        syncComposer();
+        lastTotal = -1;
+        closeStar();
+        closeAllPanels(null);
+        loadSession(true);
+        renderNavBooks();
+      });
     });
-  });
+  } catch (err) {
+    // v1.7.1 审意：册树渲染失败要出声（不静默吞占位）——stack 前 300 字直接显（真话定位）
+    try { box.innerHTML = '<div class="hint" style="color:#e6926f;font-size:10.5px;word-break:break-all">册树渲染失败（真话不吞）：' + esc(String((err && err.stack) || err)).slice(0, 300) + '</div>'; } catch { /* 双保险 */ }
+  }
 }
 loadBooks(); // v1.5：init 首拉（bookmenu 隐藏渲染无妨——左栏册树吃同一份数据）
 setInterval(() => { if (document.visibilityState === 'visible') loadBooks(); }, 60000);

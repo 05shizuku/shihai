@@ -1371,6 +1371,11 @@ function ensureGroupNames(gids) {
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       const sid = String(body?.sid ?? '')
       const access = String(body?.access ?? '')
+      if (!/^[A-Za-z0-9._-]{8,80}$/.test(sid)) {
+        // v1.7.1 复审 F4：sid 形状钉（家族 5 处 sid 端点同款）——脏 sid 不进 books-meta 键
+        sendJson(res, 400, { ok: false, error: 'sid 形状不对（8-80 位字母数字._-）。' })
+        return true
+      }
       if (!sid || !['mind', 'work'].includes(access)) {
         sendJson(res, 400, { ok: false, error: 'sid 与 access（mind=接入识海 / work=工作会话）都要给。' })
         return true

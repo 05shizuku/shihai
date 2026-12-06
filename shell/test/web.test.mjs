@@ -1571,3 +1571,34 @@ test('M2.5 熔断闸：/web/budget 无令牌 401 闸（authed 家族一致性—
     assert.match(anon.raw, /令牌缺失或不正确/)
   } finally { await stopStack(stack) }
 })
+
+test('v1.7.1 册树分组钉：/web/books 响应 access 字段（缺省判定 mind/work + 显式独立于 test + 切换往返 + 400）', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    // 造一册（POST /chat 一轮——mockModel 两发收口落账）
+    const chat = await request(stack.shell.port, 'POST', '/chat', { headers: { cookie }, body: { text: '册树分组钉：造册', scene: 'private:companion' } })
+    assert.equal(chat.status, 200)
+    const res = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    const books = res.json.books || []
+    assert.ok(books.length >= 1, '至少默认册在场')
+    for (const b of books) {
+      assert.ok(['mind', 'work'].includes(b.access), 'access 枚举：' + b.sid + ' → ' + b.access)
+      if (b.sid.startsWith('qq-') || b.sid === res.json.default) assert.equal(b.access, 'mind', 'QQ 册/默认册缺省接入识海：' + b.sid)
+      assert.equal(typeof b.test, 'boolean', 'test 与 access 独立维度')
+    }
+    // access 切换端点：work → mind 往返 + 400 坏 access
+    const sid = books[0].sid
+    const set1 = await request(stack.shell.port, 'POST', '/web/books/access', { headers: { cookie }, body: { sid, access: 'work' } })
+    assert.equal(set1.status, 200)
+    const list1 = await request(stack.shell.port, 'GET', '/web/books', { headers: { cookie } })
+    assert.equal(list1.json.books.find((x) => x.sid === sid).access, 'work')
+    const set2 = await request(stack.shell.port, 'POST', '/web/books/access', { headers: { cookie }, body: { sid, access: 'mind' } })
+    assert.equal(set2.status, 200)
+    const bad = await request(stack.shell.port, 'POST', '/web/books/access', { headers: { cookie }, body: { sid, access: 'bogus' } })
+    assert.equal(bad.status, 400)
+  } finally { await stopStack(stack) }
+})
