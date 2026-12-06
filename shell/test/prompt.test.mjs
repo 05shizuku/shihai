@@ -13,6 +13,7 @@ import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPrompt } from '../prompt.mjs'
+import { rowsToHistory } from '../agent-loop.mjs'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -83,4 +84,26 @@ test('M-B-4 ④：soulDir 缺省 null（旧调用面零破坏——不传就不�
   const r = await prompt.assemble({ scene: 'solo' })
   assert.equal(r.used.includes('soul'), false)
   assert.ok(r.system.includes('OS 段测试文本'), '段序主体照旧')
+})
+
+
+test('rowsToHistory 断裂历史补全钉（她实测 INVALID_REQUEST 实案）：assistant(toolCalls) 缺回执 → 读取侧补中断占位 tool 行（账本不动）', () => {
+  // 断裂：assistant 带 toolCalls 但后面没有对应 tool_result（中断/失败轮的真实形态）
+  const rows = [
+    { kind: 'user', text: '干活' },
+    { kind: 'assistant', text: '', toolCalls: [{ id: 'call-1', name: 'look', args: {} }] },
+    { kind: 'user', text: '再来' },
+  ]
+  const h = rowsToHistory(rows)
+  assert.equal(h.length, 4, 'user + assistant + 补 tool_result + user')
+  assert.equal(h[2].role, 'tool_result')
+  assert.equal(h[2].toolCallId, 'call-1')
+  assert.match(String(h[2].content), /中断/, '占位文案标明中断（真话）')
+  // 正常配对：零插入（防过度补全）
+  const rows2 = [
+    { kind: 'user', text: 'a' },
+    { kind: 'assistant', text: '', toolCalls: [{ id: 'c1', name: 'look' }] },
+    { kind: 'tool', toolCallId: 'c1', name: 'look', receipt: { ok: true } },
+  ]
+  assert.equal(rowsToHistory(rows2).length, 3, '正常配对零插入')
 })

@@ -118,7 +118,38 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
     }
     // system 行（收尾/折叠/note）不进模型历史——折叠摘要以 deriveRows 的 fold 合成行进
   }
-  return history
+  // M-C 修复（她实测 INVALID_REQUEST 实案：assistant message with 'tool_calls' must be followed by
+  // tool messages responding to each 'tool_call_id'）：中断/失败的轮次会在账本留下「有 toolCalls 但
+  // 缺 tool 回执」的断裂历史，API 直接 400。读取侧补「中断占位」tool 行——账本不动，投影健壮。
+  const out = []
+  let open = null // Map(toolCallId → name)：上一条 assistant 的未响应调用
+  const closeOpen = () => {
+    if (!open) return
+    for (const [id, name] of open) {
+      out.push({
+        role: 'tool_result',
+        toolCallId: id,
+        name,
+        content: JSON.stringify({ ok: false, note: '（该工具调用被中断，无回执——历史修复占位，账本原样保留）' }),
+      })
+    }
+    open = null
+  }
+  for (const m of history) {
+    if (m.role === 'assistant' && Array.isArray(m.toolCalls) && m.toolCalls.length) {
+      closeOpen()
+      out.push(m)
+      open = new Map(m.toolCalls.map((tc) => [String(tc?.id ?? ''), String(tc?.name ?? '')]))
+    } else if (m.role === 'tool_result') {
+      if (open) open.delete(String(m.toolCallId ?? ''))
+      out.push(m)
+    } else {
+      closeOpen()
+      out.push(m)
+    }
+  }
+  closeOpen()
+  return out
 }
 
 /**
