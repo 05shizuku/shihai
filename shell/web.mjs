@@ -187,6 +187,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -1348,6 +1349,74 @@ function ensureGroupNames(gids) {
     if (method === 'GET' && path === '/dsh-body/status') {
       // 星图 iframe 内的身体状态：转 12741（服务侧在役，200 实测）
       return await osProxy(req, res, '/dsh-body/status', { label: '星图身体状态' })
+    }
+    if (method === 'GET' && path === '/web/team') {
+      // M3 任务卡视图数据面（立项书 v0.1）：读 DSH 侧 Lead 会话日志的 team/* 事件（zstd 解压
+      // + 形状解析：{type:'team/task'|'team/member', data:{task|member}}）→ {members, tasks} 投影。
+      // CAS 快照序列：同 id 多行取最后一行（最新 revision）。零写面——只读投影。
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      const sid = url.searchParams.get('sid') || ''
+      if (!sid || !/^[A-Za-z0-9_-]{8,80}$/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: 'sid 缺或形状不对（Lead 会话 id，如 bridge config 的 sessionId）。' })
+        return true
+      }
+      const home = homedir()
+      const roots = [join(home, '.dsh', 'sessions')]
+      const sidBare = sid.replace(/^session-/, '') // 容忍「完整带前缀」与「裸 id」两种传法（复审实案：双前缀曾致 404）
+      let logFile = null
+      for (const root of roots) {
+        if (!existsSync(root)) continue
+        for (const ws of readdirSync(root, { withFileTypes: true })) {
+          if (!ws.isDirectory()) continue
+          for (const name of [`session-${sidBare}`, sid]) {
+            const cand = join(root, ws.name, name)
+            const z = join(cand, 'session.v4.jsonl.zstd')
+            const plain = join(cand, 'session.v4.jsonl')
+            if (existsSync(z)) { logFile = { file: z, zstd: true }; break }
+            if (existsSync(plain)) { logFile = { file: plain, zstd: false }; break }
+          }
+          if (logFile) break
+        }
+        if (logFile) break
+      }
+      if (!logFile) {
+        sendJson(res, 404, { ok: false, error: `Lead 会话日志找不到（sid=${sid.slice(0, 24)}…）——她在 DSH 侧还没开过队，或会话在别的家。` })
+        return true
+      }
+      try {
+        const zlib = await import('node:zlib')
+        let text = ''
+        if (logFile.zstd) text = zlib.zstdDecompressSync(readFileSync(logFile.file)).toString('utf8')
+        else text = readFileSync(logFile.file, 'utf8')
+        const members = new Map()
+        const tasks = new Map()
+        let lastEventAt = 0
+        for (const line of text.split('\n')) {
+          if (!line.includes('"team/')) continue
+          let ev = null
+          try { ev = JSON.parse(line) } catch { continue }
+          if (!ev || typeof ev.type !== 'string' || !ev.type.startsWith('team/')) continue
+          const t = Number(ev.time) || 0
+          if (t > lastEventAt) lastEventAt = t
+          if (ev.type === 'team/member' && ev.data && ev.data.member) {
+            members.set(ev.data.member.name ?? ev.data.member.id ?? '?', { at: t, ...ev.data.member })
+          } else if (ev.type === 'team/task' && ev.data && ev.data.task) {
+            tasks.set(ev.data.task.id ?? '?', { at: t, ...ev.data.task }) // CAS 快照：后行覆盖前行（最新 revision）
+          }
+        }
+        sendJson(res, 200, {
+          v: 1, ok: true, at: new Date().toISOString(), sid,
+          members: [...members.values()],
+          tasks: [...tasks.values()].sort((a, b) => (Number(a.id?.replace('task-', '')) || 0) - (Number(b.id?.replace('task-', '')) || 0)),
+          lastEventAt,
+        })
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `团队日志解析失败（${String(err?.message ?? err).slice(0, 120)}）——真话见壳日志。` })
+      }
+      return true
     }
 
     // §2.6④：撤回自己刚发的（POST /web/session/withdraw {id}）——「前端删 DOM + 记系统行」的
