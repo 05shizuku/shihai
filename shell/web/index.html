@@ -142,8 +142,11 @@
   #navbooks .nbrow .bdot { width:7px; height:7px; border-radius:999px; background:var(--dim); flex:none; }
   #navbooks .nbrow .b1 .bt { font-size:12px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #navbooks .nbrow .b2 { font-size:10.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
-  #navbooks .ngt { display:none; font-size:9.5px; font-weight:700; letter-spacing:.12em; color:var(--dim); padding:6px 8px 2px; flex:none; }
+  #navbooks .ngt { display:none; font-size:9.5px; font-weight:700; letter-spacing:.12em; color:var(--dim);
+    padding:6px 8px 2px; flex:none; cursor:pointer; user-select:none; }
+  #navbooks .ngt:hover { color:var(--ink); }
   #navbooks .ngt.mind { color:#9fb3ff; }
+  #navbooks .ngt .cnt { font-weight:400; letter-spacing:0; opacity:.8; }
   body.nav-wide #navbooks .ngt { display:block; }
   #nav .ni .ic { flex:none; }
   body.nav-wide #navbooks .nbrow { display:block; }
@@ -3170,10 +3173,27 @@ function renderNavBooks() {
         <div class="b1"><span class="bdot"></span><span class="bt">${esc(r.icon + ' ' + r.label)}</span></div>
         <div class="b2">${r.total} 行 · ${r.lastAt ? fmtWhen(r.lastAt) : (r.ghost ? '未落账' : '—')}</div>
       </div>`;
+    // v1.7.2 分组折叠（维护者「分开折叠，下面的册子都看不到了」）：每组可折/展，状态 localStorage 记忆；
+    // 默认：接入识海展开、工作会话折叠；切到被折叠组的册时自动展开该组（切完要看得见）。
+    let fold = { mind: false, work: true };
+    try { fold = { ...fold, ...(JSON.parse(localStorage.getItem('shihai:navfold') || '{}')) }; } catch { /* 坏存即默认 */ }
+    function groupHtml(name, label, rows) {
+      const folded = fold[name];
+      const head = `<div class="ngt ${name}" data-fold="${name}" title="${folded ? '展开' : '折叠'}">${folded ? '▸' : '▾'} ${label} <span class="cnt">(${rows.length})</span></div>`;
+      return head + (folded ? '' : rows.map(rowHtml).join(''));
+    }
     let html = '';
-    if (groups.mind.length) html += '<div class="ngt mind">接入识海</div>' + groups.mind.map(rowHtml).join('');
-    if (groups.work.length) html += '<div class="ngt">工作会话</div>' + groups.work.map(rowHtml).join('');
+    if (groups.mind.length) html += groupHtml('mind', '接入识海', groups.mind);
+    if (groups.work.length) html += groupHtml('work', '工作会话', groups.work);
     box.innerHTML = html;
+    box.querySelectorAll('.ngt[data-fold]').forEach((head) => {
+      head.addEventListener('click', () => {
+        const name = head.getAttribute('data-fold');
+        fold[name] = !fold[name];
+        try { localStorage.setItem('shihai:navfold', JSON.stringify(fold)); } catch { /* 存不进就算了 */ }
+        renderNavBooks();
+      });
+    });
     box.querySelectorAll('.nbrow[data-sid]').forEach((row) => {
       row.addEventListener('click', () => {
         const b = ((lastBooksData || {}).books || []).find((x) => x.sid === row.getAttribute('data-sid'));
@@ -3184,6 +3204,9 @@ function renderNavBooks() {
         lastTotal = -1;
         closeStar();
         closeAllPanels(null);
+        // v1.7.2：切到被折叠组的册 → 自动展开该组（切完要看得见对话）
+        const grp = b.sid.startsWith('qq-') || b.sid === 'web-private-companion' ? 'mind' : 'work';
+        if (fold[grp]) { fold[grp] = false; try { localStorage.setItem('shihai:navfold', JSON.stringify(fold)); } catch { } }
         loadSession(true);
         renderNavBooks();
       });
