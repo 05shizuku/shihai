@@ -83,7 +83,11 @@ export async function runSubLoop({
       const ct = budgetGate.checkTurn(usageTotal.input + usageTotal.output)
       if (!ct.ok) throw new ChannelError(ct.truth, ct.code, { channel: 'budget' })
     }
-    const calls = Array.isArray(result.toolCalls) ? result.toolCalls : []
+    // 2026-12-07 修（她实测 INVALID_REQUEST 实案）：模型 toolCall 无 id 时统一生成——
+    // 此前 assistant 侧原样（id=undefined）而 tool 消息生成 call-*，id 不匹配 → API 判「缺 tool 响应」
+    const rawCalls = Array.isArray(result.toolCalls) ? result.toolCalls : []
+    let callSeq = 0
+    const calls = rawCalls.map((tc) => ({ ...tc, id: tc.id ?? 'call-' + round + '-' + (++callSeq) }))
     if (!calls.length) {
       return { ok: true, text: lastText, rounds: round + 1, usage: { ...usageTotal }, toolCalls: toolCallCount }
     }
@@ -106,7 +110,7 @@ export async function runSubLoop({
       else {
         try { receipt = await tools.runTool(tc.name, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
       }
-      messages.push({ role: 'tool', toolCallId: tc.id ?? `call-${round}-${toolCallCount}`, content: [{ type: 'text', text: JSON.stringify(receipt).slice(0, 16_000) }] })
+      messages.push({ role: 'tool', toolCallId: tc.id, content: JSON.stringify(receipt).slice(0, 16_000) }) // 字符串（OpenAI tool 消息形状；数组会变 [object Object]）
     }
   }
   return { ok: true, text: lastText, rounds, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `轮数到顶（${rounds}）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
