@@ -133,7 +133,10 @@
   #nav .nbrand .bb { font-size:8.5px; font-weight:700; letter-spacing:.12em; color:var(--dim);
     border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
   body.nav-wide #nav .nbrand { display:flex; }
-  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; overflow:hidden; }
+  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; flex:1 1 auto; min-height:0;
+    overflow-y:auto; overflow-x:hidden; } /* v1.7.2 审意：册多可下滚（flex 滚动三件套——双 grow 让位，min-height:0 允许收缩） */
+  #navbooks::-webkit-scrollbar { width:5px; }
+  #navbooks::-webkit-scrollbar-thumb { background:rgba(108,92,231,.3); border-radius:3px; }
   #navbooks .nbrow { display:none; width:100%; box-sizing:border-box; padding:6px 8px; border-radius:9px;
     cursor:pointer; border:1px solid transparent; transition:all .15s; }
   #navbooks .nbrow:hover { background:rgba(108,92,231,.14); }
