@@ -778,7 +778,10 @@
   </div>
   <div class="tdetail" id="tv-detail"><div class="empty"><div class="eic">▣</div><div>在左侧选一行，看任务卡全文。</div><div style="font-size:11.5px;color:var(--dim)">任务卡是最小可执行单元：目标、验收、作用域与禁止项——她与维护者共看同一块板。</div></div></div>
 </div>
-<div id="settingsview"><div class="sgroup" id="set-body"><div class="sgt">设置中心</div><div class="hint">读设置…</div></div></div>
+<div id="settingsview">
+  <div class="setnav" id="set-nav"></div>
+  <div class="setbody" id="set-body"><div class="hint">读设置…</div></div>
+</div>
 <div id="memoryview"><div class="sgroup"><div class="sgt">核心记忆（MEMORY.md）</div><div class="hint">读记忆…</div></div></div>
 <div id="tracesview">
   <div class="rlist">
@@ -3249,39 +3252,78 @@ function switchView(v) {
   else if (v === 'overview') { const ov = document.getElementById('overview'); if (ov) { ov.open = true; renderOverview(); loadBodySide(); } }
   updateViewTabs(v);
 }
+// v2.2 设置页（对齐 DSH settings 框架：左分组导航 + 右 schema 驱动表单——每项 label+hint+控件）
+const SETTINGS_SCHEMA = [
+  { group: 'budget', title: '预算与熔断', items: [
+    { key: 'enabled', label: '总开关', type: 'checkbox', hint: '关 = 熔断闸整体停用（不推荐）' },
+    { key: 'dailyEnabled', label: '单日总闸', type: 'checkbox', hint: '关 = 只记不闸（维护者 2026-12-06 拍板：等量测数据再启）' },
+    { key: 'maxTurnTokens', label: '单轮上限（tok）', type: 'number', min: 20000, max: 5000000, step: 10000, hint: '单轮工具循环硬闸——防失控不防工作（群友图纸场景 2M）' },
+    { key: 'dailyTokenLimit', label: '单日额度（tok）', type: 'number', min: 100000, step: 1000000, hint: '单日总闸额度（单日闸开启时生效）' },
+    { key: 'warnPct', label: '预警线（%）', type: 'number', min: 1, max: 100, hint: '达到该百分比发一次预警（不阻塞）' },
+  ] },
+  { group: 'exec', title: '执行面', items: [
+    { key: 'toolTimeoutMs', label: '工具超时（ms）', type: 'number', min: 5000, step: 5000, hint: '单次工具调用超时（改后需重启壳生效）' },
+    { key: 'toolReceiptMaxBytes', label: '回执上限（字节）', type: 'number', min: 1024, step: 1024, hint: '工具回执超长截断到 spill 文件（改后需重启）' },
+  ] },
+  { group: 'about', title: '关于识海', items: [] },
+]
+let settingsTab = 'budget'
 async function loadSettingsView() {
-  const box = document.getElementById('set-body');
-  if (!box) return;
-  box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">读设置…</div>';
+  const nav = document.getElementById('set-nav')
+  const box = document.getElementById('set-body')
+  if (!nav || !box) return
+  nav.innerHTML = SETTINGS_SCHEMA.map((g) => '<div class="sn' + (g.group === settingsTab ? ' on' : '') + '" data-g="' + g.group + '">' + esc(g.title) + '</div>').join('')
+  nav.querySelectorAll('.sn').forEach((el) => el.addEventListener('click', () => { settingsTab = el.dataset.g; loadSettingsView() }))
+  const cur = SETTINGS_SCHEMA.find((g) => g.group === settingsTab) || SETTINGS_SCHEMA[0]
+  if (cur.group === 'about') {
+    let health = null
+    try { const r = await fetch('/health'); health = await r.json().catch(() => null) } catch { /* 真话缺省 */ }
+    box.innerHTML = '<div class="sgroup"><div class="sgt">关于识海</div>' +
+      '<div class="srow"><span class="sk">壳</span><span class="sv"><span class="snote">12742 · health ' + (health && health.ok ? '✓' : '✗') + '</span></span></div>' +
+      '<div class="srow"><span class="sk">识海服务</span><span class="sv"><span class="snote">12741（账本唯一真源）</span></span></div>' +
+      '<div class="srow"><span class="sk">数据家</span><span class="sv"><span class="snote"><数据家>/home（账本/册子/身体/桥）</span></span></div>' +
+      '<div class="srow"><span class="sk">她</span><span class="sv"><span class="snote">Amikar · 识海桌面版 · 对话/任务卡/记忆/星图</span></span></div>' +
+    '</div>'
+    return
+  }
+  box.innerHTML = '<div class="sgt">读设置…</div>'
   try {
-    const r = await fetch('/web/settings');
-    const d = await r.json().catch(() => null);
-    if (!d || d.ok !== true) { box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">' + esc((d && d.error) || '读不出设置') + '</div>'; return; }
-    const b = d.budget || {};
-    const bs = d.budgetStatus || {};
-    const ex = d.exec || {};
-    box.innerHTML =
-      '<div class="sgt">预算闸</div>' +
-      '<div class="srow"><span class="sk">总开关</span><span class="sv"><input type="checkbox" id="set-enabled"' + (b.enabled === false ? '' : ' checked') + '></span></div>' +
-      '<div class="srow"><span class="sk">单日总闸（只记不闸=关）</span><span class="sv"><input type="checkbox" id="set-daily"' + (b.dailyEnabled === true ? ' checked' : '') + '></span></div>' +
-      '<div class="srow"><span class="sk">单轮上限（tok）</span><span class="sv"><input type="number" id="set-turntok" min="20000" max="5000000" step="10000" value="' + (b.maxTurnTokens ?? d.budgetDefaults.maxTurnTokens) + '"><span class="snote">20k~5M · 缺省 ' + (d.budgetDefaults.maxTurnTokens / 1000) + 'k</span></span></div>' +
-      '<div class="srow"><span class="sk">单日额度（tok）</span><span class="sv"><input type="number" id="set-dailytok" min="100000" step="1000000" value="' + (b.dailyTokenLimit ?? d.budgetDefaults.dailyTokenLimit) + '"></span></div>' +
-      '<div class="srow"><span class="sk">预警线（%）</span><span class="sv"><input type="number" id="set-warn" min="1" max="100" value="' + (b.warnPct ?? d.budgetDefaults.warnPct) + '"></span></div>' +
-      '<div class="srow"><span class="sk">今日状态</span><span class="sv"><span class="snote">' + (bs.used != null ? Number(bs.used).toLocaleString() + ' / ' + Number(bs.limit).toLocaleString() + ' tok（' + bs.pct + '%）' + (bs.tripped ? ' · 已熔断' : '') : '—') + '</span></span></div>' +
-      '<div class="srow"><span class="sk">执行面</span><span class="sv"><span class="snote">工具超时 ' + ex.toolTimeoutMs + 'ms · 回执上限 ' + ex.toolReceiptMaxBytes + 'B（改需重启）</span></span></div>' +
-      '<div class="srow"><button class="btn sbtn" id="set-save" type="button">保存并生效</button><span class="snote" id="set-msg"></span></div>';
-    const save = document.getElementById('set-save');
+    const r = await fetch('/web/settings')
+    const d = await r.json().catch(() => null)
+    if (!d || d.ok !== true) { box.innerHTML = '<div class="sgt">' + esc(cur.title) + '</div><div class="hint">' + esc((d && d.error) || '读不出设置') + '</div>'; return }
+    const seg = cur.group === 'budget' ? (d.budget || {}) : (d.exec || {})
+    const defs = d.budgetDefaults || {}
+    const rows = cur.items.map((it) => {
+      const val = seg[it.key] != null ? seg[it.key] : (cur.group === 'budget' ? defs[it.key] : '')
+      const ctrl = it.type === 'checkbox'
+        ? '<input type="checkbox" data-k="' + it.key + '"' + (val === false ? '' : ' checked') + '>'
+        : '<input type="number" data-k="' + it.key + '" value="' + (val ?? '') + '"' + (it.min != null ? ' min="' + it.min + '"' : '') + (it.max != null ? ' max="' + it.max + '"' : '') + (it.step != null ? ' step="' + it.step + '"' : '') + '>'
+      return '<div class="srow"><span class="sk">' + esc(it.label) + '</span><span class="sv">' + ctrl + '<span class="snote">' + esc(it.hint ?? '') + '</span></span></div>'
+    }).join('')
+    const statusLine = cur.group === 'budget' && d.budgetStatus
+      ? '<div class="srow"><span class="sk">今日状态</span><span class="sv"><span class="snote">' + (d.budgetStatus.used != null ? Number(d.budgetStatus.used).toLocaleString() + ' / ' + Number(d.budgetStatus.limit).toLocaleString() + ' tok（' + d.budgetStatus.pct + '%）' + (d.budgetStatus.tripped ? ' · 已熔断' : '') : '—') + '</span></span></div>'
+      : ''
+    box.innerHTML = '<div class="sgroup"><div class="sgt">' + esc(cur.title) + '</div>' + rows + statusLine +
+      '<div class="srow"><button class="btn" id="set-save" type="button">保存并生效</button><span class="snote" id="set-msg"></span></div></div>'
+    const save = document.getElementById('set-save')
     if (save) save.addEventListener('click', async () => {
-      save.disabled = true;
-      document.getElementById('set-msg').textContent = '保存中…';
+      save.disabled = true
+      document.getElementById('set-msg').textContent = '保存中…'
+      const patch = { budget: {}, exec: {} }
+      box.querySelectorAll('[data-k]').forEach((el) => {
+        const k = el.dataset.k
+        const v = el.type === 'checkbox' ? el.checked : Number(el.value)
+        if (cur.group === 'budget') patch.budget[k] = v
+        else patch.exec[k] = v
+      })
       try {
-        const res = await fetch('/web/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ budget: { enabled: document.getElementById('set-enabled').checked, dailyEnabled: document.getElementById('set-daily').checked, maxTurnTokens: Number(document.getElementById('set-turntok').value), dailyTokenLimit: Number(document.getElementById('set-dailytok').value), warnPct: Number(document.getElementById('set-warn').value) } }) });
-        const out = await res.json().catch(() => null);
-        if (res.ok && out && out.ok) { document.getElementById('set-msg').textContent = '已保存并热生效 ✓（预算闸实例原地更新）'; setTimeout(loadSettingsView, 700); }
-        else { document.getElementById('set-msg').textContent = (out && out.error) || '没保存成功'; save.disabled = false; }
-      } catch (e) { document.getElementById('set-msg').textContent = '壳连不上'; save.disabled = false; }
-    });
-  } catch (e) { box.innerHTML = '<div class="sgt">设置中心</div><div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>'; }
+        const res = await fetch('/web/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) })
+        const out = await res.json().catch(() => null)
+        if (res.ok && out && out.ok) { document.getElementById('set-msg').textContent = '已保存并热生效 ✓'; setTimeout(loadSettingsView, 600) }
+        else { document.getElementById('set-msg').textContent = (out && out.error) || '没保存成功'; save.disabled = false }
+      } catch (e) { document.getElementById('set-msg').textContent = '壳连不上'; save.disabled = false }
+    })
+  } catch (e) { box.innerHTML = '<div class="sgt">' + esc(cur.title) + '</div><div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>' }
 }
 async function loadMemoryView() {
   const box = document.getElementById('memoryview');
