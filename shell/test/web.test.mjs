@@ -1497,3 +1497,51 @@ test('R11 批 F 一次性数据 TTL 钉：looks 24h / spill 7d 清扫（旧文�
     await stopStack(stack)
   }
 })
+
+/* ---------------- v1.3.1/v1.4/v1.5 钉：星图代理闸与转发 + 中栏视图化结构 + 册树/总览结构（独立审 F5 补钉） ----------------
+ * 星图代理：/web/star 无令牌 401 闸（fail-closed）+ 带会话 200（服务 /ui 透传，no-store 由 sendHtml 内置）
+ *   + /dsh-body/status 200 + /dsh-remember/status 转发不 404（服务侧 503 真话原样——星图黄色 transitional 语义源）
+ * 结构钉：总览视图基础定位（#overview position:fixed——缺失曾致总览整体不可见，独立审 F1）+ 册树容器。 */
+
+test('v1.3.1 星图代理：/web/star 无令牌 401 闸；带会话 cookie 200 + no-store；/dsh-body/status 200；/dsh-remember/status 转发不 404', async () => {
+  const stack = await startFullStack()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const anon = await request(stack.shell.port, 'GET', '/web/star')
+    assert.equal(anon.status, 401)
+    assert.match(anon.raw, /需要令牌/)
+    const page = await request(stack.shell.port, 'GET', '/web/star', { headers: { cookie } })
+    assert.equal(page.status, 200)
+    assert.equal(page.headers['cache-control'], 'no-store')
+    const body = await request(stack.shell.port, 'GET', '/dsh-body/status', { headers: { cookie } })
+    assert.ok([200, 503].includes(body.status), `身体状态应 200 或 503（服务真话），实得 ${body.status}`)
+    const mem = await request(stack.shell.port, 'GET', '/dsh-remember/status', { headers: { cookie } })
+    assert.notEqual(mem.status, 404, '记忆状态应转发到服务（曾 404 致星图面板恒空）')
+    assert.ok([200, 503].includes(mem.status), `记忆状态应 200 或 503（服务真话），实得 ${mem.status}`)
+    const bridge = await request(stack.shell.port, 'GET', '/dsh-qq-bridge/status', { headers: { cookie } })
+    assert.notEqual(bridge.status, 404)
+  } finally {
+    await stopStack(stack)
+  }
+})
+
+test('v1.4/v1.5 结构钉：总览视图基础定位（审修 F1）+ 册树/星图视图/拖拽手柄结构在场', async () => {
+  const stack = await startShellOnly()
+  try {
+    const token = webTokenOf(stack.shellDir)
+    const page = await request(stack.shell.port, 'GET', `/web?token=${encodeURIComponent(token)}`)
+    assert.equal(page.status, 200)
+    assert.match(page.raw, /id="overview"/)
+    assert.match(page.raw, /#overview \{ position:fixed/, '总览基础定位钉——缺失曾致总览视图整体不可见（独立审 F1）')
+    assert.match(page.raw, /id="navbooks"/)
+    assert.match(page.raw, /function renderNavBooks/)
+    assert.match(page.raw, /id="starview"/)
+    assert.match(page.raw, /id="nav-handle"/)
+    assert.match(page.raw, /id="side-handle"/)
+    assert.match(page.raw, /function closeAllPanels/)
+  } finally {
+    await stopStack(stack)
+  }
+})

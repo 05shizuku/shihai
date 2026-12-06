@@ -112,17 +112,20 @@
     text-decoration:none; transition:all .15s; flex:none; }
   #nav .ni:hover { background:rgba(108,92,231,.14); color:var(--ink); }
   #nav .ni.on { background:rgba(108,92,231,.2); color:var(--ink); border-color:rgba(108,92,231,.5); }
-  #nav .nsep { width:26px; height:1px; background:var(--line); margin:3px 0; flex:none; }
   #nav .grow { flex:1; }
   /* v1.4 分组标题（青云川主控/运行面/配置同款——窄图标态隐藏，展开态显示）与「＋新册」大按钮 */
   #nav .ngt { display:none; font-size:10px; font-weight:700; letter-spacing:.14em; color:var(--dim);
     padding:8px 10px 2px; flex:none; }
   #nav .nnew { width:38px; height:34px; border-radius:9px; border:1px solid rgba(108,92,231,.5);
     background:rgba(108,92,231,.16); color:var(--ink); cursor:pointer; font-size:15px; flex:none;
-    display:flex; align-items:center; justify-content:center; margin-bottom:4px; transition:all .15s; }
+    display:flex; align-items:center; justify-content:center; margin-bottom:4px; transition:all .15s;
+    overflow:hidden; }
+  #nav .nnew .nl { display:none; font-size:12.5px; white-space:nowrap; }
   #nav .nnew:hover { background:rgba(108,92,231,.3); }
   body.nav-wide #nav .ngt { display:block; }
-  body.nav-wide #nav .nnew { width:auto; height:34px; padding:0 10px; font-size:12.5px; justify-content:flex-start; }
+  body.nav-wide #nav .nnew { width:auto; height:34px; padding:0 10px; justify-content:flex-start; gap:7px; }
+  body.nav-wide #nav .nnew .nl { display:inline; }
+  body.nav-wide #nav .grow { flex:0 0 6px; } /* 展开态贴顶流（分组标题从品牌下开始），窄态双 grow 夹持居中 */
   /* v1.5 品牌行 + 册树（DSH 工作区/会话树同款：册列表常驻左栏，当前册高亮，点击切册） */
   #nav .nbrand { display:none; align-items:center; gap:7px; padding:2px 8px 8px; flex:none; }
   #nav .nbrand .bic { font-size:16px; color:#9fb3ff; }
@@ -214,6 +217,7 @@
   #overview .ovcard { border:1px solid var(--line); border-radius:12px; padding:12px; background:var(--panel); }
   #overview .ovt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:8px; }
   #dash { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
+  #overview { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; } /* v1.4 审修 F1：基础定位与四面板同形——缺它全屏化规则对 static 元素全部无效（总览不可见根因） */
   #dash > summary { list-style:none; cursor:pointer; background:rgba(7,11,24,.9); }
   #dash > summary::-webkit-details-marker { display:none; }
   #dash[open] > summary { border-color:rgba(108,92,231,.75); background:rgba(108,92,231,.18); }
@@ -481,6 +485,7 @@
     #starview { left:0; }
     body.has-nav #dash[open], body.has-nav #osrules[open], body.has-nav #urge[open],
     body.has-nav #bridge[open], body.has-nav #overview[open] { left:0; }
+    #overview .ovgrid { grid-template-columns:1fr; } /* v1.4 审修微：窄屏总览卡单列 */
   }
 </style>
 </head>
@@ -521,7 +526,8 @@
      （壳=/health、服务=/web/family 监督器心跳、桥=/web/bridge、今日=updateStatusBar 搭车）。 -->
 <nav id="nav" aria-label="识海导航">
   <div class="nbrand"><span class="bic">✦</span><span class="bn">识海</span><span class="bb">AMIKAR</span></div>
-  <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）">＋ 新册</button>
+  <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）"><span class="ic">＋</span><span class="nl">新册</span></button>
+  <div class="grow"></div><!-- v1.4 布局审意：窄图标态主图标组垂直居中（双 grow 夹持），宽展开态 grow 压缩回贴顶流 -->
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
   <div class="ni on" id="n-chat" title="对话（当前页）"><span class="ic">✦</span><span class="nl">对话</span></div>
@@ -2906,7 +2912,7 @@ if (deskState.sideOn) loadBodySide();
   const sync = () => {
     n.classList.toggle('on', p.open);
     if (p.open) closeStar(); // v1.3.1 面板开 = 星图视图收（中栏单视图互斥）
-    chat.classList.toggle('on', !['dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; }));
+    chat.classList.toggle('on', !['overview', 'dash', 'osrules', 'urge', 'bridge'].some((id) => { const x = document.getElementById(id); return x && x.open; })); // v1.4 审修 F2：总览入列（曾致双亮）
   };
   p.addEventListener('toggle', sync);
   sync();
