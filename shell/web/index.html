@@ -330,6 +330,38 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #overview .ovgrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
   #overview .ovcard { border:1px solid var(--line); border-radius:12px; padding:12px; background:var(--panel); }
   #overview .ovt { font-size:10px; font-weight:700; letter-spacing:.14em; color:#9fb3ff; margin-bottom:8px; }
+  /* ═══════════════════════════════════════════════════════════════════
+     A2-1 总览页组件对齐（Amikar Design System v1.0 · 2026-12-06 授权连续施工）
+     边界：只作用于 #overview；组合选择器（#overview .ovcard 与 tasks/traces 共用那条）不动
+     方式：只追加覆盖——回滚 = 删本块。功能/数据源零改动。
+     新增选择器：.ovcards/.ovcard/.ok/.ov/.os/.ovt/.ovsec/.srow .rail/.srow .fill/.sdot/.slink/.ovgrid
+     ═══════════════════════════════════════════════════════════════════ */
+  #overview .ovcards { gap: 16px; margin: 16px 0; }
+  #overview .ovcard {
+    background: var(--bg-panel); border: 1px solid var(--border-default);
+    border-radius: var(--r-lg); box-shadow: var(--shadow-card); padding: 18px 20px;
+  }
+  #overview .ovcard .ok { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--text-secondary); margin-bottom: 8px; }
+  #overview .ovcard .ov { font-size: 28px; font-weight: 700; color: var(--text-primary); }
+  #overview .ovcard .os { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+  #overview .ovt { font-size: 16px; font-weight: 650; letter-spacing: 0; color: var(--text-primary); margin-bottom: 14px; }
+  #overview .ovsec {
+    background: var(--bg-panel); border: 1px solid var(--border-default);
+    border-radius: var(--r-lg); box-shadow: var(--shadow-card); padding: 18px 20px;
+  }
+  #overview .ovgrid { gap: 16px; }
+  #overview .srow .rail { background: #29354D; height: 7px; border-radius: 99px; }
+  #overview .srow .fill { background: linear-gradient(90deg, #06B6D4, #6366F1); border-radius: 99px; height: 100%; }
+  #overview .srow .lb { color: var(--text-secondary); font-size: 12px; }
+  #overview .srow .tx { color: var(--text-muted); font-size: 11.5px; }
+  #overview .skv { font-size: 12.5px; margin-bottom: 6px; }
+  #overview .skv .k { color: var(--text-secondary); }
+  #overview .sdot { width: 8px; height: 8px; }
+  #overview .sdot.ok { background: var(--status-success); }
+  #overview .sdot.bad { background: var(--status-danger); }
+  #overview .sdot.warn { background: var(--status-warning); }
+  #overview .slink { color: var(--brand-primary); }
+  #overview .slink:hover { color: var(--text-primary); }
   #dash { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; }
   #overview { position:fixed; top:58px; right:calc(var(--side-w) + 12px); z-index:25; } /* v1.4 审修 F1：基础定位与四面板同形——缺它全屏化规则对 static 元素全部无效（总览不可见根因） */
   #dash > summary { list-style:none; cursor:pointer; background:rgba(11,15,26,.92); }
