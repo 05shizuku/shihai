@@ -123,6 +123,24 @@
   #nav .nnew:hover { background:rgba(108,92,231,.3); }
   body.nav-wide #nav .ngt { display:block; }
   body.nav-wide #nav .nnew { width:auto; height:34px; padding:0 10px; font-size:12.5px; justify-content:flex-start; }
+  /* v1.5 品牌行 + 册树（DSH 工作区/会话树同款：册列表常驻左栏，当前册高亮，点击切册） */
+  #nav .nbrand { display:none; align-items:center; gap:7px; padding:2px 8px 8px; flex:none; }
+  #nav .nbrand .bic { font-size:16px; color:#9fb3ff; }
+  #nav .nbrand .bn { font-size:13px; font-weight:700; letter-spacing:.06em; color:var(--ink); }
+  #nav .nbrand .bb { font-size:8.5px; font-weight:700; letter-spacing:.12em; color:var(--dim);
+    border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
+  body.nav-wide #nav .nbrand { display:flex; }
+  #navbooks { display:flex; flex-direction:column; gap:2px; width:100%; overflow:hidden; }
+  #navbooks .nbrow { display:none; width:100%; box-sizing:border-box; padding:6px 8px; border-radius:9px;
+    cursor:pointer; border:1px solid transparent; transition:all .15s; }
+  #navbooks .nbrow:hover { background:rgba(108,92,231,.14); }
+  #navbooks .nbrow.cur { background:rgba(108,92,231,.2); border-color:rgba(108,92,231,.5); }
+  #navbooks .nbrow .b1 { display:flex; align-items:center; gap:6px; min-width:0; }
+  #navbooks .nbrow .bdot { width:7px; height:7px; border-radius:999px; background:var(--dim); flex:none; }
+  #navbooks .nbrow .b1 .bt { font-size:12px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #navbooks .nbrow .b2 { font-size:10.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  #nav .ni .ic { flex:none; }
+  body.nav-wide #navbooks .nbrow { display:block; }
   /* v1.3 左栏展开态（--nav-w > 100px 时 JS 挂 body.nav-wide）：图标+文字标签 */
   #nav .ni .nl { display:none; font-size:12.5px; white-space:nowrap; }
   body.nav-wide #nav { align-items:stretch; padding:10px 8px; }
@@ -502,6 +520,7 @@
 <!-- v1.2 工作台骨架：左导航（图标只触发现有元素，零逻辑重写）+ 底部家族状态栏
      （壳=/health、服务=/web/family 监督器心跳、桥=/web/bridge、今日=updateStatusBar 搭车）。 -->
 <nav id="nav" aria-label="识海导航">
+  <div class="nbrand"><span class="bic">✦</span><span class="bn">识海</span><span class="bb">AMIKAR</span></div>
   <button class="nnew" id="n-newbook" type="button" title="新起一册（当前册仍在账上——点册名可切回）">＋ 新册</button>
   <div class="ngt">主控</div>
   <div class="ni" id="n-over" title="总览（家族 / 消耗 / 她的当下）"><span class="ic">◎</span><span class="nl">总览</span></div>
@@ -513,6 +532,8 @@
   <div class="ngt">配置</div>
   <div class="ni" id="n-dash" title="通道仪表盘（模型与系统）"><span class="ic">▦</span><span class="nl">仪表盘</span></div>
   <div class="ni" id="n-osrules" title="OS 规则（系统与策略）"><span class="ic">▤</span><span class="nl">OS 规则</span></div>
+  <div class="ngt">册子</div>
+  <div id="navbooks" aria-label="会话册列表"><div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div></div>
   <div class="grow"></div>
   <div class="ni" id="n-gear" title="更多"><span class="ic">⛭</span><span class="nl">更多</span></div>
 </nav>
@@ -2377,6 +2398,7 @@ async function loadBooks() {
     }
     const cur = curSid;
     const books = data.books || [];
+    lastBooksData = data; renderNavBooks(); // v1.5 册树同步（左栏册列表同源复用）
     const shown = bookQuery ? books.filter((b) => b.hits > 0) : books; // 搜索时只显命中的册（命中数在 bsub）
     if (!shown.some((b) => b.sid === cur) && !bookQuery) {
       // 当前册还没落第一行（新册未开口）——如实占位，不假装它在列表里
@@ -2464,6 +2486,7 @@ async function loadBooks() {
           lastTotal = -1;
           bookbox.open = false;
           loadSession(true);
+          renderNavBooks(); // v1.5 左栏册树高亮同步
         });
       } else {
         row.title = '当前册（活跃册不可删——服务端闸①）';
@@ -2945,6 +2968,47 @@ overviewPanel.addEventListener('toggle', () => { if (overviewPanel.open) { rende
 setInterval(() => { if (document.visibilityState === 'visible' && overviewPanel.open) { renderOverview(); loadBodySide(); } }, 30000);
 const nNew = document.getElementById('n-newbook');
 if (nNew) nNew.addEventListener('click', () => { const nb = document.getElementById('newbook'); if (nb) nb.click(); });
+/* ---------------- v1.5 册树（DSH 工作区/会话树同款）：册列表常驻左栏，当前册高亮，点击切册 ----------------
+   数据与 loadBooks 同源（/web/books，lastBooksData 快照两处共用）；切册逻辑与顶栏册列表逐字同款
+   （curSid/nonce/syncComposer/lastTotal/loadSession）；QQ 册只读真话由 syncComposer 挡输入。 */
+let lastBooksData = null;
+function renderNavBooks() {
+  const box = document.getElementById('navbooks');
+  if (!box) return;
+  const data = lastBooksData;
+  if (!data || !Array.isArray(data.books)) { box.innerHTML = '<div class="hint" style="font-size:10.5px;color:var(--dim);padding:0 8px;">读册…</div>'; return; }
+  const books = data.books || [];
+  const rows = books.map((b) => ({
+    b,
+    cur: b.sid === curSid,
+    label: b.sid === data.default ? `默认册${b.title ? '：' + b.title : ''}` : (b.title || nonceOfSid(b.sid) || b.sid),
+    icon: b.sid.startsWith('qq-') ? '🐧' : (b.sid.startsWith('web-') ? '💬' : '📄'),
+  }));
+  let html = rows.some((r) => r.cur) ? '' :
+    `<div class="nbrow cur"><div class="b1"><span class="bdot"></span><span class="bt">当前册（未落第一行）</span></div><div class="b2">0 行</div></div>`;
+  html += rows.map((r) => `
+    <div class="nbrow${r.cur ? ' cur' : ''}" data-sid="${esc(r.b.sid)}" title="${esc(r.label)} · ${r.b.total} 行 · 点击${r.cur ? '已在看' : '切换'}">
+      <div class="b1"><span class="bdot"></span><span class="bt">${esc(r.icon + ' ' + r.label)}</span></div>
+      <div class="b2">${r.b.total} 行 · ${fmtWhen(r.b.lastAt)}</div>
+    </div>`).join('');
+  box.innerHTML = html;
+  box.querySelectorAll('.nbrow[data-sid]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const b = ((lastBooksData || {}).books || []).find((x) => x.sid === row.getAttribute('data-sid'));
+      if (!b || b.sid === curSid) return;
+      curSid = b.sid;
+      if (b.sid.startsWith('web-')) setBookNonce(nonceOfSid(b.sid));
+      syncComposer();
+      lastTotal = -1;
+      closeStar();
+      closeAllPanels(null);
+      loadSession(true);
+      renderNavBooks();
+    });
+  });
+}
+loadBooks(); // v1.5：init 首拉（bookmenu 隐藏渲染无妨——左栏册树吃同一份数据）
+setInterval(() => { if (document.visibilityState === 'visible') loadBooks(); }, 60000);
 const nDash = document.getElementById('n-dash');
 if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
 const nOs = document.getElementById('n-osrules');
