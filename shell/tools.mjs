@@ -366,6 +366,8 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   }
   const persistSubtask = (rec) => { try { if (subtaskStore && typeof subtaskStore.upsert === 'function') subtaskStore.upsert(rec) } catch (err) { log(`子任务落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } }
   // 2026-12-07 维护者批准：终态通知（落账之后——叫醒她走 server 侧总线 proactive 通路；失败只记真话不吞）
+  // M2b：Map 终态剪枝（保留最近 32 条——sub_status 近期可查，常驻报告不无限增长）
+  const pruneSubTasks = () => { try { if (subTasks.size <= 32) return; const terminal = [...subTasks.entries()].filter(([, e]) => e && (e.status === 'done' || e.status === 'failed')).sort((a, b) => (a[1].startedAt || 0) - (b[1].startedAt || 0)); for (const [k] of terminal) { subTasks.delete(k); if (subTasks.size <= 32) break } } catch { } }
   const notifySubtaskDone = (rec) => {
     if (typeof onSubtaskDone !== 'function') return
     try {
@@ -864,7 +866,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         const abs = resolve(String(raw ?? ''))
         const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
         if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
-        if (deny.test(abs)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' }
+        if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' } // 小写归一（Windows FS 大小写不敏感，.GIT 曾绕过）
         return { ok: true, abs }
       }
       if (name === 'listDir') {
@@ -888,6 +890,9 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         if (!g.ok) return clampReceipt('readFile', { ok: false, note: g.note })
         try {
           const fsMod = await import('node:fs')
+          // M1（评审 HIGH 面）：先量大小——全量 readFileSync 大文件会 OOM 杀掉整个壳进程
+          const stt = fsMod.statSync(g.abs)
+          if (stt.size > 8 * 1024 * 1024) return clampReceipt('readFile', { ok: false, note: '拒绝：文件 ' + stt.size + ' 字节超过 8MB 上限（真话）——用 listDir 定位后告诉我需要哪一段，或请我加按行/按段读。' })
           const full = fsMod.readFileSync(g.abs, 'utf8')
           const offset = Math.max(0, Number(args?.offset) || 0)
           const CAP = 20000
@@ -922,26 +927,34 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
     // M-C-v2 async 并行：mode=async → 后台跑立刻回 taskId（她可连派多个并行）；Map 记进度，sub_status 查
     if (args?.mode === 'async') {
+      // M2（评审 MEDIUM）：每任务有界（轮数/墙钟/单任务额度）但聚合无界——并发上限 6，超出真话拒绝
+      try {
+        const stq = subtaskStore && typeof subtaskStore.stats === 'function' ? subtaskStore.stats() : null
+        if (stq && Number(stq.running) >= 6) return clampReceipt('sub_task', { ok: false, note: '并发上限：已有 ' + stq.running + ' 个子任务在跑（上限 6）——等它们完成再派（真话，不假装排队）。' })
+      } catch { /* 统计读不出就不拦 */ }
       const taskId = allocSubtaskId()
       const createdAt = Date.now()
-      persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
       const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
       subTasks.set(taskId, entry)
-      entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid })
-        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'completed', goal: String(args?.goal ?? ''), report: entry.report, rounds: r?.rounds ?? null, elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? '') }); return r })
-        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'failed', goal: String(args?.goal ?? ''), error: entry.error, elapsedMs: Date.now() - createdAt, sid: String(ctx?.sessionId ?? ctx?.sid ?? '') }) })
+      entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: taskId }) // L1：args.sid 优先；subtaskId 透传（async 的 usage 行曾缺关联）
+        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'completed', goal: String(args?.goal ?? ''), report: entry.report, rounds: r?.rounds ?? null, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '') }); pruneSubTasks(); return r })
+        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'failed', goal: String(args?.goal ?? ''), error: entry.error, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '') }); pruneSubTasks() })
       return clampReceipt('sub_task', { ok: true, taskId, status: 'running', note: '后台跑起来了——用 sub_status(taskId) 查进度与报告；可以继续派下一个（真并行）。' })
     }
+    // M3：syncId/syncStart 提到 try 外（catch 引用 try 内 const 会顶掉真错误）
+    let syncId = ''
+    let syncStart = 0
     try {
-      const syncId = allocSubtaskId()
-      const syncStart = Date.now()
-      persistSubtask({ id: syncId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt: syncStart, startedAt: syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
-      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: ctx?.sessionId ?? ctx?.sid, subtaskId: syncId })
-      persistSubtask({ id: syncId, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      syncId = allocSubtaskId()
+      syncStart = Date.now()
+      persistSubtask({ id: syncId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt: syncStart, startedAt: syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: syncId }) // L1：args.sid 优先（web 端点传的 sid 曾被静默丢弃）
+      persistSubtask({ id: syncId, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
       return clampReceipt('sub_task', { ...r, taskId: syncId })
     } catch (err) {
       const msg = String(err?.message ?? err)
-      persistSubtask({ id: syncId, status: 'failed', error: msg.slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      persistSubtask({ id: syncId, status: 'failed', error: msg.slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
       return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）`, taskId: syncId })
     }
   }

@@ -1421,7 +1421,10 @@ function ensureGroupNames(gids) {
     if (method === 'POST' && path === '/web/subtask') {
       if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
       let body = {}
-      try { body = JSON.parse(await readBody(req) || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON' }); return true }
+      // L2（评审 LOW）：goal 允许 4000 字（CJK≈12KB）——旧 4096 字节上限会把长 goal 掐成 '' 误报「缺 goal」
+      const rawBody = await readBody(req, 16384)
+      if (rawBody === null) { sendJson(res, 413, { ok: false, error: '请求体超过 16KB 上限——goal 请控制在 4000 字内。' }); return true }
+      try { body = JSON.parse(rawBody || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON' }); return true }
       const goal = String(body.goal ?? '').trim().slice(0, 4000)
       if (!goal) { sendJson(res, 400, { ok: false, error: '缺 goal（要派什么活）' }); return true }
       if (typeof subTaskRunner !== 'function') { sendJson(res, 503, { ok: false, error: '子循环未接线（旧壳进程？）——重启壳。' }); return true }
