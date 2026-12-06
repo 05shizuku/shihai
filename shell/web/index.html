@@ -111,6 +111,7 @@
     text-decoration:none; transition:all .15s; flex:none; }
   #nav .ni:hover { background:rgba(108,92,231,.14); color:var(--ink); }
   #nav .ni.on { background:rgba(108,92,231,.2); color:var(--ink); border-color:rgba(108,92,231,.5); }
+  #nav .nsep { width:26px; height:1px; background:var(--line); margin:3px 0; flex:none; }
   #nav .grow { flex:1; }
   #foot { position:fixed; left:54px; right:0; bottom:0; height:22px; z-index:21; display:none;
     align-items:center; gap:14px; padding:0 14px; background:rgba(7,11,24,.94);
@@ -122,7 +123,7 @@
   #foot .grow { flex:1; }
   body.has-nav #flow { left:54px; padding-bottom:142px; }
   body.has-nav #bar { left:54px; bottom:22px; }
-  body.has-nav #thinking { bottom:88px; }
+  body.has-nav #thinking { left:54px; bottom:88px; }
   body.has-nav #statusbar { bottom:86px; }
   body.in-desktop #nav { top:0; z-index:22; }
   body.in-desktop #top { left:54px; }
@@ -381,6 +382,14 @@
     #newbook .full { display:none; }
     #newbook .min { display:inline; }
     #send { padding:9px 12px; }
+    /* v1.2 窄屏回退：左导航/底栏隐藏，让位全部还原（D0-8 移动端基线零回归） */
+    #nav { display:none; }
+    body.has-nav #foot { display:none; }
+    body.has-nav #flow { left:0; padding-bottom:120px; }
+    body.has-nav #bar { left:0; bottom:0; }
+    body.has-nav #thinking { left:0; bottom:66px; }
+    body.has-nav #statusbar { bottom:64px; }
+    body.in-desktop #top { left:0; }
   }
 </style>
 </head>
@@ -421,15 +430,21 @@
 <nav id="nav" aria-label="识海导航">
   <div class="ni on" id="n-chat" title="对话（当前页）">✦</div>
   <a class="ni" id="n-star" title="星图（识海服务 /ui，新开窗）" href="#">◈</a>
+  <div class="nsep" title="面板"></div>
   <div class="ni" id="n-dash" title="通道仪表盘（主力/延迟/健康/今日消耗）">▦</div>
+  <div class="ni" id="n-osrules" title="OS 规则（append-only + 编译预览）">▤</div>
+  <div class="ni" id="n-urge" title="Urge 灯（主动性只读页）">⏱</div>
+  <div class="ni" id="n-bridge" title="桥状态（QQ/NapCat 五要素）">🔗</div>
   <div class="grow"></div>
-  <div class="ni" id="n-gear" title="更多设置（OS 规则 / Urge 灯 / 桥状态）">⛭</div>
+  <div class="ni" id="n-gear" title="更多设置">⛭</div>
 </nav>
 <footer id="foot" aria-label="家族状态">
   <span class="fitem" title="壳健康（/health 三项）"><span class="fdot" id="f-shell"></span>壳</span>
   <span class="fitem" title="识海服务（12741，监督器心跳）"><span class="fdot" id="f-svc"></span>服务</span>
   <span class="fitem" title="QQ 桥（/web/bridge）"><span class="fdot" id="f-bridge"></span>桥</span>
   <span class="grow"></span>
+  <span class="fitem" id="f-ctx" title="当前册上下文占用（服务端按 usage.jsonl 算）">上下文 —</span>
+  <span class="fitem" id="f-primary" title="主力通道与最后一次实测延迟">主力 —</span>
   <span class="fitem" id="f-today" title="今日模型消耗（全通道，来自 usage.jsonl）">今日 —</span>
 </footer>
 <div id="flow"></div>
@@ -2617,8 +2632,6 @@ loadSession(true);
 loadChannels(); // R11 批 F：页面加载就拉通道数据（状态条的今日消耗/主力延迟数据源）
 pollHealth();
 setInterval(pollHealth, 15000);
-pollHealth(); // v1.2：首拍提前——底栏壳灯别空 15 秒
-
 /* ---------------- v1.2 工作台骨架：底部家族状态栏 + 左导航图标（零逻辑重写） ----------------
    底栏三灯：壳=/health（pollHealth 搭车）、服务=/web/family（监督器心跳 family-status.json，
    零密钥）、桥=/web/bridge（loadBridge 同款接口，此处轻轮询只取 running）。
@@ -2629,9 +2642,9 @@ function updateFoot() {
   const fBridge = document.getElementById('f-bridge');
   fetch('/web/family').then((r) => r.json()).then((d) => {
     if (!fSvc) return;
-    const kids = Array.isArray(d && d.children) ? d.children : [];
+    const kids = Array.isArray(d && d.family && d.family.children) ? d.family.children : [];
     const svc = kids.find((k) => String(k.name || '').indexOf('12741') >= 0);
-    if (svc) { fSvc.className = 'fdot ' + (svc.alive === false ? 'bad' : 'ok'); fSvc.title = '识海服务（12741）· ' + (svc.alive === false ? '不在' : '在役'); }
+    if (svc) { const st = svc.alive === false ? 'bad' : (svc.alive === true ? 'ok' : ''); fSvc.className = 'fdot' + (st ? ' ' + st : ''); fSvc.title = '识海服务（12741）· ' + (svc.alive === false ? '不在' : (svc.alive === true ? '在役' : '接管监视（alive=null）')); }
     else { fSvc.className = 'fdot'; fSvc.title = '识海服务（12741）· 心跳未到'; }
   }).catch(() => { if (fSvc) fSvc.className = 'fdot bad'; });
   fetch('/web/bridge').then((r) => r.json()).then((d) => {
@@ -2647,6 +2660,12 @@ setInterval(() => { if (document.visibilityState === 'visible') updateFoot(); },
 updateFoot();
 const nDash = document.getElementById('n-dash');
 if (nDash) nDash.addEventListener('click', () => { document.getElementById('m-dash').click(); });
+const nOs = document.getElementById('n-osrules');
+if (nOs) nOs.addEventListener('click', () => { document.getElementById('m-osrules').click(); });
+const nUrge = document.getElementById('n-urge');
+if (nUrge) nUrge.addEventListener('click', () => { document.getElementById('m-urge').click(); });
+const nBridge = document.getElementById('n-bridge');
+if (nBridge) nBridge.addEventListener('click', () => { document.getElementById('m-bridge').click(); });
 const nGear = document.getElementById('n-gear');
 if (nGear) nGear.addEventListener('click', () => { const g = document.getElementById('gear'); if (g) g.open = !g.open; });
 const nStar = document.getElementById('n-star');
@@ -2685,15 +2704,20 @@ function updateStatusBar() {
   if (name) parts.push(`主力 ${name}${lat != null ? ` ${lat}ms` : ''}`);
   // R11 批 F（维护者「上下文使用数据也可以加上」）：当前册的上下文占用百分比
   const cu = lastContextUsage;
+  let ctxPct = null;
   if (cu && cu.usageIn > 0) {
     const cw = lastContextWindow || 128000;
-    const pct = Math.min(100, Math.round(cu.usageIn / cw * 100));
-    parts.push(`上下文 ${pct}%`);
+    ctxPct = Math.min(100, Math.round(cu.usageIn / cw * 100));
+    parts.push(`上下文 ${ctxPct}%`);
   }
   bar.textContent = parts.join(' · ');
   // v1.2 底部家族状态栏：今日消耗搭车（todayCalls/todayToks 已在本函数作用域算好）
   const fToday = document.getElementById('f-today');
   if (fToday) fToday.textContent = (todayCalls || todayToks) ? `今日 ${todayCalls} 次 · ${todayToks.toLocaleString()} tok` : '今日 —';
+  const fCtx = document.getElementById('f-ctx');
+  if (fCtx) fCtx.textContent = ctxPct != null ? `上下文 ${ctxPct}%` : '上下文 —';
+  const fPr = document.getElementById('f-primary');
+  if (fPr) fPr.textContent = name ? `主力 ${name}${lat != null ? ` ${lat}ms` : ''}` : '主力 —';
 }
 </script>
 </body>
