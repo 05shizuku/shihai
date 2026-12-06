@@ -80,7 +80,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     return t
   }
 
-  function update({ id, expectedRevision, action, owner = '维护者', patch = {}, targetSid = '' } = {}) {
+  function update({ id, expectedRevision, action, owner = '维护者', patch = {}, targetSid = '', report = '' } = {}) {
     const state = load()
     const t = find(state, id)
     if (!t) throw new Error(`任务卡不在：${id}`)
@@ -111,10 +111,16 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       if (targetSid) t.targetSid = String(targetSid).slice(0, 120) // 认领时可指定派给哪个会话
     }
     t.status = tr[1]
+    if (act === 'done') {
+      // M-C-4 报告回卡：完成时附执行报告（她/子循环干了什么、结果如何——卡上留档，维护者在视图里看）
+      if (report && String(report).trim()) {
+        t.execution = { ...(t.execution ?? {}), report: String(report).slice(0, 4000), finishedAt: now() }
+      }
+    }
     t.updatedAt = now()
     t.revision += 1
     save(state)
-    log(`任务卡：${id} ${act} → ${t.status}（by ${owner}）。`)
+    log(`任务卡：${id} ${act} → ${t.status}${act === 'done' && report ? '（附报告）' : ''}（by ${owner}）。`)
     return t
   }
 

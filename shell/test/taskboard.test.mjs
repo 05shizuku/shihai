@@ -113,3 +113,17 @@ test('任务卡：remove 真删（列表移除 + 文件落盘）+ 不存在的 i
     assert.equal(raw.tasks.length, 0)
   } finally { f.cleanup() }
 })
+
+test('M-C-4 报告回卡：done 附报告（execution.report 落卡 + revision 推进）', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: '带报告的活' })
+    const claimed = f.tb.update({ id: t.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    const done = f.tb.update({ id: t.id, expectedRevision: 2, action: 'done', report: '跑完了：测试全绿，改动 3 文件。' })
+    assert.equal(done.status, 'done')
+    assert.equal(done.execution.report, '跑完了：测试全绿，改动 3 文件。')
+    assert.ok(done.execution.finishedAt, '完成时刻落档')
+    const list = f.tb.list()
+    assert.equal(list[0].execution.report.includes('全绿'), true, '报告随卡持久化')
+  } finally { f.cleanup() }
+})

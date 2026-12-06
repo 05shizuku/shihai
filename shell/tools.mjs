@@ -105,6 +105,7 @@ const LOCAL_SPECS = [
         id: { type: 'string', description: 'update 的任务卡 id（task-N）' },
         updateAction: { type: 'string', enum: ['claim', 'done', 'cancel', 'reopen', 'reopenCancel', 'edit'], description: 'update 的流转动作：claim=认领开干（依赖须全 done）/ done=完成 / cancel=取消 / reopen=重开 / edit=改写' },
         expectedRevision: { type: 'integer', description: 'update 的乐观锁：先 list 拿到的 revision' },
+        report: { type: 'string', description: 'updateAction=done 时附执行报告（干了什么、结果如何——回卡留档，≤4000 字）' },
         patch: {
           type: 'object',
           description: 'action=edit 的改写字段（subject/description/acceptance）',
@@ -797,7 +798,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     try {
       if (args?.action === 'create') return clampReceipt('task_card', { ok: true, created: taskboard.create({ subject: args.subject, description: args.description, acceptance: args.acceptance, scopePaths: args.scopePaths, forbidden: args.forbidden, blockedBy: args.blockedBy, owner: 'amikar' }) })
       if (args?.action === 'list') return clampReceipt('task_card', { ok: true, tasks: taskboard.list(), stats: taskboard.stats() })
-      if (args?.action === 'update') return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id: args.id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {} }) })
+      if (args?.action === 'update') return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id: args.id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
       return clampReceipt('task_card', { ok: false, note: '未知 action——create/list/update。' })
     } catch (err) {
       return clampReceipt('task_card', { ok: false, note: `任务卡没成：${String(err?.message ?? err).slice(0, 200)}` })

@@ -1331,7 +1331,7 @@ function ensureGroupNames(gids) {
       let body = null
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       try {
-        const t = taskboardOps().create({ subject: body?.subject, description: body?.description, acceptance: body?.acceptance, scopePaths: body?.scopePaths, forbidden: body?.forbidden, blockedBy: body?.blockedBy, owner: '维护者' })
+        const t = taskboardOps().create({ subject: body?.subject, description: body?.description, acceptance: body?.acceptance, scopePaths: body?.scopePaths, forbidden: body?.forbidden, blockedBy: body?.blockedBy, targetSid: body?.targetSid, owner: '维护者' })
         sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t })
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
@@ -1351,19 +1351,22 @@ function ensureGroupNames(gids) {
       let body = null
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       try {
-        const t = taskboardOps().update({ id: body?.id, expectedRevision: body?.expectedRevision, action: body?.action, owner: '维护者', patch: body?.patch ?? {} })
-        // M2.5「认领即触发」：claim 成功 → 任务目标注入同伴册对话轮（fire-and-forget——
-        // 她带任务上下文开干，busy 亮，干完用 task_card 标 done；autoStart=false 只改状态不触发）
+        const t = taskboardOps().update({ id: body?.id, expectedRevision: body?.expectedRevision, action: body?.action, owner: '维护者', patch: body?.patch ?? {}, targetSid: body?.targetSid, report: body?.report })
+        // M2.5「认领即触发」：claim 成功 → 任务目标注入目标会话的对话轮（v1.8.1：targetSid 可选——
+        // 空=默认同伴册；fire-and-forget——她带任务上下文开干，busy 亮，干完用 task_card 标 done）
         if (body?.action === 'claim' && body?.autoStart !== false && typeof taskRunner === 'function') {
-          const parts = [`[任务卡 ${t.id} 已认领——下发执行]`, `目标：${t.subject}`]
+          const target = String(body?.targetSid ?? t.targetSid ?? '')
+          const parts = [`[任务卡 ${t.id} 已认领——下发执行${target ? ' → ' + target : ''}]`, `目标：${t.subject}`]
           if (t.description) parts.push(`详情：${t.description}`)
           if (t.acceptance) parts.push(`验收：${t.acceptance}`)
           if ((t.scopePaths ?? []).length) parts.push(`作用域：${t.scopePaths.join('、')}`)
           if ((t.forbidden ?? []).length) parts.push(`禁止：${t.forbidden.join('、')}`)
           parts.push('请开干——干完用 task_card（action=update, updateAction=done）把它标完成。')
-          taskRunner(parts.join('\n'))
+          taskRunner(parts.join('\n'), target)
+          // 执行锚点落卡（运行轨迹：从这张卡触发的会话与时刻）
+          try { taskboardOps().markDispatched(t.id, target) } catch { /* 锚点写失败不挡派发 */ }
         }
-        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t, dispatched: body?.action === 'claim' && body?.autoStart !== false && typeof taskRunner === 'function' })
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: taskboardOps().list().find((x) => x.id === t.id) ?? t, dispatched: body?.action === 'claim' && body?.autoStart !== false && typeof taskRunner === 'function' })
       } catch (err) {
         const code = err?.code === 'TASK_STALE' ? 409 : 400
         sendJson(res, code, { ok: false, error: String(err?.message ?? err).slice(0, 200) })

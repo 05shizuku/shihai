@@ -3122,6 +3122,7 @@ function renderTaskDetail(t) {
     sec('状态', (t.status ?? '—') + ' · revision ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')) +
     sec('派给会话', t.targetSid ? (t.targetSid === 'web-private-companion' ? '默认同伴册' : t.targetSid) : '默认同伴册') +
     (t.execution && t.execution.startedAt ? sec('执行', '已下发 → ' + (t.execution.sid || '默认同伴册') + '（' + new Date(t.execution.startedAt).toLocaleString() + '）') : '') +
+    (t.execution && t.execution.report ? sec('执行报告', t.execution.report) : '') +
     (Array.isArray(t.blockedBy) && t.blockedBy.length ? sec('依赖（blockedBy，全 done 才能认领）', t.blockedBy.join('、')) : '') +
     (Array.isArray(t.scopePaths) && t.scopePaths.length ? sec('作用域（writeScopes，提示性白名单）', t.scopePaths.join('\n')) : '') +
     (Array.isArray(t.forbidden) && t.forbidden.length ? sec('禁止项', t.forbidden.join('\n')) : '') +
