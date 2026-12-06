@@ -3022,28 +3022,29 @@ async function loadTasksView() {
   if (!rowsBox) return;
   rowsBox.innerHTML = '<div class="hint">读任务板…</div>';
   try {
-    const bRes = await fetch('/web/bridge');
-    const bData = await bRes.json().catch(() => null);
-    const sid = (bData && bData.ok === true && bData.bridge && bData.bridge.cfg) ? String(bData.bridge.cfg.sessionId || '') : '';
-    if (!sid) { rowsBox.innerHTML = '<div class="hint">读不到 Lead 会话 id（桥状态里没有）——任务卡跟她在 DSH 侧的会话走。</div>'; if (meta) meta.textContent = '—'; return; }
-    const res = await fetch('/web/team?sid=' + encodeURIComponent(sid));
+    const res = await fetch('/web/tasks');
     const data = await res.json().catch(() => null);
     if (res.status === 401) { rowsBox.innerHTML = '<div class="hint">会话过期：带 ?token= 重开本页。</div>'; return; }
     if (!data || data.ok !== true) { rowsBox.innerHTML = '<div class="hint">' + esc((data && data.error) || ('读不出任务板（HTTP ' + res.status + '）。')) + '</div>'; if (meta) meta.textContent = '—'; return; }
-    lastTeamData = data;
     const tasks = data.tasks || [];
-    if (meta) meta.textContent = tasks.length + ' 卡 · 最后事件 ' + (data.lastEventAt ? new Date(data.lastEventAt).toLocaleTimeString() : '—');
-    if (!tasks.length) { rowsBox.innerHTML = '<div class="hint">任务板还没有卡——她在 DSH 侧带队拆任务时，卡会出现在这里（数据读自她的会话账，只读）。</div>'; return; }
+    const st = data.stats || {};
+    if (meta) meta.textContent = '待办 ' + (st.pending ?? 0) + ' · 进行 ' + (st.inProgress ?? 0) + ' · 完成 ' + (st.done ?? 0);
     rowsBox.innerHTML = '';
+    const newBtn = el('button', 'cbtn ghost', '＋ 新建任务卡');
+    newBtn.style.cssText = 'width:100%;margin-bottom:10px;padding:8px;';
+    newBtn.addEventListener('click', () => renderTaskForm());
+    rowsBox.appendChild(newBtn);
+    if (!tasks.length) { rowsBox.appendChild(el('div', 'hint', '任务板还是空的——点上面建第一张卡（或让她建：对她说「建一张任务卡」）。')); }
     for (const t of tasks) {
       const row = el('div', 'trow');
       row.dataset.tid = t.id ?? '';
+      row.dataset.rev = t.revision ?? 1;
       const r1 = el('div', 'r1');
       r1.appendChild(el('span', 'tid', t.id ?? ''));
       r1.appendChild(el('span', 'tsub', t.subject ?? '（无标题）'));
       r1.appendChild(el('span', 'tst', t.status ?? 'pending'));
       row.appendChild(r1);
-      row.appendChild(el('div', 't2', 'rev ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—') + ' · ' + (t.status ?? '')));
+      row.appendChild(el('div', 't2', 'rev ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')));
       row.addEventListener('click', () => {
         rowsBox.querySelectorAll('.trow.sel').forEach((x) => x.classList.remove('sel'));
         row.classList.add('sel');
@@ -3057,17 +3058,62 @@ async function loadTasksView() {
     rowsBox.innerHTML = '<div class="hint">壳连不上：' + esc(String((e && e.message) || e)) + '</div>';
   }
 }
+function renderTaskForm() {
+  const d = document.getElementById('tv-detail');
+  if (!d) return;
+  d.innerHTML =
+    '<div class="dt">＋ 新建任务卡</div>' +
+    '<div class="dsec"><div class="dk">目标标题（必填）</div><input class="kin" id="tf-subject" style="width:100%" placeholder="一句话目标（最小可执行单元）"></div>' +
+    '<div class="dsec"><div class="dk">详情：要做什么、怎么干</div><textarea class="kin" id="tf-desc" rows="5" style="width:100%" placeholder="背景、步骤、涉及的文件/系统……"></textarea></div>' +
+    '<div class="dsec"><div class="dk">验收标准（可选）：跑什么命令/看什么结果算完</div><textarea class="kin" id="tf-acc" rows="3" style="width:100%"></textarea></div>' +
+    '<div class="dsec"><div class="dk">作用域（可选，逗号分隔的文件/目录白名单）</div><input class="kin" id="tf-scope" style="width:100%" placeholder="shell/xxx.mjs, docs/…"></div>' +
+    '<div class="dsec"><div class="dk">禁止项（可选，逗号分隔）</div><input class="kin" id="tf-forb" style="width:100%" placeholder="不许动 prod、不许删账……"></div>' +
+    '<div class="dsec"><button class="cbtn" id="tf-save" type="button">建卡下发</button> <span class="meta" id="tf-msg"></span></div>';
+  const save = document.getElementById('tf-save');
+  if (save) save.addEventListener('click', async () => {
+    const subject = document.getElementById('tf-subject').value.trim();
+    if (!subject) { document.getElementById('tf-msg').textContent = '标题不能空——任务卡要有目标。'; return; }
+    save.disabled = true;
+    document.getElementById('tf-msg').textContent = '建卡中…';
+    try {
+      const res = await fetch('/web/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject, description: document.getElementById('tf-desc').value, acceptance: document.getElementById('tf-acc').value, scopePaths: document.getElementById('tf-scope').value.split(',').map((s) => s.trim()).filter(Boolean), forbidden: document.getElementById('tf-forb').value.split(',').map((s) => s.trim()).filter(Boolean) }) });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok) { document.getElementById('tf-msg').textContent = '已下发 ✓（' + (data.task?.id ?? '') + '）——她下次对话会看到这张卡。'; loadTasksView(); }
+      else { document.getElementById('tf-msg').textContent = (data && data.error) || ('没建成（HTTP ' + res.status + '）'); save.disabled = false; }
+    } catch (e) { document.getElementById('tf-msg').textContent = '壳连不上：' + esc(String((e && e.message) || e)); save.disabled = false; }
+  });
+}
 function renderTaskDetail(t) {
   const d = document.getElementById('tv-detail');
   if (!d) return;
   const sec = (k, v) => '<div class="dsec"><div class="dk">' + esc(k) + '</div><div class="dv">' + esc(v ?? '—') + '</div></div>';
+  const ops = [];
+  if (t.status === 'pending') ops.push(['claim', '认领开干']);
+  if (t.status === 'in_progress') ops.push(['done', '标记完成']);
+  if (t.status === 'pending') ops.push(['cancel', '取消']);
+  if (t.status === 'done') ops.push(['reopen', '重开']);
+  if (t.status === 'cancelled') ops.push(['reopenCancel', '恢复']);
   d.innerHTML =
     '<div class="dt">' + esc(t.subject ?? '（无标题）') + '</div>' +
     sec('目标 / 详情', t.description) +
+    (t.acceptance ? sec('验收标准', t.acceptance) : '') +
     sec('状态', (t.status ?? '—') + ' · revision ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')) +
-    (Array.isArray(t.blockedBy) && t.blockedBy.length ? sec('依赖（blockedBy）', t.blockedBy.join('、')) : '') +
-    (Array.isArray(t.writeScopes) && t.writeScopes.length ? sec('作用域（writeScopes，提示性）', t.writeScopes.join('\n')) : '') +
-    '<div class="dsec"><div class="dk">派活</div><div class="dv">任务卡由她在 DSH 侧带队管理（对她说「把 X 拆成任务卡 / 认领 task-N」）——此视图只读投影。</div></div>';
+    (Array.isArray(t.blockedBy) && t.blockedBy.length ? sec('依赖（blockedBy，全 done 才能认领）', t.blockedBy.join('、')) : '') +
+    (Array.isArray(t.scopePaths) && t.scopePaths.length ? sec('作用域（writeScopes，提示性白名单）', t.scopePaths.join('\n')) : '') +
+    (Array.isArray(t.forbidden) && t.forbidden.length ? sec('禁止项', t.forbidden.join('\n')) : '') +
+    (ops.length ? '<div class="dsec"><div class="dk">流转</div><div class="dv">' + ops.map((o) => '<button class="cbtn ghost" data-act="' + o[0] + '" data-rev="' + (t.revision ?? 1) + '" style="margin-right:6px;">' + esc(o[1]) + '</button>').join('') + '</div></div>' : '') +
+    '<div class="dsec"><div class="meta" id="td-msg"></div></div>';
+  d.querySelectorAll('button[data-act]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const res = await fetch('/web/tasks/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, expectedRevision: Number(btn.dataset.rev), action: btn.dataset.act }) });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok) loadTasksView();
+        else { const msg = document.getElementById('td-msg'); if (msg) msg.textContent = (data && data.error) || ('没成（HTTP ' + res.status + '）'); btn.disabled = false; }
+      } catch (e) { btn.disabled = false; }
+    });
+  });
 }
 const nOver = document.getElementById('n-over');
 if (nOver && overviewPanel) nOver.addEventListener('click', () => {

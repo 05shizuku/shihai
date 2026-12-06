@@ -35,6 +35,7 @@ import { createTools } from './tools.mjs'
 import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
 import { createBudget } from './budget.mjs' // M2.5 双维熔断闸
+import { createTaskboard } from './taskboard.mjs' // M2.5/M3 任务卡系统
 import { createProactive } from './proactive.mjs' // R6 壳批 C 追加：主动回话路径（#30）
 import { createUrgeHook } from './urge-hook.mjs' // R6 壳批 C 追加：urge 灯钩子（#30）
 import { startBodyHost } from './body-host.mjs' // R6 壳批 C 追加：身体托管挂载位（#37 甲案第一步，本批不切生产）
@@ -171,6 +172,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     if (!existsSync(cf)) return null
     return readJsonSafe(cf, null)
   })()
+  const taskboard = createTaskboard({ shellDir, log }) // M2.5/M3 任务卡系统（她与维护者共看同一块板）
   const tools = createTools({
     serviceUrl,
     token: serviceToken,
@@ -178,6 +180,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolTimeoutMs: cfg.toolTimeoutMs,
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
+    taskboard,
     onebot: bridgeCfg0?.onebotHttp ? { http: String(bridgeCfg0.onebotHttp).replace(/\/+$/, ''), token: String(bridgeCfg0.httpToken ?? '') } : null,
     bridgeHome: bridgeHome0, // R11 批 F 锁屏批：群记录工具的落账文件家
     // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘
@@ -464,7 +467,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   } else {
     log('主动子系统挂载位在、未接：cfg.proactive.enabled=true 才构造（阶段 B 观察模式缺省关）。')
   }
-  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, budgetStatus: () => budgetGate.status(), busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
+  const web = mountWeb({ shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache, bridgeStatus: bridgeHost ? () => bridgeHost.status() : null, budgetStatus: () => budgetGate.status(), taskboardOps: () => taskboard, busyOf: () => activeTurns.value > 0, proactive: proactiveSystem })
 
   /* ---------------- R8 壳模型管理：模型管理路由挂载（范围 B；维护者原话「界面专门配置模型」） ----------------
    * 四条路（GET /web/channels · POST /web/channels/primary|models|channels）走 web.mjs 暴露的**同一条**

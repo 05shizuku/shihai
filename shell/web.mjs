@@ -611,7 +611,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, busyOf = null, proactiveSystem = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, busyOf = null, proactiveSystem = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1298,6 +1298,61 @@ function ensureGroupNames(gids) {
         return true
       }
       return await osProxy(req, res, '/dsh-qq-bridge/status', { label: '桥状态面板' })
+    }
+
+    // ---- v1.7 任务卡 REST（识海任务板：她与维护者共看同一块板；authed 闸家族一致）----
+    if (method === 'GET' && path === '/web/tasks') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof taskboardOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '任务板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), tasks: taskboardOps().list(), stats: taskboardOps().stats() })
+      return true
+    }
+    if (method === 'POST' && path === '/web/tasks') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof taskboardOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '任务板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      try {
+        const t = taskboardOps().create({ subject: body?.subject, description: body?.description, acceptance: body?.acceptance, scopePaths: body?.scopePaths, forbidden: body?.forbidden, blockedBy: body?.blockedBy, owner: '维护者' })
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
+    }
+    if (method === 'POST' && path === '/web/tasks/update') {
+      if (!authed(req)) {
+        sendJson(res, 401, { ok: false, error: `令牌缺失或不正确（先开 /web?token=… 拿会话；cookie 名 ${COOKIE_NAME}）` })
+        return true
+      }
+      if (typeof taskboardOps !== 'function') {
+        sendJson(res, 503, { ok: false, error: '任务板未接线（旧壳进程？）——重启壳家族。' })
+        return true
+      }
+      const raw = await readBody(req)
+      let body = null
+      try { body = raw ? JSON.parse(raw) : null } catch { body = null }
+      try {
+        const t = taskboardOps().update({ id: body?.id, expectedRevision: body?.expectedRevision, action: body?.action, owner: '维护者', patch: body?.patch ?? {} })
+        sendJson(res, 200, { v: 1, ok: true, at: new Date().toISOString(), task: t })
+      } catch (err) {
+        const code = err?.code === 'TASK_STALE' ? 409 : 400
+        sendJson(res, code, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
     }
 
     if (method === 'GET' && path === '/web/budget') {

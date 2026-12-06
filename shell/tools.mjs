@@ -73,6 +73,37 @@ const LOCAL_SPECS = [
     },
   },
   {
+    name: 'task_card',
+    description:
+      '任务卡：识海自己的任务板（最小可执行单元——目标、验收、作用域与禁止项）。action=create：建卡（subject 必填，description 写清楚要做什么与验收标准）；action=list：列出全部任务卡（含状态与 owner）；action=update：流转（claim=认领开干 / done=完成 / cancel=取消 / reopen=重开 / edit=改写），update 必带 id 与 expectedRevision（乐观锁——先 list 拿最新）。维护者在识海页面也能下发——你们共看同一块任务板。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['create', 'list', 'update'], description: '动作类型' },
+        subject: { type: 'string', description: 'create 的目标标题（一句话，≤300 字）' },
+        description: { type: 'string', description: 'create/edit 的详情：要做什么、怎么验收（≤4000 字）' },
+        acceptance: { type: 'string', description: 'create/edit 可选：验收标准（跑什么命令/看什么结果算完）' },
+        scopePaths: { type: 'array', items: { type: 'string' }, description: 'create 可选：允许触碰的文件/目录路径（白名单提示）' },
+        forbidden: { type: 'array', items: { type: 'string' }, description: 'create 可选：明确禁止项' },
+        blockedBy: { type: 'array', items: { type: 'string' }, description: 'create 可选：依赖的任务卡 id 列表（全 done 才能认领）' },
+        id: { type: 'string', description: 'update 的任务卡 id（task-N）' },
+        updateAction: { type: 'string', enum: ['claim', 'done', 'cancel', 'reopen', 'reopenCancel', 'edit'], description: 'update 的流转动作：claim=认领开干（依赖须全 done）/ done=完成 / cancel=取消 / reopen=重开 / edit=改写' },
+        expectedRevision: { type: 'integer', description: 'update 的乐观锁：先 list 拿到的 revision' },
+        patch: {
+          type: 'object',
+          description: 'action=edit 的改写字段（subject/description/acceptance）',
+          properties: {
+            subject: { type: 'string', description: '新标题' },
+            description: { type: 'string', description: '新详情' },
+            acceptance: { type: 'string', description: '新验收标准' },
+          },
+        },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'sendPrivate',
     description:
       '主动私聊：把一段话私聊发给某个人（群友让你「私信发我」时用这把——回复只能走喊你的地方，这把是开私聊的手）。' +
@@ -93,7 +124,8 @@ const LOCAL_SPECS = [
     parameters: {
       type: 'object',
       properties: {
-        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },        offset: { type: 'number', description: '续读偏移（上一页回执尾给的 offset 值）——翻页用' },
+        src: { type: 'string', description: '[文件所在消息mid] 行的值（纯数字/负数）。不要拿 [文件id]（/UUID 形状）的值' },
+        offset: { type: 'number', description: '续读偏移（上一页回执尾给的 offset 值）——翻页用' },
       },
       required: ['src'],
       additionalProperties: false,
@@ -253,7 +285,7 @@ function receiptOf(key, got) {
  * 返回 { listTools(), runTool(name, args, ctx) }。listTools 给模型的 schema 面
  * （name/description/parameters——编译后 JSON schema，逐字同源）；runTool 执行 + 截断。
  */
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, onebot = null, bridgeHome = null } = {}) {
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, onebot = null, bridgeHome = null } = {}) {
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const executes = {
@@ -734,6 +766,17 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (name === 'act') return clampReceipt('act', await localAct(args ?? {}))
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
   if (name === 'sendPrivate') return clampReceipt('sendPrivate', await executes.sendPrivate(args ?? {}))
+  if (name === 'task_card') {
+    if (!taskboard) return clampReceipt('task_card', { ok: false, note: '任务板未接线（taskboard 缺）——真话不假装。' })
+    try {
+      if (args?.action === 'create') return clampReceipt('task_card', { ok: true, created: taskboard.create({ subject: args.subject, description: args.description, acceptance: args.acceptance, scopePaths: args.scopePaths, forbidden: args.forbidden, blockedBy: args.blockedBy, owner: 'amikar' }) })
+      if (args?.action === 'list') return clampReceipt('task_card', { ok: true, tasks: taskboard.list(), stats: taskboard.stats() })
+      if (args?.action === 'update') return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id: args.id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {} }) })
+      return clampReceipt('task_card', { ok: false, note: '未知 action——create/list/update。' })
+    } catch (err) {
+      return clampReceipt('task_card', { ok: false, note: `任务卡没成：${String(err?.message ?? err).slice(0, 200)}` })
+    }
+  }
   if (name === 'winRead') return clampReceipt('winRead', await winRead(args ?? {}))
   if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
   if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))

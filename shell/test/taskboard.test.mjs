@@ -1,0 +1,91 @@
+﻿/**
+ * shell/test/taskboard.test.mjs —— 识海任务卡系统钉（M2.5/M3）：
+ *   建卡/CAS 乐观锁/状态机流转/blockedBy 依赖闸/原子持久化/字段截断。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createTaskboard } from '../taskboard.mjs'
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'shihai-tasks-'))
+  const tb = createTaskboard({ shellDir: dir, log: () => {} })
+  return { tb, dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('任务卡：建卡 → 列表 → 字段完整（CAS revision 1 起）', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: 'Watchdog 增强', description: '重启风暴熔断 + 内存阈值', acceptance: 'supervisor.test 新增两钉全绿', scopePaths: ['shell/supervisor.mjs'], forbidden: ['不许动 prod'], owner: '维护者' })
+    assert.equal(t.id, 'task-1')
+    assert.equal(t.revision, 1)
+    assert.equal(t.status, 'pending')
+    assert.equal(t.owner, '维护者')
+    const list = f.tb.list()
+    assert.equal(list.length, 1)
+    assert.equal(list[0].scopePaths[0], 'shell/supervisor.mjs')
+  } finally { f.cleanup() }
+})
+
+test('任务卡：CAS 乐观锁——过期 revision 被拒（TASK_STALE）', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: 'A' })
+    const fresh = f.tb.update({ id: t.id, expectedRevision: 1, action: 'edit', patch: { subject: 'A2' } })
+    assert.equal(fresh.revision, 2)
+    assert.throws(() => f.tb.update({ id: t.id, expectedRevision: 1, action: 'edit', patch: { subject: 'A3' } }), (e) => e.code === 'TASK_STALE')
+  } finally { f.cleanup() }
+})
+
+test('任务卡：状态机流转（pending→in_progress→done；reopen 回 pending）', async () => {
+  const f = fixture()
+  try {
+    const t = f.tb.create({ subject: 'B' })
+    const claimed = f.tb.update({ id: t.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    assert.equal(claimed.status, 'in_progress')
+    assert.equal(claimed.owner, 'amikar')
+    assert.throws(() => f.tb.update({ id: t.id, expectedRevision: 2, action: 'cancel' }), /状态不匹配/) // in_progress 不能直接 cancel
+    const done = f.tb.update({ id: t.id, expectedRevision: 2, action: 'done' })
+    assert.equal(done.status, 'done')
+    const reopened = f.tb.update({ id: t.id, expectedRevision: 3, action: 'reopen' })
+    assert.equal(reopened.status, 'pending')
+  } finally { f.cleanup() }
+})
+
+test('任务卡：blockedBy 依赖闸——依赖未完成不可认领，全 done 放行', async () => {
+  const f = fixture()
+  try {
+    const dep = f.tb.create({ subject: '前置任务' })
+    const main = f.tb.create({ subject: '主任务', blockedBy: [dep.id] })
+    assert.throws(() => f.tb.update({ id: main.id, expectedRevision: 1, action: 'claim' }), /依赖未完成/)
+    f.tb.update({ id: dep.id, expectedRevision: 1, action: 'claim', owner: 'amikar' })
+    f.tb.update({ id: dep.id, expectedRevision: 2, action: 'done' })
+    const claimed = f.tb.update({ id: main.id, expectedRevision: 1, action: 'claim', owner: '维护者' })
+    assert.equal(claimed.status, 'in_progress')
+  } finally { f.cleanup() }
+})
+
+test('任务卡：原子持久化——tasks.json 落盘且跨实例可见（重启不丢）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shihai-tasks-'))
+  try {
+    const tb1 = createTaskboard({ shellDir: dir, log: () => {} })
+    tb1.create({ subject: '持久化验证' })
+    const tb2 = createTaskboard({ shellDir: dir, log: () => {} }) // 新实例（模拟重启）
+    const list = tb2.list()
+    assert.equal(list.length, 1)
+    assert.equal(list[0].subject, '持久化验证')
+    const raw = JSON.parse(readFileSync(join(dir, 'tasks.json'), 'utf8'))
+    assert.equal(raw.v, 1)
+    assert.ok(raw.nextId >= 2)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('任务卡：subject 缺 → 拒（目标是最小可执行单元第一要素）', async () => {
+  const f = fixture()
+  try {
+    assert.throws(() => f.tb.create({}), /subject 缺/)
+    assert.equal(f.tb.list().length, 0)
+  } finally { f.cleanup() }
+})
