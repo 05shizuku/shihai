@@ -758,6 +758,36 @@ body:not(.nav-wide) #nav .nbrand .bn, body:not(.nav-wide) #nav .nbrand .bb { dis
   #tasksview .trow:hover, #tracesview .rrow:hover { background: #242426; }
   #tasksview .trow.sel, #tracesview .rrow.sel { border-color: rgba(99, 102, 241, .65); background: rgba(99, 102, 241, .12); }
   #tasksview .tab.on { background: rgba(99, 102, 241, .22); border-color: rgba(99, 102, 241, .5); color: #fff; }
+  /* ═══════════════════════════════════════════════════════════════════
+     Phase 1 任务卡页视觉收尾（v4.0 施工总图 · 2026-12-06）
+     边界：只作用于 #tasksview；不改 /web/tasks、CAS、revision、字段、状态机
+     状态徽章映射真实状态：排队 warning / 进行中 success / 完成 info / 取消 idle
+     方式：只追加覆盖——回滚 = 删本块
+     ═══════════════════════════════════════════════════════════════════ */
+  #tasksview .tlist { background: var(--bg-sidebar); border-right: 1px solid var(--border-default); }
+  #tasksview .trow {
+    background: var(--bg-card); border: 1px solid var(--border-default);
+    border-radius: var(--r-md); padding: 12px 14px; margin-bottom: 10px; transition: .18s ease;
+  }
+  #tasksview .trow:hover { background: var(--bg-hover); }
+  #tasksview .trow.sel { border-color: var(--border-active); background: rgba(99, 102, 241, .14); box-shadow: var(--shadow-glow); }
+  #tasksview .trow .tid { font-size: 11px; color: var(--text-muted); }
+  #tasksview .trow .tsub { font-size: 13.5px; color: var(--text-primary); }
+  #tasksview .trow .t2 { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; }
+  #tasksview .trow .tst { font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--text-secondary); background: transparent; }
+  #tasksview .trow .tst.pending { color: var(--status-warning); border-color: rgba(245, 158, 11, .45); background: rgba(245, 158, 11, .1); }
+  #tasksview .trow .tst.running { color: var(--status-success); border-color: rgba(16, 185, 129, .45); background: rgba(16, 185, 129, .1); }
+  #tasksview .trow .tst.done { color: var(--status-info); border-color: rgba(59, 130, 246, .45); background: rgba(59, 130, 246, .1); }
+  #tasksview .trow .tst.idle { color: var(--status-idle); border-color: var(--border-default); background: rgba(100, 116, 139, .12); }
+  #tasksview .thead .tt { font-size: 18px; font-weight: 650; letter-spacing: 0; color: var(--text-primary); }
+  #tasksview .thead .meta { font-size: 12px; color: var(--text-muted); }
+  #tasksview .tdetail { background: var(--bg-root); }
+  #tasksview .tdetail .dt { font-size: 20px; font-weight: 650; color: var(--text-primary); margin-bottom: 14px; }
+  #tasksview .tdetail .dsec .dk { font-size: 12px; font-weight: 650; letter-spacing: .02em; color: var(--text-secondary); margin-bottom: 6px; }
+  #tasksview .tdetail .dsec .dv { font-size: 13px; line-height: 1.75; color: var(--text-primary); }
+  #tasksview .tab { font-size: 12px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--text-secondary); }
+  #tasksview .tab.on { background: rgba(99, 102, 241, .22); border-color: var(--border-active); color: #fff; }
+  #tasksview .tabs { gap: 8px; margin-bottom: 12px; }
   #settingsview input[type=number], #settingsview input[type=text],
   #memoryview .mta, #memoryview input[type=text] {
     background: var(--bg-1); border: 1px solid var(--line-3); border-radius: var(--r-sm); color: var(--ink);
@@ -3807,7 +3837,9 @@ async function loadTasksView() {
       const r1 = el('div', 'r1');
       r1.appendChild(el('span', 'tid', t.id ?? ''));
       r1.appendChild(el('span', 'tsub', t.subject ?? '（无标题）'));
-      r1.appendChild(el('span', 'tst', t.status ?? 'pending'));
+      const stMap = { pending: ['排队', 'pending'], in_progress: ['进行中', 'running'], done: ['完成', 'done'], cancelled: ['取消', 'idle'] };
+      const stv = stMap[t.status] || [t.status ?? 'pending', 'idle'];
+      r1.appendChild(el('span', 'tst ' + stv[1], stv[0]));
       row.appendChild(r1);
       row.appendChild(el('div', 't2', 'rev ' + (t.revision ?? '—') + ' · owner ' + (t.owner ?? '—')));
       row.addEventListener('click', () => {
