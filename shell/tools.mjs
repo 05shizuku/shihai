@@ -1325,7 +1325,11 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
               const dir = _pmi.join(bridgeHome, 'photos')
               _fsi.mkdirSync(dir, { recursive: true })
               localAbs = _pmi.join(dir, 'readImage-' + Date.now() + ext)
-              _fsi.writeFileSync(localAbs, buf)
+              try { // readImage 落盘自清（快审③）：24h 前的临时图删除——防磁盘累积
+              const pdir = _pmi.join(bridgeHome, 'photos')
+              if (_fsi.existsSync(pdir)) for (const f2 of _fsi.readdirSync(pdir)) { if (f2.startsWith('readImage-')) { const fp2 = _pmi.join(pdir, f2); if (Date.now() - _fsi.statSync(fp2).mtimeMs > 24 * 3600 * 1000) _fsi.unlinkSync(fp2) } }
+            } catch { /* 清扫失败不打扰主流程 */ }
+            _fsi.writeFileSync(localAbs, buf)
             } else {
               return clampReceipt('readImage', { ok: false, note: '桥家未配置——直链图没地方落。' })
             }
@@ -1352,7 +1356,9 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         npx: process.execPath.replace(/node\.exe$/i, 'npx.cmd'),
         git: String(process.env.SHIHAI_GIT_PATH ?? '').trim(),
       }
-      if (!['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
+            // 2026-12-07 修（快审②）：角色感知——工人只给仓库族，全语言（powershell/python/curl/wget…）主控专属
+      const allowedExe = ctx?.agentRole ? ['git','npm','npx','node','tar'] : ['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code']
+      if (!allowedExe.includes(exe)) return clampReceipt('runCmd', { ok: false, note: (ctx?.agentRole ? '工人只许 git/npm/npx/node/tar' : '只许全语言白名单') + '——不许 ' + exe + '。' })
       try {
         const { execSync } = await import('node:child_process')
         const resolved = EXE_FALLBACK[exe]

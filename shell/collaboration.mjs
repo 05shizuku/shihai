@@ -203,7 +203,9 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     const id = String(runId ?? '').trim()
     const run = store.get(id)
     if (!run) throw new Error('协作批次不存在。')
+    // 2026-12-07 修（sub-49 高2）：recall 状态白名单——只许 completed/awaiting_lead（结论缺失场景）；failed/needs_attention 走 heal，失败闸不可被召回绕过
     if (active.has(id) || run.status === 'running') throw new Error('该批次仍在运行，不能召回。')
+    if (!['completed', 'awaiting_lead'].includes(run.status)) throw new Error(`当前批次状态 ${run.status} 不可召回——failed/needs_attention 请走自愈或人工处理（失败闸不可绕）。`)
     const wanted = (Array.isArray(roles) && roles.length ? roles : ['research', 'review']).filter((r) => r !== 'lead' && r !== 'heal')
     if (!wanted.length) throw new Error('召回角色列表为空。')
     const pending = runningChildTasks(run)

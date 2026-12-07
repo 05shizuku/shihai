@@ -76,18 +76,20 @@ function safeTestCommand(cmd) {
 /** 工具真正执行前的岗位二次授权；模型 schema 白名单之外，再约束命令与写入路径。 */
 export function agentToolGuard(roleId, name, args = {}) {
   const role = getAgentRole(roleId)
+    // 2026-12-07 修（sub-49 高1）：default deny—— roleId 不在六席位枚举内一律拒绝（原型链残余防线）
+    if (!role || !['lead', 'research', 'execute', 'test', 'review', 'heal'].includes(role.id)) return { ok: false, note: '未知岗位——工具拒绝（default deny）。' }
   if (!role || role.id === 'lead') return { ok: false, note: '当前任务没有可执行的子智能体岗位权限。' }
   const tool = String(name ?? '')
   // 所有协作岗位都不能通过读工具触碰私人账本、运行状态、日志、备份或密钥。
   if (['listDir', 'readFile', 'fileInfo'].includes(tool) && !safeRepoPath(args?.path)) {
     return { ok: false, note: '协作岗位不能读取数据、状态、日志、备份、凭证或密钥保护区，也不能使用路径穿越。' }
   }
-  if (role.readonly) {
-    const allowedRead = new Set(role.allowedTools ?? ['listDir', 'readFile', 'grepFiles', 'fileInfo'])
-    if (!allowedRead.has(tool) && !(tool === 'task_card' && String(args?.action ?? '') === 'list')) {
-      return { ok: false, note: `${role.name}岗位是只读角色，拒绝 ${tool || '未知工具'}。` }
-    }
+    // 2026-12-07 修（sub-49 高4）：allowedTools 全角色生效（不只 readonly）——test 岗曾借 readonly:false 跳过白名单
+  if (Array.isArray(role.allowedTools)) {
+        const allowedRead = new Set(role.allowedTools ?? ['listDir', 'readFile', 'grepFiles', 'fileInfo'])
+    if (!allowedRead.has(name) && !(name === 'task_card' && String((args ?? {}).action ?? '') === 'list')) return { ok: false, note: '岗位工具白名单不含 ' + (name || '未知工具') + '（全角色生效）。' }
   }
+  // 2026-12-07：readonly 分支已并入上方「allowedTools 全角色生效」（sub-49 高4 修复的收尾——白名单对只读角色同样覆盖）
   if (role.id === 'execute' && tool === 'runCmd' && !safeDiagnosticCommand(args?.cmd)) {
     return { ok: false, note: '执行岗位只允许 git status --short、git diff --check、git diff --stat 等只读诊断命令；测试命令交给测试岗位。' }
   }
@@ -110,7 +112,8 @@ export const HEAL_MAX_ATTEMPTS = 2
 
 export function getAgentRole(id) {
   const key = String(id ?? '').trim()
-  return AGENT_ROLES[key] ?? null
+  // 2026-12-07 修（审核舰队 sub-49 高1）：原型链绕过——getAgentRole("constructor") 曾返回 truthy，白名单全线失效
+  return Object.hasOwn(AGENT_ROLES, key) ? AGENT_ROLES[key] : null
 }
 
 export function normalizeCollaborationRoles(value) {
