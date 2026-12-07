@@ -55,7 +55,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
     return load().tasks
   }
 
-  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], targetSid = '', evidence = false, owner = '维护者' } = {}) {
+  function create({ subject, description = '', acceptance = '', scopePaths = [], forbidden = [], blockedBy = [], targetSid = '', evidence = false, owner = '维护者', sourceMid = '', sourceSid = '' } = {}) {
     if (!subject || !String(subject).trim()) throw new Error('subject 缺——任务卡要有目标（最小可执行单元的第一要素）。')
     const state = load()
     const id = `task-${state.nextId}`
@@ -71,6 +71,8 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       status: 'pending',
       owner,
       targetSid: String(targetSid ?? '').slice(0, 120), // v1.8.1 派给哪个会话（web 家族 sid；空=默认同伴册）
+      sourceMid: String(sourceMid ?? '').slice(0, 80), // 2026-12-07（superagent 领域借鉴）：源消息 mid——这张卡从哪句话开的（回话路由+审计）
+      sourceSid: String(sourceSid ?? '').slice(0, 120),
       evidence: evidence === true, // M-C-3 证据门禁标记（true=完成前必附报告+证据文件 SHA-256）
       blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String).slice(0, 10) : [],
       execution: null, // { startedAt, dispatched } —— 认领触发后记录（运行轨迹锚点）
@@ -115,6 +117,7 @@ export function createTaskboard({ shellDir, log = () => {}, now = () => Date.now
       if (patch.description != null) t.description = String(patch.description).slice(0, 4000)
       if (patch.acceptance != null) t.acceptance = String(patch.acceptance).slice(0, 2000)
       if (patch.targetSid != null) t.targetSid = String(patch.targetSid).slice(0, 120)
+      if (patch.waitingOn != null) t.waitingOn = String(patch.waitingOn).slice(0, 300) // 2026-12-07：等人什么（空串=清）——面板「需人优先」的数据源
       t.updatedAt = now()
       t.revision += 1
       save(state)
