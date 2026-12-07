@@ -901,6 +901,8 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
    */
   async function runTool(name, args, ctx = {}) {
     log('ARG-DIAG ' + String(name) + ': ' + JSON.stringify(args ?? null).slice(0, 800)) // 2026-12-07 临时诊断：参数丢失实案（task_card 缺 id/subject ×6）——看到真相再拆
+  const deny = /(^|[\\/])(\.git|node_modules|dist|build)([\\/]|$)/
+
   // 共享守卫（listDir/readFile/writeFile/appendFile 四件共用）
   const _path = await import('node:path')
   const guard = (raw) => {
