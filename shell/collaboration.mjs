@@ -133,6 +133,9 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
 
       const final = store.get(runId)
       const failed = Object.values(final.agents ?? {}).some((a) => ['failed', 'interrupted'].includes(a?.status))
+      // 2026-12-07 修（审查席 F1·主控 grep 核实成立）：空报告不得进 awaiting_lead——动作有结论无=没交付
+      const emptyReports = Object.entries(final.agents ?? {}).filter(([k, a]) => k !== 'lead' && a?.status === 'completed' && !String(a.report ?? '').trim())
+      const hasBlocker = failed || emptyReports.length > 0
       store.updateAgent(runId, 'lead', {
         status: failed ? 'needs_attention' : 'ready',
         finishedAt: now(),
@@ -142,7 +145,7 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
         status: failed ? 'needs_attention' : 'awaiting_lead',
         stage: failed ? 'needs_attention' : 'awaiting_lead',
         completedAt: now(),
-      }, { type: failed ? 'needs-attention' : 'ready-for-lead', summary: failed ? '有角色失败或中断，等待维护者检查后再继续。' : '协作阶段完成，等待主控汇总与最终验收。' })
+      }, { type: hasBlocker ? 'needs-attention' : 'ready-for-lead', summary: hasBlocker ? (failed ? '有角色失败或中断' : '有角色交了空报告（' + emptyReports.map(([k]) => k).join('、') + '）') + '，等待处理。' : '协作阶段完成，等待主控汇总与最终验收。' })
       // 2026-12-07 修（她的验收报告：「主智能体没有接收到团体的信息」）：批次终态聚合唤醒主会话——每批一次，不逐角色刷屏
       try { notifyLead?.(store.get(runId), { stage: failed ? 'needs_attention' : 'awaiting_lead', failed }) } catch (err) { log(`协作批次唤醒主会话失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
     } catch (err) {
@@ -219,6 +222,17 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
           if (rec.status !== 'completed') {
             store.update(id, { status: 'needs_attention', stage: 'needs_attention', completedAt: now() }, { type: 'recall-role-failed', summary: `召回的 ${roleId} 未正常完成，等待检查。` })
             return
+          }
+        }
+        // 2026-12-07 修（审查席 F2）：召回若含 execute（改了文件）——test/review 旧报告失效，强制重验后才能 awaiting_lead
+        if (wanted.includes('execute')) {
+          store.update(id, { status: 'running', stage: 'reverification' }, { type: 'reverification-start', summary: '召回含执行——启动独立测试与审查复核。' })
+          for (const roleId of ['test', 'review']) {
+            const rec2 = await runOne(id, roleId, `【重验要求】主控召回了执行角色，代码可能已变。基于当前真实文件重新测试/审查，输出结论文本（不要只跑动作）。\n\n【原始目标】\n${run.goal}`)
+            if (rec2.status !== 'completed') {
+              store.update(id, { status: 'needs_attention', stage: 'needs_attention', completedAt: now() }, { type: 'reverification-failed', summary: `重验的 ${roleId} 未正常完成。` })
+              return
+            }
           }
         }
         store.updateAgent(id, 'lead', { status: 'ready', finishedAt: now(), note: '召回角色已重交结论，等待主控验收。' }, { type: 'lead-ready', summary: '召回角色已重交结论。' })
