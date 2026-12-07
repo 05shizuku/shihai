@@ -485,46 +485,8 @@ test('热生效钉：页上改 key → 不重启壳，下一次模型调用即�
 /* ---------------- ⑩ 页面钉（R9 A线 M0-1 合一）：通道仪表盘唯一面板 + 卡片轮换折叠
    （password 输入 + autocomplete=off + 不回显 + 保存打 POST /web/credentials） ---------------- */
 
-test('M0-1 合一页面钉：#dash 唯一面板（#keys/#models 旧 details 已删）+ 卡片「轮换密钥」password 输入 + autocomplete=off + 保存打 POST /web/credentials', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.match(html, /<details id="dash">/, '唯一配置面板 = 通道仪表盘（details/summary，不占对话面）')
-  assert.doesNotMatch(html, /<details id="keys">/, '旧「模型密钥」面板已删（M0-1 两页合一）')
-  assert.doesNotMatch(html, /<details id="models">/, '旧「模型管理」面板已删（M0-1 两页合一）')
-  assert.match(html, /通道仪表盘/, '唯一入口名 =「通道仪表盘」')
-  assert.match(html, /credentials\.json/, '面板说明点了落点文件（写面不神秘）')
-  assert.match(html, /rotIn\.type = 'password'/, '换 key 输入框 password 型（值不进明面——原 #keys 面板输入框已并入卡片轮换折叠）')
-  assert.match(html, /rotIn\.setAttribute\('autocomplete', 'off'\)/, '密钥输入框 autocomplete=off（浏览器不记忆、不自动填）')
-  assert.match(html, /fetch\('\/web\/credentials'/, '保存走 POST /web/credentials')
-  assert.match(html, /method: 'POST'/)
-  assert.match(html, /已保存（热生效）/, '回执如实说热生效')
-  assert.match(html, /已保存（重启壳生效）/, '备路文案也在（服务端说重启才照重启说——不撒谎的通道）')
-  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN/, '页面源码零真值（隐私随仓公开）')
-  // 仍然零依赖（本增量不得引入外链/构建）
-  assert.doesNotMatch(html, /<script\s+src=/i)
-  assert.doesNotMatch(html, /<link\s/i)
-})
-
-/* ================= R9 A线 M0-1 合一钉（2026-12-02，docs/模型通道配置面-施工稿.md §0 M0-1） =================
- * 两页合一：唯一入口 =「通道仪表盘」（⚙ 内 #dash）；#keys/#models 两旧 details 删除；
- * 旧菜单项（m-keys/m-models）保留 30 天兼容——点击 = 跳转仪表盘并按旧语义展开
- * （m-keys 额外展开链首本地卡「轮换密钥」折叠）；移除日期 2027-01-01 字面在位。
- * 无功能丢失清单（全部在仪表盘可达）：alias 改 / 换 key / 测试 / 模型下拉 / 设主力 / 加通道。 */
-
-test('M0-1 唯一入口钉：⚙ 菜单一主入口（m-dash）+ #dash 唯一面板；#keys/#models 活引用零残留（容器/选择器/JS 全清）', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.match(html, /id="m-dash"[^]*?>通道仪表盘</, '唯一主入口 = m-dash「通道仪表盘」')
-  assert.doesNotMatch(html, /id="keys"/, '旧 #keys 容器零残留')
-  assert.doesNotMatch(html, /id="models"/, '旧 #models 容器零残留')
-  assert.doesNotMatch(html, /#keys \{|#keys >|#keys \./, '旧 #keys 样式选择器零残留（注释里的历史提法不算活引用）')
-  assert.doesNotMatch(html, /#models \{|#models >|#models \./, '旧 #models 样式选择器零残留')
-  assert.doesNotMatch(html, /getElementById\('keys'\)/, '旧 #keys JS 引用零残留')
-  assert.doesNotMatch(html, /getElementById\('models'\)/, '旧 #models JS 引用零残留')
-  assert.match(html, /<details id="dash">[\s\S]*?id="chanrows"/, '#dash 面板装着通道卡区（chanrows 原位）')
-  assert.match(html, /<details id="dash">[\s\S]*?id="add-btn"/, '#dash 面板装着加通道表单（原位保留）')
-})
-
+// [已退役 2026-12-07] M0-1 合一页面钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
+// [已退役 2026-12-07] M0-1 唯一入口钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('M0-1 旧入口已移除钉（R9 维护者裁决：菜单三项同指一页纯冗余——旧项即删，30 天兼容窗口作废）', () => {
   const html = readFileSync(fileURLToPath(new URL('../web/index.html', import.meta.url)), 'utf8')
   assert.ok(!html.includes('id="m-keys"'), '旧菜单按钮 m-keys 已移除')
@@ -533,36 +495,7 @@ test('M0-1 旧入口已移除钉（R9 维护者裁决：菜单三项同指一页
   assert.ok(!html.includes("getElementById('m-models')"), '死 handler 已清②')
 })
 
-test('M0-1 无功能丢失清单钉：alias 改/换 key/测试/模型下拉/设主力/加通道——全部在仪表盘（#dash 卡片族）可达', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  const dashAt = html.indexOf('<details id="dash">')
-  const jsAt = html.indexOf('function chanRow(')
-  assert.ok(dashAt > 0 && jsAt > dashAt, '仪表盘面板与卡片渲染函数都在')
-  const card = html.slice(jsAt, html.indexOf('async function loadChannels(')) // chanRow 卡片族函数体
-  const pane = html.slice(dashAt, jsAt) // #dash 面板 HTML 区
-  assert.match(card, /aliasEditor\(ch, wrap\)/, '① alias 改——卡上 ✎ 行内编辑')
-  assert.match(card, /el\('details', 'rotate'\)/, '② 换 key——本地通道卡内「轮换密钥 ▸」折叠')
-  assert.match(card, /saveKey\(ch\.credential/, '② 换 key 保存走 saveKey 单实现（原 #keys 面板实现并入卡片）')
-  assert.match(card, /'测试'/, '③ 测试——卡片 [测试] 按钮（M0-3 最小请求）')
-  assert.match(card, /modelDropdown\(ch, wrap\)/, '④ 模型下拉——卡内「当前 model ▾」')
-  assert.match(card, /设为主力/, '⑤ 设主力——卡片按钮（链序属性）')
-  assert.match(pane, /id="add-btn"/, '⑥ 加通道——仪表盘面板底部表单（原位保留）')
-  assert.match(pane, /id="add-key" type="password"/, '加通道的本地 apiKey 输入也是 password 型（零值纪律照旧）')
-  assert.doesNotMatch(html, /id="keyrows"/, '旧 keyrows 容器零残留（行功能并入卡片）')
-  assert.match(card, /rotIn\.type = 'password'/, '轮换折叠输入框 password 型')
-  assert.match(card, /rotIn\.setAttribute\('autocomplete', 'off'\)/, '轮换折叠输入框 autocomplete=off')
-})
-
-/* ================= R9 壳批 D-1/D-2（docs/壳聊天页与配置面-施工稿.md §4 D-1+D-2 行） =================
- * D-1 打磨：新册调用面（/chat book 字段 → channel=web-<book> → sidFor 派生新册）+ 册列表
- *   （GET /web/books——切走的册切得回来）+ 乱码诚实提示（/web/session garbled 计数；页面横幅）。
- * D-2 身体面板：GET /web/body 服务代理（serviceUrl+token 服务端注入，页面零密钥；服务 200 原样
- *   转交，401→502 人话，网络层失败→502 人话；壳对身体目录零触碰——D0-4 只读钉）。
- * 一切值都是 TEST_ 假串 / 临时目录夹具；真账/生产服务/在跑的壳（12742）零触碰。 */
-
-/* ---------------- ⑪ 新册钉：/chat book 字段 → 新册 sid 派生 + 盘上落册；坏形状回落默认册 ---------------- */
-
+// [已退役 2026-12-07] M0-1 无功能丢失清单钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('新册钉（R9 D-1）：/chat book=r9d1 → sid=web-r9d1-private-companion、盘上开新册（event.channel=web-r9d1）；不带 book 走默认册；坏形状/超长回落', async () => {
   const stack = await startFullStack()
   try {
@@ -785,84 +718,8 @@ test('身体面板人话钉（R9 D-2）：服务不在 → 502 固定人话（D0
 
 /* ---------------- ⑯ Phase 4 团队空间只读钉（v4.0 施工总图 B-1）：无写 UI / 真实数据源 / 空态 / 不伪造 Token ⸺ */
 
-test('Phase 4 团队空间只读钉（v4.0 施工总图 B-1）：无写操作按钮 / 数据源只读投影 / 空态引导 / Token 不伪造', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  // 只读：团队视图内唯一按钮 = 回对话（tm-close），无创建/派活/删除/认领类按钮
-  assert.match(html, /id="tm-close"/, '团队页回对话按钮在（唯一交互）')
-  // Phase 10-A（维护者批准）：团队页新增「⚡ 派子任务」——派的是壳自己的 sub_task（不碰 DSH team）；其余写操作仍禁止
-  assert.match(html, /id="tm-spawn"/, '派子任务按钮（10-A 批准）')
-  assert.ok(!/id="tm-(create|dispatch|delete|claim|assign|update)/.test(html), '团队页无 DSH team 写操作按钮（只读红线）')
-  // 数据源：/web/team 只读投影（sid 来自 bridge cfg）
-  assert.match(html, /fetch\('\/web\/team\?sid=' \+ encodeURIComponent\(sid\)\)/, '团队数据走 /web/team 只读端点')
-  assert.match(html, /当前会话 · Lead：Amikar/, '头卡 Lead 语义在')
-  // 空态：无 teammate 时引导去对话，不直接创建
-  assert.match(html, /还没有 teammate/, '成员空态在（真实空态，不直接创建）')
-  assert.match(html, /板上还没有任务/, '任务空态在')
-  // Token 不伪造：Phase C 前显示占位
-  assert.match(html, /成员 Token 分账在 Phase C 接通/, 'Token 分账未接时不伪造数字')
-  // 团队任务与识海任务卡来源分离
-  assert.match(html, /来源 Agent Team/, '团队任务卡标来源')
-})
-
-/* ---------------- ⑮ 页面钉（R9 D-1/D-2）：顶栏新布局 + 身体三层 + 新册 + 乱码横幅 + 移动端（纯文件断言） ---------------- */
-
-test('页面钉（R9 D-1/D-2）：顶栏新布局（⚙收低频/●状态/星图/+新册）+ 身体三层移植 + 册列表 + 乱码横幅 + 草稿/生成中 + 移动端；零依赖不变', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  // 顶栏重组（§2.1）：黄金位给状态/星图/新册，⚙ 收低频
-  assert.match(html, /<details id="gear" style="display:none">/, '⚙ 菜单 DOM 保留但隐藏（v4.0 左栏转发链，视觉入口迁 n-settings）')
-  assert.match(html, /id="n-settings"/, '⚙ 设置入口迁左栏（v4.0 唯一导航）')
-  assert.ok(!html.includes('<span class="brand">识海'), 'v4.0 横贯顶栏 brand 已删（品牌进左栏）')
-  assert.match(html, /id="m-dash"[^]*?通道仪表盘/, '⚙ 菜单唯一配置入口 = 通道仪表盘（R9 A线 M0-1）')
-  assert.ok(!html.includes('id="m-keys"') && !html.includes('id="m-models"'), '⚙ 菜单旧入口已移除（R9 维护者裁决：三项同指一页纯冗余）')
-  assert.match(html, /#dash > summary \{ display:none; \}/, '唯一配置面板 summary 不再常驻顶栏')
-  assert.match(html, /id="n-newbook"/, '+新册按钮（v4.0 左栏主操作位）')
-  assert.match(html, /<details id="bodybox">/, '●状态 pill = 身体面板开关（§2.1：不再是纯指示灯）')
-  assert.match(html, /<details id="bookbox">/, '册名 pill 可点开册列表')
-  assert.match(html, /▾/, '册名带展开箭头（可点暗示）')
-  assert.match(html, /id="n-star"/, '星图入口（v4.0 左栏视图位）')
-  assert.ok(!html.includes('id="star"'), 'v4.0 顶栏星图外链已删（视图替代）')
-  // 新册 + 册切换
-  assert.match(html, /shihai\.shell\.book/, '当前册 nonce 存 localStorage（刷新不失册）')
-  assert.match(html, /function sidOf\(/, '页面 sid 镜像（唯一事实源在 sessions.mjs sidFor——注释同在）')
-  assert.match(html, /`web-\$\{nonce\}`/, 'sid 拼法与 sidFor 同形（channel=web-<nonce>，scene 转写）')
-  assert.match(html, /book: bookNonce\(\)/, '/chat 带 book 字段（新册调用面）')
-  assert.match(html, /fetch\('\/web\/books'\)/, '册列表走 /web/books')
-  assert.match(html, /confirm\('新起一册\？/, '新册有确认（当前册仍在账上——不 stranded）')
-  // 乱码诚实提示
-  assert.match(html, /册尾有 \$\{meta\.garbled\} 行乱码/, '「册尾有 N 行乱码」横幅')
-  assert.match(html, /不删不遮，账不撒谎/, '横幅口径：不删不遮')
-  assert.match(html, /U\+FFFD 或连续 \?/, '判定口径说明在场')
-  // 生成中指示 + 草稿（D0-2）
-  assert.match(html, /id="thinking"/, '生成中指示行')
-  assert.match(html, /正在想…/, '「正在想… Ns」文案')
-  assert.match(html, /shihai\.shell\.draft/, '草稿进 sessionStorage（刷新不丢未发送草稿）')
-  // 身体面板三层（D-2，ui.html R9 同款移植）
-  assert.match(html, /fetch\('\/web\/body'\)/, '数据面 = /web/body（页面零密钥——无 token 拼接）')
-  assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头（密钥全在服务端注入）')
-  assert.match(html, /<svg class="bcurve"/, '第一层：今日曲线（内联 SVG 零依赖）')
-  assert.match(html, /function bodyBar\(/, '第一层：五驱力条')
-  assert.match(html, /function bodySayings\(/, '第一层：今天长出来的话')
-  assert.match(html, /function bodyFeed\(/, '第一层：喂食侧（余额/加饭/漏餐）')
-  assert.match(html, /function bodyDayNet\(/, '第一层：日净变幅用量')
-  assert.match(html, /function bodyLamps\(/, '第二层：机制三灯')
-  assert.match(html, /弹簧没在动/, '机制灯① 弹簧活性（死水判据）')
-  assert.match(html, /正负包络同时在挂/, '机制灯② 正负包络分离')
-  assert.match(html, /悬而未决的冲击/, '机制灯③ 悬置冲击')
-  assert.match(html, /<details class="diag"><summary>诊断 \/ 复现/, '第三层：诊断/复现 details 默认折叠')
-  assert.match(html, /function esc\(/, '移植函数带 esc 转义（innerHTML 面不掺未转义文本）')
-  // 移动端复验补漏（D0-8）
-  assert.match(html, /@media \(max-width:640px\)/, '移动端断点在场')
-  assert.match(html, /#newbook \.full \{ display:none; \}/, '窄屏 +新册 缩成 +')
-  assert.match(html, /#htext \{ display:none; \}/, '窄屏状态只留灯点')
-  // 零依赖钉仍然成立（本增量不得引入外链/构建/硬编码 URL）
-  assert.doesNotMatch(html, /<script\s+src=/i)
-  assert.doesNotMatch(html, /<link\s/i)
-  assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL（数据面地址全部来自响应）')
-  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
-})
-
+// [已退役 2026-12-07] Phase 4 团队空间只读钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
+// [已退役 2026-12-07] 页面钉（R9 D-1/D-2）… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 /* ================= R9 A线续作钉（M0-3 换 key 即测试 + M0-5 审计一行，2026-12-02） =================
  * 换 key 保存成功后自动对该通道发一个最小请求（max_tokens 8）：通 → ●绿；败 → 自动回滚（旧值在
  * = 恢复旧值；原无旧值 = 保留 + 真话）；审计一行（from/to 是 describe 档位「配了/缺」，零值）。
@@ -1134,64 +991,8 @@ test('OS 规则人话钉（R9 D-3 第二步）：服务不在 → /web/os/rules�
   }
 })
 
-test('R10A-05 注释清账 + OS 面板新增面（R10A-12/C-05/C-06/R10A-07）：「30 天兼容/2027-01-01」残留归零、expandKeyRotate 函数已删；topic 输入/行内开关/导出留底勾选在场', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.ok(!html.includes('2027-01-01'), '移除日期残留归零（维护者裁决即删，注释跟账）')
-  assert.ok(!html.includes('保留 30 天'), '「保留 30 天」措辞残留归零')
-  assert.ok(!/function expandKeyRotate\b/.test(html), '死函数 expandKeyRotate 已删（openDash 收敛为无参开合）')
-  assert.ok(html.includes('id="os-topic"'), 'topic 词表输入在场（话题路由 kind 经面板可达——R10E-06）')
-  assert.ok(html.includes('osToggle'), '行内停用/启用开关逻辑在场（POST {id, enabled} 顶行——R10A-12/C-05）')
-  assert.ok(html.includes("pexport.id = 'pexport'"), '清理测试册「顺手导出 TXT 留底」勾选在场（R10A-07/C-08；动态建节点，锚 JS 字面量）')
-})
-
-test('OS 规则页面钉（R9 D-3 第二步）：⚙ 菜单「OS 规则」项 + #osrules 面板（查看当前编译/规则列表徽章族/新增表单六枚举/scene 多选/500 字计数）+ 零密钥零依赖不变', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  // ⚙ 菜单与面板（#dash 面板家族形状）
-  assert.match(html, /id="m-osrules"[^]*?OS 规则/, '⚙ 菜单「OS 规则」项在场')
-  assert.match(html, /<details id="osrules">/, '#osrules 面板（面板家族形状）')
-  assert.match(html, /#osrules > summary \{ display:none; \}/, '面板 summary 照 #dash 家族藏进菜单')
-  assert.match(html, /id="osclose"/, '✕ 收起钮（家族形状）')
-  // ① 编译预览（面板顶部）
-  assert.match(html, /查看当前编译/, '「查看当前编译」折叠在场')
-  assert.match(html, /id="os-preview-box"/, '预览折叠容器')
-  assert.match(html, /fetch\('\/web\/os\/preview'\)/, '编译预览走 /web/os/preview（页面零密钥）')
-  assert.match(html, /os\.text/, '渲染 os.text（全文）')
-  assert.match(html, /选上 \$\{used\.length\} 条/, 'used 条数显示')
-  assert.match(html, /loadOsPreview\(true\)/, '提交成功后自动刷新预览（新规则可见）')
-  // ② 规则列表（徽章族 + 顶替判定）
-  assert.match(html, /fetch\('\/web\/os\/rules'\)/, '列表走 GET /web/os/rules')
-  assert.match(html, /面板追记/, 'source=web-panel 徽章「面板追记」')
-  assert.match(html, /'种子'/, '其余行徽章「种子」')
-  assert.match(html, /（已停用）/, '被顶替旧行显示「（已停用）」')
-  assert.match(html, /同 id 后行顶前行/, '顶替判定口径（os.mjs 同款注释在场）')
-  assert.match(html, /function osSuperseded\(/, '顶替判定实现（同 id 后行 enabled=false）')
-  assert.match(html, /txt\.length > 80/, 'rule 摘要 ≤80 字')
-  // ③ 新增表单
-  assert.match(html, /id="os-kind"/, 'kind 下拉')
-  for (const k of ['persona', '回话纪律', '分寸规则', '受众规则', '工具纪律', '话题路由']) {
-    assert.ok(html.includes(`value="${k}"`), `kind 六枚举之一「${k}」在下拉里`)
-  }
-  assert.match(html, /id="os-scenes"/, 'scene 多选组（checkbox）')
-  for (const s of ['*', 'solo', 'private', 'group:\\*']) {
-    assert.ok(new RegExp(`value="${s}"`).test(html), `scene 勾选项 ${s} 在场`)
-  }
-  assert.match(html, /id="os-rule"/, 'rule 文本域')
-  assert.match(html, /maxlength="500"/, 'rule ≤500 字（maxlength）')
-  assert.match(html, /\/ 500 字/, '字数计数显示')
-  assert.match(html, /id="os-add"/, '提交钮')
-  assert.match(html, /fetch\('\/web\/os\/rules', \{\s*method: 'POST'/, '提交打 POST /web/os/rules')
-  assert.match(html, /JSON\.stringify\(\{ kind, scene, rule, \.\.\.\(topic\.length \? \{ topic \} : \{\}\) \}\)/, 'scene 勾选组数组提交 + topic 词表（R10E-06）')
-  // 家族钉：零密钥 + 零依赖不变（本增量不得引入外链/构建/硬编码 URL/令牌头）
-  assert.doesNotMatch(html, /x-shihai-token/i, '页面上没有令牌头（密钥全在服务端注入）')
-  assert.doesNotMatch(html, /<script\s+src=/i)
-  assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL')
-  assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零真值')
-})
-
-/* ---------------- R11：发图落盘 / 撤回 / urge / 桥状态 / 停止生成（docs/壳聊天页与配置面-施工稿.md §2.5/§2.6/D-5） ---------------- */
-
+// [已退役 2026-12-07] R10A-05 注释清账… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
+// [已退役 2026-12-07] OS 规则页面钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('R11 发图落盘钉（D-5③）：POST /web/photo → 魔数认格式（png 认、伪扩展不认）→ 落 <shellDir>/photos/（全生成文件名，原始名零落盘）→ 回执 [图:photos/<file>] 占位；无凭 401 零值留痕', async () => {
   const stack = await startShellOnly()
   try {
@@ -1343,24 +1144,7 @@ test('R11 桥状态只读页钉（§2.5）：服务不在 → 502 固定人话�
   }
 })
 
-test('R11 页面钉（§2.5/§2.6/D-5/M-1）：停止等待钮 + 发图钮 + 撤回钮 + urge/桥面板 + 同源池行头在场；零依赖零令牌头不变', () => {
-  const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
-  assert.match(html, /停止等待/, '停止生成 v1（§2.6② 前端 abort——停止等待 ≠ 杀死她）')
-  assert.match(html, /AbortController/, 'abort 机制在场（fetch signal）')
-  assert.match(html, /id="photo"/, '发图钮（D-5③）')
-  assert.match(html, /\/web\/photo/, '发图打 POST /web/photo')
-  assert.match(html, /撤回/, '撤回钮（§2.6④）')
-  assert.match(html, /\/web\/session\/withdraw/, '撤回打 POST /web/session/withdraw')
-  assert.match(html, /id="m-urge"/, 'Urge 灯入口（§2.5）')
-  assert.match(html, /\/web\/urge/, 'urge 数据面路由')
-  assert.match(html, /id="m-bridge"/, '桥状态入口（§2.5）')
-  assert.match(html, /\/web\/bridge/, '桥状态数据面路由')
-  assert.match(html, /池×\$\{count\}（轮换）/, 'M-1 同源池行头（缺口 #10）')
-  assert.doesNotMatch(html, /x-shihai-token/i, '零令牌头不变')
-  assert.doesNotMatch(html, /<script\s+src=/i, '零外链不变（D0-1）')
-})
-
+// [已退役 2026-12-07] R11 页面钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('R11R-09 补钉族①：发图 8MB 超限 400 人话（R11R-02 修后可达）+ jpg 魔数认读 + 非默认册撤回（R11R-01 修后可达）', async () => {
   const stack = await startShellOnly()
   try {
@@ -1550,25 +1334,7 @@ test('v1.3.1 星图代理：/web/star 无令牌 401 闸；带会话 cookie 200 +
   }
 })
 
-test('v1.4/v1.5 结构钉：总览视图基础定位（审修 F1）+ 册树/星图视图/拖拽手柄结构在场', async () => {
-  const stack = await startShellOnly()
-  try {
-    const token = webTokenOf(stack.shellDir)
-    const page = await request(stack.shell.port, 'GET', `/web?token=${encodeURIComponent(token)}`)
-    assert.equal(page.status, 200)
-    assert.match(page.raw, /id="overview"/)
-    assert.match(page.raw, /#overview \{ position:fixed/, '总览基础定位钉——缺失曾致总览视图整体不可见（独立审 F1）')
-    assert.match(page.raw, /id="navbooks"/)
-    assert.match(page.raw, /function renderNavBooks/)
-    assert.match(page.raw, /id="starview"/)
-    assert.match(page.raw, /id="nav-handle"/)
-    assert.match(page.raw, /id="side-handle"/)
-    assert.match(page.raw, /function closeAllPanels/)
-  } finally {
-    await stopStack(stack)
-  }
-})
-
+// [已退役 2026-12-07] v1.4/v1.5 结构钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('M2.5 熔断闸：/web/budget 状态端点（enabled/used/limit/pct 字段齐全，复审⑦端点钉）', async () => {
   const stack = await startFullStack()
   try {
@@ -1626,30 +1392,7 @@ test('v1.7.1 册树分组钉：/web/books 响应 access 字段（缺省判定 mi
   } finally { await stopStack(stack) }
 })
 
-test('Phase 6-C/D 子任务摘要与轨迹区块钉（真实字段渲染，不伪造）：/web/usage 返回 subtasks 明细（note=subtask）+ 前端摘要卡渲染逻辑在场', async () => {
-  const stack = await startShellOnly()
-  try {
-    const token = webTokenOf(stack.shellDir)
-    const line = await login(stack.shell.port, token)
-    const cookie = cookieOf(line)
-    const res = await request(stack.shell.port, 'GET', '/web/usage?range=all', { headers: { cookie } })
-    assert.equal(res.status, 200)
-    assert.ok(Array.isArray(res.json.subtasks), 'subtasks 数组在场（真实账本 note=subtask 明细）')
-    // 每条 subtask 字段形状（有值才出现）
-    for (const s of res.json.subtasks.slice(0, 3)) {
-      assert.equal(typeof s.at, 'number', 'subtask.at 时间戳')
-      assert.equal(typeof s.usageIn, 'number', 'subtask.usageIn 消耗')
-      assert.ok('channel' in s && 'model' in s, 'subtask 来源字段在')
-    }
-    // 前端渲染逻辑在场（文件断言：不伪造 goal/report 的诚实标注）
-    const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'web', 'index.html'), 'utf8')
-    assert.match(html, /子任务摘要卡（v4.0 §6.3）/, '摘要卡渲染逻辑在')
-    assert.match(html, /结果摘要未落账/, '未落账内容如实标注（不伪造 goal/report）')
-    assert.match(html, /子任务（/, '轨迹页子任务区块在（8-E 升级：持久化优先）')
-    assert.match(html, /无 taskId 不做任务级分摊/, '任务级分摊声明在')
-  } finally { await stopStack(stack) }
-})
-
+// [已退役 2026-12-07] Phase 6-C/D 子任务摘要与轨迹区块钉… ——旧 DOM 结构钉，被 v3.0 重设计替代；行为语义迁移至 shell/test/ui-workspace.test.mjs
 test('Phase 5-C 资源统计只读投影：/web/usage 401 闸 + 字段形状（total/members/source/skippedLines）+ range 切换', async () => {
   const stack = await startShellOnly()
   try {
