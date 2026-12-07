@@ -20,7 +20,7 @@ import { ChannelError } from './model-channel.mjs'
 export const SUBLOOP_DEFAULTS = { maxRounds: 6, maxRoundsLimit: 12 }
 
 // 只读白名单（维护者实测暴露的 readonly 缺陷修复）：readonly 放行读类，写/执行类不进场
-const READONLY_ALLOW = new Set(['look', 'readDoc', 'winRead', 'recall', 'sub_status', 'listDir', 'readFile']) // 2026-12-07：新文件读类进白名单（冷审核要读得了文件；writeFile 仍禁止）
+const READONLY_ALLOW = new Set(['look', 'readDoc', 'winRead', 'recall', 'sub_status', 'listDir', 'readFile', 'grepFiles', 'fileInfo']) // 2026-12-07：新文件读类进白名单（冷审核要读得了文件；writeFile 仍禁止）
 
 /**
  * runSubLoop({ channel, budgetGate, tools, systemText, userText, maxRounds, readonly, log, now })
@@ -37,6 +37,8 @@ export async function runSubLoop({
   userText = '',
   maxRounds = SUBLOOP_DEFAULTS.maxRounds,
   readonly = false,
+  allowedTools = null, // 角色工具白名单；除 readonly 外，用于测试角色的受限执行面
+  toolGuard = null, // 岗位二次授权：命令与写入路径在工具真正执行前检查
   subtaskId = '', // Phase 8-D：当前子任务身份（usage 关联用——可证明时落账）
   onRecord = null, // M-C 复审缺口修复：子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——不落则重启回放低估当日用量
   depth = 0, // M-C 复审 F2-①：嵌套深度（0=她派的小弟；≥1=小弟的小弟——被 tools.sub_task 分支拒绝，防失控递归）
@@ -52,9 +54,11 @@ export async function runSubLoop({
   // 维护者实测实锤修：channel.call 的 tools 参数是 **模型 schema 数组**（不是 createTools 实例）——
   // 此前直接传实例，模型看不到工具清单 → toolCalls 恒 0（子智能体只能空谈）。readonly 时只给读类 schema。
   const allSchema = tools && typeof tools.listTools === 'function' ? tools.listTools() : Array.isArray(tools) ? tools : []
+  const allowed = Array.isArray(allowedTools) ? new Set(allowedTools.map((x) => String(x))) : null
+  const roleFiltered = allowed ? allSchema.filter((s) => allowed.has(String(s?.name ?? ''))) : allSchema
   const toolSchema = readonly
-    ? allSchema.filter((s) => READONLY_ALLOW.has(s?.name) || s?.name === 'task_card')
-    : allSchema
+    ? roleFiltered.filter((s) => READONLY_ALLOW.has(s?.name) || s?.name === 'task_card')
+    : roleFiltered
   const system = String(systemText ?? '').trim()
   const usageTotal = { input: 0, output: 0 }
   let toolCallCount = 0
@@ -99,18 +103,22 @@ export async function runSubLoop({
       toolCallCount += 1
       let receipt
       if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
-      else if (readonly) {
-        // 维护者实测实锤修：readonly 只拒写/执行类，读类放行（此前全拒→子智能体连文件都读不了）
-        const nm = String(tc?.name ?? '')
-        const isRead = READONLY_ALLOW.has(nm) || (nm === 'task_card' && String(tc?.args?.action ?? '') === 'list')
-        if (isRead) {
-          try { receipt = await tools.runTool(nm, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
-        } else {
-          receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）；读类可用：' + [...READONLY_ALLOW].join('/') }
-        }
-      }
       else {
-        try { receipt = await tools.runTool(tc.name, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
+        const nm = String(tc?.name ?? '')
+        const allowedByRole = !allowed || allowed.has(nm)
+        const isRead = READONLY_ALLOW.has(nm) || (nm === 'task_card' && String(tc?.args?.action ?? '') === 'list')
+        if (!allowedByRole) {
+          receipt = { ok: false, note: '当前角色的工具权限不包含 ' + (nm || '未知工具') + '；请按岗位权限完成任务并如实报告。' }
+        } else if (readonly && !isRead) {
+          receipt = { ok: false, note: '只读子循环（冷上下文审核模式）——写/执行类工具不进场（真话）；读类可用：' + [...READONLY_ALLOW].join('/') }
+        } else {
+          const policy = typeof toolGuard === 'function' ? toolGuard(nm, tc.args ?? {}) : { ok: true }
+          if (!policy || policy.ok === false) {
+            receipt = { ok: false, note: String(policy?.note ?? '岗位工具策略拒绝了这次调用。').slice(0, 500) }
+          } else {
+            try { receipt = await tools.runTool(nm, tc.args ?? {}, { subDepth: depth + 1 }) } catch (err) { receipt = { ok: false, note: `工具失败：${String(err?.message ?? err).slice(0, 120)}` } }
+          }
+        }
       }
       // 2026-12-07 修（真根因）：wire 转换只认 role='tool_result'——此前 push 'tool' 落进兜底分支变 user 消息
       // → assistant(tool_calls) 后没有 tool 响应 → API 判「must be followed by tool messages」

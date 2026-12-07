@@ -1,0 +1,267 @@
+/**
+ * shell/collaboration.mjs —— Amikar 分阶段多智能体协作编排。
+ * 阶段：调研（只读）→ 执行（受控写）→ 测试 + 审查（并行）→ 主控汇总。
+ * 自愈不自动写盘；必须由维护者单独触发，最多两次。
+ * 每个 worker 都走 tools 的 sub_task async 分支，因此复用 subtasks.json、usage.jsonl、预算闸和完成总线。
+ */
+import { getAgentRole, normalizeCollaborationRoles, publicAgentRoles, HEAL_MAX_ATTEMPTS } from './agent-roles.mjs'
+
+const TERMINAL = new Set(['completed', 'failed', 'interrupted'])
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function reportOf(rec) {
+  if (!rec) return ''
+  if (rec.status === 'completed') return String(rec.report ?? '')
+  return `子任务 ${rec.id ?? ''} 状态=${rec.status ?? '未知'}；${rec.error ?? rec.note ?? '没有报告。'}`
+}
+
+export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, log = () => {}, now = () => Date.now(), pollMs = 700, maxWaitMs = 35 * 60_000 } = {}) {
+  if (!store || !subtaskStore || typeof dispatchSubtask !== 'function') throw new Error('协作编排器缺少 store / subtaskStore / dispatchSubtask。')
+  const active = new Map()
+
+  async function dispatchRole(runId, roleId, { context = '', goal = '', sid = '' } = {}) {
+    const role = getAgentRole(roleId)
+    if (!role || role.id === 'lead') throw new Error(`不允许派发这个角色：${roleId}`)
+    store.updateAgent(runId, roleId, { status: 'running', startedAt: now(), error: '', report: '' }, { type: 'agent-start', summary: `${role.name} 开始工作。`, extra: { role: roleId } })
+    const prompt = [
+      `【协作目标】\n${goal || store.get(runId)?.goal || ''}`,
+      `【你的岗位】${role.title}\n${role.mission}`,
+      '【协作协议】只处理分配给你的职责；不要假设其他角色已完成；把可复核证据和未解决问题交回主控。不得伪造工具执行、文件修改或测试结果。',
+    ].join('\n\n')
+    try {
+      const receipt = await dispatchSubtask({
+        goal: prompt,
+        context: String(context ?? '').slice(0, 12000),
+        readonly: role.readonly,
+        maxRounds: 8,
+        sid,
+        mode: 'async',
+        agentRole: roleId,
+        collaborationId: runId,
+      })
+      if (!receipt || receipt.ok === false || !receipt.taskId) {
+        const note = String(receipt?.note ?? '子任务派发没有返回 taskId。').slice(0, 500)
+        store.finishAgent(runId, roleId, { status: 'failed', error: note, finishedAt: now() })
+        throw new Error(`${role.name} 派发失败：${note}`)
+      }
+      store.addAgentTask(runId, roleId, String(receipt.taskId), 'running')
+      return String(receipt.taskId)
+    } catch (err) {
+      const note = String(err?.message ?? err).slice(0, 500)
+      const latest = store.get(runId)?.agents?.[roleId]
+      if (latest?.status === 'running') store.finishAgent(runId, roleId, { status: 'failed', error: note, finishedAt: now() })
+      throw err
+    }
+  }
+
+  async function waitRole(runId, roleId, taskId) {
+    const started = now()
+    while (now() - started < maxWaitMs) {
+      const rec = subtaskStore.get(taskId)
+      if (rec && TERMINAL.has(String(rec.status))) {
+        store.finishAgent(runId, roleId, {
+          status: rec.status,
+          report: rec.report ?? '',
+          error: rec.error ?? rec.note ?? '',
+          taskId,
+          finishedAt: rec.completedAt ?? rec.updatedAt ?? now(),
+        })
+        return rec
+      }
+      await sleep(pollMs)
+    }
+    const error = `等待子任务超时（${Math.round(maxWaitMs / 60000)} 分钟）；子任务可能仍在后台运行，请查看委派执行页。`
+    store.finishAgent(runId, roleId, { status: 'interrupted', error, taskId, finishedAt: now() })
+    return { id: taskId, status: 'interrupted', error }
+  }
+
+  function runningChildTasks(run) {
+    const pending = []
+    for (const [roleId, agent] of Object.entries(run?.agents ?? {})) {
+      if (roleId === 'lead') continue
+      const ids = [...new Set([...(Array.isArray(agent?.taskIds) ? agent.taskIds : []), agent?.taskId].filter(Boolean))]
+      for (const taskId of ids) {
+        const rec = subtaskStore.get?.(taskId)
+        if (rec?.status === 'running' || (agent?.status === 'running' && !rec)) pending.push({ role: roleId, taskId })
+      }
+    }
+    return pending
+  }
+
+  async function runOne(runId, roleId, context = '') {
+    const run = store.get(runId)
+    const taskId = await dispatchRole(runId, roleId, { context, goal: run.goal, sid: run.sid })
+    return await waitRole(runId, roleId, taskId)
+  }
+
+  async function runPipeline(runId) {
+    const run = store.get(runId)
+    const selected = new Set(run.roles)
+    const outputs = []
+    try {
+      store.update(runId, { stage: 'research' }, { type: 'stage', summary: '阶段一：调研。' })
+      if (selected.has('research')) {
+        const rec = await runOne(runId, 'research')
+        outputs.push(`【调研报告】\n${reportOf(rec)}`)
+        if (rec.status !== 'completed') throw new Error('调研阶段没有正常完成，后续写操作已停止。')
+      }
+
+      if (selected.has('execute')) {
+        store.update(runId, { stage: 'execute' }, { type: 'stage', summary: '阶段二：执行。' })
+        const rec = await runOne(runId, 'execute', outputs.join('\n\n'))
+        outputs.push(`【执行报告】\n${reportOf(rec)}`)
+        if (rec.status !== 'completed') throw new Error('执行阶段没有正常完成，后续验证仍需人工检查。')
+      }
+
+      const verifyRoles = ['test', 'review'].filter((id) => selected.has(id))
+      if (verifyRoles.length) {
+        store.update(runId, { stage: 'verification' }, { type: 'stage', summary: '阶段三：测试与审查并行。' })
+        const dispatchResults = await Promise.all(verifyRoles.map(async (roleId) => {
+          try {
+            const taskId = await dispatchRole(runId, roleId, { context: outputs.join('\n\n'), goal: run.goal, sid: run.sid })
+            return { roleId, taskId }
+          } catch (err) {
+            return { roleId, error: String(err?.message ?? err).slice(0, 500) }
+          }
+        }))
+        const results = await Promise.all(dispatchResults.map(async ({ roleId, taskId, error }) => {
+          if (error) return { roleId, rec: { id: '', status: 'failed', error } }
+          return { roleId, rec: await waitRole(runId, roleId, taskId) }
+        }))
+        for (const { roleId, rec } of results) outputs.push(`【${getAgentRole(roleId).name}报告】\n${reportOf(rec)}`)
+      }
+
+      const final = store.get(runId)
+      const failed = Object.values(final.agents ?? {}).some((a) => ['failed', 'interrupted'].includes(a?.status))
+      store.updateAgent(runId, 'lead', {
+        status: failed ? 'needs_attention' : 'ready',
+        finishedAt: now(),
+        note: failed ? '有角色未正常完成，等待检查。' : '各阶段已结束，等待主控汇总与最终验收。',
+      }, { type: 'lead-ready', summary: failed ? '主控收到异常结果，准备检查。' : '主控收到全部角色报告，准备验收。' })
+      store.update(runId, {
+        status: failed ? 'needs_attention' : 'awaiting_lead',
+        stage: failed ? 'needs_attention' : 'awaiting_lead',
+        completedAt: now(),
+      }, { type: failed ? 'needs-attention' : 'ready-for-lead', summary: failed ? '有角色失败或中断，等待维护者检查后再继续。' : '协作阶段完成，等待主控汇总与最终验收。' })
+    } catch (err) {
+      const message = String(err?.message ?? err).slice(0, 1000)
+      log(`协作批次 ${runId} 停止：${message}`)
+      store.updateAgent(runId, 'lead', { status: 'needs_attention', finishedAt: now(), note: '协作阶段提前停止；需要检查失败原因。' }, { type: 'lead-needs-attention', summary: '主控已接到停止原因，等待维护者检查。' })
+      store.update(runId, { status: 'needs_attention', stage: 'needs_attention', completedAt: now(), error: message }, { type: 'pipeline-stopped', summary: message })
+    } finally {
+      active.delete(runId)
+    }
+  }
+
+  function start({ goal, sid = '', roles } = {}) {
+    const cleanGoal = String(goal ?? '').trim().slice(0, 4000)
+    if (!cleanGoal) throw new Error('协作目标不能为空。')
+    const selected = normalizeCollaborationRoles(roles)
+    const running = Number(subtaskStore.stats?.().running ?? 0)
+    if (running >= 6) throw new Error(`子智能体并发槽位已满（${running}/6），请等现有任务结束后再启动。`)
+    const run = store.create({ goal: cleanGoal, sid: String(sid ?? ''), roles: selected })
+    active.set(run.id, true)
+    // 背景推进，但任务与结果立即持久化；不把 HTTP 请求挂到模型运行结束。
+    void runPipeline(run.id).catch((err) => {
+      const message = String(err?.message ?? err).slice(0, 1000)
+      log(`协作批次 ${run.id} 未捕获异常：${message}`)
+      try {
+        store.updateAgent(run.id, 'lead', { status: 'needs_attention', finishedAt: now(), note: '协作编排发生未捕获异常。' }, { type: 'lead-needs-attention', summary: '主控已接到未捕获异常。' })
+        store.update(run.id, { status: 'needs_attention', stage: 'needs_attention', error: message, completedAt: now() }, { type: 'pipeline-error', summary: message })
+      } catch { }
+      active.delete(run.id)
+    })
+    return { ok: true, runId: run.id, status: 'running', roles: selected, note: '协作批次已建立；调研→执行→测试/审查按阶段运行。派发成功不代表已经完成。' }
+  }
+
+  function accept({ runId } = {}) {
+    const id = String(runId ?? '').trim()
+    const run = store.get(id)
+    if (!run) throw new Error('协作批次不存在。')
+    if (active.has(id) || run.status === 'running') throw new Error('协作批次仍在运行，不能提前验收。')
+    if (run.status !== 'awaiting_lead') throw new Error('只有所有协作阶段正常结束的批次才能标记验收完成；失败或中断批次必须先处理。')
+    const pending = runningChildTasks(run)
+    if (pending.length) throw new Error(`仍有子任务在后台运行（${pending.map(x => x.taskId).join(', ')}），不能验收或启动后续写入。`)
+    // 自愈会改变代码，因此旧测试/审查报告随即失效；必须完成新一轮独立验证才可验收。
+    if (Number(run.healAttempts ?? 0) > 0) {
+      const missing = ['test', 'review'].filter((role) => run.agents?.[role]?.status !== 'completed')
+      if (missing.length) throw new Error(`自愈后尚未完成重新验证（${missing.join('、')}），不能验收。`)
+    }
+    store.updateAgent(id, 'lead', { status: 'completed', finishedAt: now(), note: '主控已确认报告并完成验收。' }, { type: 'lead-accepted', summary: '主控已确认报告，协作验收完成。' })
+    const completed = store.update(id, { status: 'completed', stage: 'completed', completedAt: now() }, { type: 'accepted', summary: '维护者/主控已完成本批次验收。' })
+    return { ok: true, runId: id, status: 'completed', note: '协作批次已标记为验收完成。', run: completed }
+  }
+
+  function heal({ runId } = {}) {
+    const id = String(runId ?? '').trim()
+    const run = store.get(id)
+    if (!run) throw new Error('协作批次不存在。')
+    if (active.has(id)) throw new Error('该协作批次仍在运行，暂不能启动自愈。')
+    if (!['awaiting_lead', 'needs_attention'].includes(run.status)) throw new Error('当前批次尚未进入可自愈阶段。')
+    const pending = runningChildTasks(run)
+    if (pending.length) throw new Error(`检测到仍在后台运行的子任务（${pending.map(x => x.taskId).join(', ')}）；为避免并发写入，暂不启动自愈。`)
+    const attempts = Number(run.healAttempts ?? 0)
+    if (attempts >= HEAL_MAX_ATTEMPTS) throw new Error(`自愈已达到 ${HEAL_MAX_ATTEMPTS} 次上限，请由主控重新拆解或人工处理。`)
+    const reports = Object.entries(run.agents ?? {})
+      .filter(([role]) => role !== 'lead' && role !== 'heal')
+      .map(([role, agent]) => `【${getAgentRole(role)?.name ?? role} · ${agent.status}】\n${agent.report || agent.error || '没有报告。'}`)
+      .join('\n\n')
+    store.update(id, { status: 'running', stage: 'heal', healAttempts: attempts + 1 }, { type: 'heal-start', summary: `自愈智能体开始第 ${attempts + 1} 次定点修复。` })
+    active.set(id, true)
+    void (async () => {
+      try {
+        const rec = await runOne(id, 'heal', `【协作历史与验证报告】\n${reports}\n\n【自愈要求】仅修复已经证实的问题；如果报告没有可复现问题，返回不修改的理由。`)
+        if (rec.status !== 'completed') {
+          store.updateAgent(id, 'lead', { status: 'needs_attention', finishedAt: now(), note: '自愈失败，等待人工处理。' }, { type: 'lead-heal-failed', summary: '自愈未完成，主控等待人工介入。' })
+          store.update(id, { status: 'needs_attention', stage: 'needs_attention', completedAt: now() }, { type: 'heal-failed', summary: '自愈未正常完成，需要人工介入。' })
+          return
+        }
+
+        // 自愈改过文件，旧测试/审查报告不再有效。每轮自愈后强制新建测试与审查子任务，并行复核。
+        store.update(id, { status: 'running', stage: 'reverification' }, { type: 'reverification-start', summary: '自愈完成，启动独立测试与审查复核。' })
+        const verifyRoles = ['test', 'review']
+        const dispatchResults = await Promise.all(verifyRoles.map(async (roleId) => {
+          try {
+            const context = `【原始目标】\n${run.goal}\n\n【协作历史与报告】\n${reports}\n\n【自愈报告】\n${reportOf(rec)}\n\n【复核要求】自愈已修改项目文件；请基于当前真实文件重新执行测试/审查，不要沿用旧报告结论。`
+            const taskId = await dispatchRole(id, roleId, { context, goal: run.goal, sid: run.sid })
+            return { roleId, taskId }
+          } catch (err) {
+            const message = String(err?.message ?? err).slice(0, 500)
+            store.finishAgent(id, roleId, { status: 'failed', error: message, finishedAt: now() })
+            return { roleId, error: message }
+          }
+        }))
+        const results = await Promise.all(dispatchResults.map(async ({ roleId, taskId, error }) => {
+          if (error) return { roleId, rec: { id: '', status: 'failed', error } }
+          return { roleId, rec: await waitRole(id, roleId, taskId) }
+        }))
+        const failed = results.some(({ rec: result }) => result.status !== 'completed')
+        store.updateAgent(id, 'lead', {
+          status: failed ? 'needs_attention' : 'ready',
+          finishedAt: now(),
+          note: failed ? '自愈后的测试或审查未全部通过，需要继续处理。' : '自愈后的测试与审查已重新完成，等待主控最终验收。',
+        }, { type: failed ? 'lead-reverification-failed' : 'lead-reverification-ready', summary: failed ? '自愈后复核未全部通过，等待进一步处理。' : '自愈后独立测试与审查均完成，等待主控验收。' })
+        store.update(id, {
+          status: failed ? 'needs_attention' : 'awaiting_lead',
+          stage: failed ? 'needs_attention' : 'awaiting_lead',
+          completedAt: now(),
+        }, { type: failed ? 'reverification-failed' : 'reverification-complete', summary: failed ? '自愈后复核未全部通过，不能验收。' : '自愈后的独立测试与审查均完成，等待主控验收。' })
+      } catch (err) {
+        const message = String(err?.message ?? err).slice(0, 1000)
+        store.updateAgent(id, 'lead', { status: 'needs_attention', finishedAt: now(), note: '自愈发生异常，需要人工检查。' }, { type: 'lead-heal-error', summary: '自愈异常已交回主控。' })
+        store.update(id, { status: 'needs_attention', stage: 'needs_attention', error: message, completedAt: now() }, { type: 'heal-error', summary: message })
+      } finally { active.delete(id) }
+    })()
+    return { ok: true, runId: id, status: 'running', healAttempt: attempts + 1, note: '自愈任务已派发；完成后需要主控重新测试和验收。' }
+  }
+
+  return {
+    start,
+    heal,
+    accept,
+    get: (id) => store.get(id),
+    list: () => store.list(),
+    stats: () => store.stats(),
+    roles: publicAgentRoles,
+  }
+}

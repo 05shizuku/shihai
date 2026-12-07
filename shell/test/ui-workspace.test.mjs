@@ -48,6 +48,7 @@ test('v3.0 三区工作室钉：topbar 全局搜索 + 左导航 18 入口（四�
 /* ---------------- ② 红线语义在新 DOM 逐条在场 ---------------- */
 
 test('红线语义钉：团队零 DSH 写 + 用量诚实（近似/无 taskId 不分摊）+ 证据门禁 + 软删除 + 密钥不回显 + 停止等待真话', () => {
+  const webMjs = readFileSync(webMjsPath, 'utf8')
   // 团队空间零 DSH 写：全页面不出现 DSH team 写动作痕迹
   assert.doesNotMatch(html, /spawn_teammate/, '无 DSH spawn 痕迹')
   assert.doesNotMatch(html, /\/web\/team\/(update|create|delete|claim)/, '无 DSH team 写端点引用')
@@ -66,6 +67,13 @@ test('红线语义钉：团队零 DSH 写 + 用量诚实（近似/无 taskId 不
   // 会话档案：模型偏好留空跟随全局
   assert.match(html, /\/web\/books\/model/, '本册模型偏好端点在场')
   assert.match(html, /\/web\/books\/access/, '本册接入范围端点在场')
+  // 多智能体工作台：批次/角色/审批由识海协作引擎提供，DSH team 投影仍只读。
+  assert.match(html, /多智能体协作工作台/, '协作工作台标题在场')
+  assert.match(html, /collabForm/, '有真实任务创建表单')
+  assert.match(html, /collab-heal/, '自愈需要显式操作触发')
+  assert.match(html, /AGENT COLLABORATION/, '协作工作台视图在场')
+  assert.match(html, /\/web\/collaborations/, '批次真实读取端点在场')
+  assert.match(webMjs, /\/web\/collaboration\/heal/, '自愈真实服务端端点在场')
   // 委派执行：派发成功只表示进入后台（不伪造完成）
   assert.match(html, /\/web\/subtask'/, '网页派活端点在场')
   assert.match(html, /\/web\/subtasks/, '子任务持久化视图端点在场')

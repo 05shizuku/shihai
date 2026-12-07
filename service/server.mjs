@@ -35,7 +35,7 @@
 
 import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { closeSync, fsyncSync, openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -286,7 +286,10 @@ export async function startServer(opts = {}) {
   // append-only 从此开始；编译零模型调用 L132，时刻入参）。构造即落户，种子读不出 = 真话不挡服务。
   const osCompiler = createOsCompiler({
     rulesPath: join(dataDir, 'os-rules.jsonl'),
-    seedPath: join(HERE, '..', 'docs', 'os-rules-初稿.jsonl'),
+    seedPath: [
+      join(HERE, '..', 'docs', 'os-rules-初稿.jsonl'),
+      join(HERE, '..', 'docs', 'os-rules-#U521d#U7a3f.jsonl'), // 兼容分享包对非 ASCII 文件名的转义保存
+    ].find((candidate) => existsSync(candidate)) ?? join(HERE, '..', 'docs', 'os-rules-初稿.jsonl'),
     log,
   })
 

@@ -23,7 +23,8 @@
 
 import http from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 
 import { claimInstance, instanceStillOwner, atomicWriteJson, makeFileLogger, readJsonSafe } from '../dsh-remember/lib/store.js'
@@ -33,8 +34,15 @@ import { createSessions } from './sessions.mjs'
 import { createChannel } from './model-channel.mjs'
 import { createTools } from './tools.mjs'
 import { createSubtaskStore } from './subtask-store.mjs'
+import { createCollaborationStore } from './collaboration-store.mjs'
+import { createCollaborationOps } from './collaboration.mjs'
+import { getAgentRole, agentToolGuard } from './agent-roles.mjs'
 import { createPrompt } from './prompt.mjs'
 import { createLoop, validateEvent } from './agent-loop.mjs'
+
+export function resolveShellRepoRoot() {
+  return fileURLToPath(new URL('..', import.meta.url))
+}
 import { createBudget } from './budget.mjs' // M2.5 双维熔断闸
 import { createTaskboard } from './taskboard.mjs' // M2.5/M3 任务卡系统
 import { runSubLoop } from './subloop.mjs' // M-C-1 子智能体循环
@@ -163,6 +171,9 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // Phase 8-B/C：子任务持久化存储（subtasks.json 原子写 + 启动恢复 running→interrupted）
   const subtaskStore = createSubtaskStore(join(shellDir, 'subtasks.json'), log)
   try { const rec = subtaskStore.recoverOnStart(); if (rec) log(`子任务恢复：${rec} 条 running 标记为 interrupted（重启未续跑，如实）`) } catch (err) { log(`子任务恢复失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
+  // 多智能体协作索引只保存批次/角色/子任务引用；报告正文仍以 subtasks.json 为事实来源。
+  const collaborationStore = createCollaborationStore(join(shellDir, 'collaborations.json'), log)
+  try { const rec = collaborationStore.recoverOnStart(); if (rec) log(`协作批次恢复：${rec} 条 running 标记为 interrupted（不伪装续跑）`) } catch (err) { log(`协作批次恢复失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
   const sessions = createSessions({ shellDir, log, error: (m) => log(m) })
   const channel = createChannel({ cfg, credentials, log, onOutage: writeOutage, onRecover: clearOutage, fetchImpl: opts.fetchImpl })
   // 识海服务地址：缺省 12741（在役面）；测试经 opts.serviceUrl 指临时实例（startServer({home: 临时目录})）。
@@ -186,10 +197,12 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     toolReceiptMaxBytes: cfg.toolReceiptMaxBytes,
     log,
     taskboard,
-    repoRoot: decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\//, ''), // 仓库根（写文件工具白名单；Windows 去前导斜杠）
+    repoRoot: resolveShellRepoRoot(), // 跨平台仓库根；pathname 在 POSIX 会被旧逻辑误删根斜杠
     // 2026-12-07 维护者批准（她的缺口提案·接法 1）：子任务终态 → 总线 proactive 任务对象 → proactive.run 叫醒她。
     // 与 urge 灯同一条通路（bus → shell:urge-proactive → proactive.run 单实现）；壳不写灯文件（单写者纪律）。
     onSubtaskDone: (rec) => {
+      // 协作批次的多个 worker 由工作台聚合状态；避免每个角色完成都单独唤醒主会话。
+      if (rec?.collaborationId) { log(`协作子任务终态已记账：${String(rec?.collaborationId)} / ${String(rec?.agentRole ?? 'worker')} / ${String(rec?.id ?? '?')}（由协作工作台聚合）`); return true }
       const token = 'subtask-' + String(rec?.id ?? '?')
       const head = String(rec?.status === 'completed' ? (rec.report ?? '') : (rec.error ?? '')).slice(0, 600)
       const secs = Math.round((Number(rec?.elapsedMs) || 0) / 1000)
@@ -203,23 +216,31 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     // M-C-1 子智能体（sub_task 工具的执行体）：独立上下文子循环——她派小弟干活/冷审核。
     // 子循环的模型调用全走同一熔断闸（preflight/record/checkTurn——她烧的每一分都在闸内）；
     // tools 闭包晚绑定（sub_task 运行时 tools 已组装完）；readonly 由 subloop 内部裁（写类全拒）。
-    subTaskRunner: ({ goal, context, readonly, maxRounds, sid, depth, subtaskId }) => runSubLoop({
+    subTaskRunner: ({ goal, context, readonly, maxRounds, sid, depth, subtaskId, agentRole }) => {
+      const role = getAgentRole(agentRole)
+      return runSubLoop({
       channel,
       budgetGate,
       tools,
       // M-C 复审 F2-①：子循环的最小红线 system（**不是人格**——人格不设档案；这是纪律底线，
       // 与主循环 OS 段同族：账不撒谎/不越界。子智能体是工人，工人要有工规。）
-      systemText: '你是识海的子智能体（工人）：只做交给你的事，做完就交报告；账不撒谎，拿不准就说拿不准；不碰任务外的文件与数据。',
+      systemText: [
+        '你是识海的子智能体（工人）：只做交给你的事，做完就交报告；账不撒谎，拿不准就说拿不准；不碰任务外的文件与数据。',
+        role?.system || '',
+      ].filter(Boolean).join('\n\n'),
       userText: [goal, context].filter(Boolean).join('\n\n'),
       maxRounds,
-      readonly,
+      readonly: Boolean(readonly || role?.readonly),
+      allowedTools: role?.allowedTools ?? null,
+      toolGuard: role ? (name, args) => agentToolGuard(role.id, name, args) : null,
       depth: Number(depth ?? 0),
       subtaskId: subtaskId ? String(subtaskId) : '',
       // 子循环消耗落 usage.jsonl（挂主 sid，note='subtask'）——预算回放不低估（M-C 复审缺口修复）
       onRecord: (row) => { try { sessions.appendUsage({ sid: sid ?? '', ...(subtaskId ? { subtaskId } : {}), ...row }) } catch (err) { log(`子循环落账失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) } },
       log,
       now: () => Date.now(),
-    }),
+      })
+    },
     onebot: bridgeCfg0?.onebotHttp ? { http: String(bridgeCfg0.onebotHttp).replace(/\/+$/, ''), token: String(bridgeCfg0.httpToken ?? '') } : null,
     bridgeHome: bridgeHome0, // R11 批 F 锁屏批：群记录工具的落账文件家
     // R11 批 F 二批：本地两件（眼/手）——look 截屏落 <shellDir>/looks/、act 鼠标键盘
@@ -229,6 +250,13 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       looksDir: join(shellDir, 'looks'),
       audit: (row) => appendAudit(shellDir, row),
     },
+  })
+  // 多智能体协作编排：所有角色仍通过 sub_task async 分支执行，沿用同一预算闸、usage 与子任务持久化。
+  const collaborationOps = createCollaborationOps({
+    store: collaborationStore,
+    subtaskStore,
+    dispatchSubtask: (args) => tools.runTool('sub_task', { ...args, mode: 'async' }),
+    log,
   })
   // M-B-4 有界核心文档（**2026-12-06 纠偏修正**）：SOUL 撤出注入（人格不设档案——她的性格从账本
   // 长出来，说明书 L44/L128 初衷；盘上 SOUL.md 保留作她的自省本）。MEMORY.md 保留=纯索引+事实
@@ -529,6 +557,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   }
   const web = mountWeb({
     subtaskStore,
+    collaborationOps,
     // Phase 10-A：网页派活 = 转发到 tools 的 sub_task async 分支（统一 alloc/persist，避免双 ID）
     subTaskRunner: (args) => tools.runTool('sub_task', { ...args, mode: 'async' }),
   shellDir, serviceToken, serviceUrl, log, cfg, credentials, healthCache,
@@ -851,8 +880,6 @@ async function main() {
   console.log(`[shihai-shell] listening on http://${shell.host}:${shell.port}（壳数据：<home>/shihai-shell/；账本永远只在 12741——壳零触碰，§0.4）`)
 }
 
-import { fileURLToPath } from 'node:url'
-import { dirname, resolve } from 'node:path'
 const thisFile = (() => {
   try {
     return fileURLToPath(import.meta.url)

@@ -347,7 +347,7 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   hb.unref?.()
   const svcEnv = { ...process.env, DSH_HOME: '', SHIHAI_HOME: shihaiHome } // 服务家 = 数据家（账本随迁）
   // 壳 child：家 = 数据家（册子/photos/looks/spill 随迁）+ v2 身体托管 + QQ 桥托管（三点名全在数据家）
-  const shellEnv = { ...process.env, SHIHAI_HOME: shihaiHome, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: bridgeHome }
+  const shellEnv = { ...process.env, SHIHAI_HOME: shihaiHome, SHIHAI_BODY_HOME: bodyHome, SHIHAI_BRIDGE_HOME: bridgeHome , SHIHAI_GIT_PATH: String(process.env.SHIHAI_GIT_PATH ?? '').trim() }
   const children = [
     {
       name: '识海服务(12741)',

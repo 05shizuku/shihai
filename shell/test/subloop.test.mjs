@@ -247,3 +247,44 @@ test('2026-12-07 钉：toolCall 无 id 时 assistant 与 tool 的 id 必须一�
   assert.ok(asst && toolMsg, 'assistant + tool 都在')
   assert.equal(toolMsg.toolCallId, asst.toolCalls[0].id, '两侧 id 一致（此前 undefined vs call-* 不匹配致 API 拒）')
 })
+
+test('多智能体岗位工具白名单：测试角色只能看到并调用验证工具', async () => {
+  const ch = mockChannel([
+    { text: '尝试写文件', toolCalls: [{ id: 'r1', name: 'writeFile', args: { path: 'x', content: 'no' } }] },
+    { text: '权限限制已确认。' },
+  ])
+  let writes = 0
+  const tools = {
+    listTools: () => [
+      { name: 'readFile', parameters: {} },
+      { name: 'runCmd', parameters: {} },
+      { name: 'writeFile', parameters: {} },
+    ],
+    runTool: async (name) => { if (name === 'writeFile') writes += 1; return { ok: true } },
+  }
+  const r = await runSubLoop({ channel: ch, tools, userText: '只做测试', allowedTools: ['readFile', 'runCmd'] })
+  assert.equal(r.ok, true)
+  assert.deepEqual(ch.seen[0].tools.map(x => x.name), ['readFile', 'runCmd'], '模型看见的工具 schema 已按角色过滤')
+  assert.equal(writes, 0, '即便模型越权请求，执行口也会二次拒绝')
+  assert.match(ch.seen[1].history.at(-1).content, /工具权限不包含 writeFile/)
+})
+
+
+test('岗位二次授权在工具执行前生效：白名单允许但路径策略拒绝时不写盘', async () => {
+  const ch = mockChannel([
+    { text: '尝试写入保护目录。', toolCalls: [{ id: 'c1', name: 'writeFile', args: { path: 'data/memory.json', content: '{}' } }] },
+    { text: '写入被岗位权限拒绝。' },
+  ])
+  let toolRan = false
+  const tools = mockTools(() => { toolRan = true; return { ok: true } })
+  const r = await runSubLoop({
+    channel: ch,
+    tools,
+    userText: '执行任务',
+    allowedTools: ['writeFile'],
+    toolGuard: (name, args) => ({ ok: name === 'writeFile' && args.path === 'shell/web/index.html', note: '岗位权限拒绝保护路径。' }),
+  })
+  assert.equal(toolRan, false)
+  assert.match(String(ch.seen[1].history[2].content), /岗位权限拒绝保护路径/)
+  assert.match(r.text, /被岗位权限拒绝/)
+})

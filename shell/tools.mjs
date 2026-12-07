@@ -20,8 +20,8 @@
  */
 
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toolSpecs, toJsonSchema } from './tools-specs.mjs'
 import { extractDocxText } from './lib/docx.mjs'
@@ -83,6 +83,8 @@ const LOCAL_SPECS = [
         context: { type: 'string', description: '可选：背景材料/要审的原文/相关事实（进它的独立上下文）' },
         readonly: { type: 'boolean', description: '可选：true=只读模式（冷上下文审核——小弟不带写/执行工具，纯看纯评）' },
         maxRounds: { type: 'integer', description: '可选：最多几轮（缺省 6，上限 12——到顶交半程报告）' },
+        agentRole: { type: 'string', enum: ['research', 'execute', 'test', 'review', 'heal'], description: '可选：协作岗位标识；不传=普通子智能体' },
+        collaborationId: { type: 'string', description: '可选：所属协作批次 ID（形如 collab-1），用于工作台归组' },
         mode: { type: 'string', enum: ['sync', 'async'], description: '可选：sync=等结果（缺省）；async=后台跑立刻回 taskId（可并行连派多个，用 sub_status 查）' },
       },
       required: ['goal'],
@@ -219,11 +221,11 @@ const LOCAL_SPECS = [
   },
   {
     name: 'listDir',
-    description: '列目录（按路径——改前端/查仓库时用）。path 必须在识海仓库内（E:\\大肥鱼\\shihai）。返回 name/type/size，最多 200 项。',
+    description: '列目录（按路径——改前端/查仓库时用）。path 必须位于当前配置的 repoRoot 仓库根目录内。返回 name/type/size，最多 200 项。',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: '目录绝对路径（如 E:\\大肥鱼\\shihai\\shell\\web）' },
+        path: { type: 'string', description: '仓库内目录的绝对路径（例如 <repoRoot>\\shell\\web）' },
       },
       required: ['path'],
       additionalProperties: false,
@@ -235,7 +237,7 @@ const LOCAL_SPECS = [
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: '文件绝对路径（必须在 E:\\大肥鱼\\shihai 内）' },
+        path: { type: 'string', description: '仓库内文件的绝对路径（必须位于当前配置的 repoRoot 内）' },
         offset: { type: 'integer', description: '可选：从第几个字符开始读（续读用）' },
       },
       required: ['path'],
@@ -260,7 +262,7 @@ const LOCAL_SPECS = [
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: '文件绝对路径（必须在 E:\\大肥鱼\\shihai 内）' },
+        path: { type: 'string', description: '仓库内文件的绝对路径（必须位于当前配置的 repoRoot 内）' },
         content: { type: 'string', description: '完整文件内容（整文件覆盖，不是追加）' },
       },
       required: ['path', 'content'],
@@ -462,7 +464,40 @@ const EXTENDED_SPECS = [
     },
   },
 ]
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null, onSubtaskDone = null } = {}) { // onSubtaskDone：子任务终态回调（server 侧接总线叫醒她）
+const PRIVATE_REPO_PATH = /(^|[\\/])(?:data|state|log|logs|backup|archive|node_modules|\.git)(?:[\\/]|$)/i
+const PRIVATE_REPO_FILE = /(^|[\\/])(?:\.env(?:\.[^\\/]*)?|[^\\/]*(?:credential|secret|token)[^\\/]*|[^\\/]+\.(?:key|pem|p12|pfx)|gate[\\/]config\.json|model[\\/](?:model|tavily)\.json)$/i
+function guardRepoPath(repoRoot, raw, { allowMissing = false } = {}) {
+  if (!repoRoot) return { ok: false, note: '仓库根未接线（repoRoot 缺）。' }
+  const root = resolve(String(repoRoot))
+  const input = String(raw ?? '').trim()
+  if (!input) return { ok: false, note: '缺少 path。' }
+  // Windows 盘符绝对路径在 POSIX path.resolve 下会被误当成仓内相对目录，必须跨平台显式拒绝。
+  if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(input)) return { ok: false, note: '越界：Windows 盘符绝对路径不属于当前识海仓库。' }
+  const abs = isAbsolute(input) ? resolve(input) : resolve(root, input)
+  const rel = relative(root, abs)
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return { ok: false, note: '越界：path 必须在识海仓库内。' }
+  const relForCheck = rel.replace(/\\/g, '/')
+  if (PRIVATE_REPO_PATH.test(relForCheck) || PRIVATE_REPO_FILE.test(relForCheck)) return { ok: false, note: '禁区：数据、状态、日志、备份、依赖、凭证或密钥路径不允许协作工具访问。' }
+
+  // 词法路径在仓库内仍可能经 symlink/junction 指向仓外；按真实路径再做一次边界检查。
+  const realRoot = realpathSync(root)
+  let probe = abs
+  let realTarget = ''
+  while (true) {
+    try { realTarget = realpathSync(probe); break }
+    catch (err) {
+      if (!allowMissing || err?.code !== 'ENOENT') return { ok: false, note: '路径不存在或无法解析（真话）；不允许绕过仓库边界。' }
+      const parent = dirname(probe)
+      if (parent === probe) return { ok: false, note: '目标路径的父目录无法解析。' }
+      probe = parent
+    }
+  }
+  const realRel = relative(realRoot, realTarget)
+  if (realRel === '..' || realRel.startsWith('..' + sep) || isAbsolute(realRel)) return { ok: false, note: '越界：目标经符号链接指向仓库外，已拒绝。' }
+  return { ok: true, abs }
+}
+
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null, fetchImpl = globalThis.fetch, onSubtaskDone = null } = {}) { // onSubtaskDone：子任务终态回调（server 侧接总线叫醒她）
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
@@ -998,7 +1033,8 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         return clampReceipt('readUrl', { ok: false, note: 'URL 格式不对（真话）。' })
       }
       try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; Amikar/1.0; +https://github.com/05shizuku/shihai)' }, redirect: 'follow' })
+        const fetcher = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch
+        const res = await fetcher(url, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; Amikar/1.0; +https://github.com/05shizuku/shihai)' }, redirect: 'follow' })
         const ct = String(res.headers?.get('content-type') ?? '')
         const html = await res.text()
         if (!ct.includes('text/') && !ct.includes('json') && !ct.includes('xml') && !ct.includes('html')) {
@@ -1021,65 +1057,49 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     // ══ 2026-12-07 维护者批准：给她补「改前端」所需的三件（listDir/readFile/writeFile）══
     // 安全边界：只允许识海仓库内（repoRoot 白名单）+ 禁 .git/node_modules + 大小限制
     if (name === 'listDir' || name === 'readFile' || name === 'writeFile') {
-      const REPO = repoRoot ? String(repoRoot) : ''
-      if (!REPO) return clampReceipt(name, { ok: false, note: '仓库根未接线（repoRoot 缺）——真话不假装。' })
-      const pathMod = await import('node:path')
-      const resolve = pathMod.resolve
-      const psep = pathMod.sep
-      const deny = /(^|[\\/])(\.git|node_modules|dist|build)([\\/]|$)/
-      // 2026-12-07 修（她实测 listDir 三次没成）：REPO 与目标必须同法归一（resolve 统一分隔符 + Windows 小写比较）
-      const REPO_N = resolve(String(repoRoot || '')).replace(/[\\/]+$/, '').toLowerCase()
-      const guard = (raw) => {
-        const abs = resolve(String(raw ?? ''))
-        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
-        if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
-        if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' } // 小写归一（Windows FS 大小写不敏感，.GIT 曾绕过）
-        return { ok: true, abs }
-      }
+      const g = guardRepoPath(repoRoot, args?.path, { allowMissing: name === 'writeFile' })
+      if (!g.ok) return clampReceipt(name, { ok: false, note: g.note })
+      const abs = g.abs
       if (name === 'listDir') {
-        const g = guard(args?.path)
-        if (!g.ok) return clampReceipt('listDir', { ok: false, note: g.note })
         try {
           const fsMod = await import('node:fs')
-          const ents = fsMod.readdirSync(g.abs, { withFileTypes: true }).slice(0, 200)
-          const items = ents.map((e) => {
+          const ents = fsMod.readdirSync(abs, { withFileTypes: true }).slice(0, 200)
+          const items = ents.filter((e) => {
+            if (e.isSymbolicLink()) return false
+            const childRel = relative(resolve(String(repoRoot)), join(abs, e.name)).replace(/\\/g, '/')
+            return !PRIVATE_REPO_FILE.test(childRel) && !PRIVATE_REPO_PATH.test(childRel)
+          }).map((e) => {
             let size = null
-            try { if (e.isFile()) size = fsMod.statSync(g.abs + psep + e.name).size } catch { }
+            try { if (e.isFile()) size = fsMod.statSync(join(abs, e.name)).size } catch { }
             return { name: e.name, type: e.isDirectory() ? 'dir' : 'file', size }
           })
-          return clampReceipt('listDir', { ok: true, path: g.abs, count: items.length, items, note: '真实目录内容（最多 200 项）。' })
+          return clampReceipt('listDir', { ok: true, path: abs, count: items.length, items, note: '真实目录内容（最多 200 项；敏感文件与符号链接已隐藏）。' })
         } catch (err) {
           return clampReceipt('listDir', { ok: false, note: '列目录失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
         }
       }
       if (name === 'readFile') {
-        const g = guard(args?.path)
-        if (!g.ok) return clampReceipt('readFile', { ok: false, note: g.note })
         try {
           const fsMod = await import('node:fs')
-          // M1（评审 HIGH 面）：先量大小——全量 readFileSync 大文件会 OOM 杀掉整个壳进程
-          const stt = fsMod.statSync(g.abs)
+          const stt = fsMod.statSync(abs)
           if (stt.size > 8 * 1024 * 1024) return clampReceipt('readFile', { ok: false, note: '拒绝：文件 ' + stt.size + ' 字节超过 8MB 上限（真话）——用 listDir 定位后告诉我需要哪一段，或请我加按行/按段读。' })
-          const full = fsMod.readFileSync(g.abs, 'utf8')
+          const full = fsMod.readFileSync(abs, 'utf8')
           const offset = Math.max(0, Number(args?.offset) || 0)
-          const CAP = 12000 // N5：>16KB 字节的回执会 spill 膨胀——单次读小一点，续读多一次
+          const CAP = 12000
           const part = full.slice(offset, offset + CAP)
-          return clampReceipt('readFile', { ok: true, path: g.abs, totalChars: full.length, offset, text: part, note: 'UTF-8 文本（' + part.length + '/' + full.length + ' 字）。' + (full.length > offset + CAP ? '还有后续——传 offset=' + (offset + CAP) + ' 续读。' : '已读完。') })
+          return clampReceipt('readFile', { ok: true, path: abs, totalChars: full.length, offset, text: part, note: 'UTF-8 文本（' + part.length + '/' + full.length + ' 字）。' + (full.length > offset + CAP ? '还有后续——传 offset=' + (offset + CAP) + ' 续读。' : '已读完。') })
         } catch (err) {
           return clampReceipt('readFile', { ok: false, note: '读文件失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
         }
       }
-      // writeFile
-      const g = guard(args?.path)
-      if (!g.ok) return clampReceipt('writeFile', { ok: false, note: g.note })
       const content = String(args?.content ?? '')
-      if (content.length > 1_000_000) return clampReceipt('writeFile', { ok: false, note: '拒绝：内容 ' + content.length + ' 字超过 1MB 上限。' }) // 2026-12-07：300KB 曾挡住她改 index.html（325KB）——放宽到 1MB（仍远小于 OOM 面）
+      if (content.length > 1_000_000) return clampReceipt('writeFile', { ok: false, note: '拒绝：内容 ' + content.length + ' 字超过 1MB 上限。' })
       try {
         const fsMod = await import('node:fs')
-        const before = fsMod.existsSync(g.abs) ? fsMod.statSync(g.abs).size : 0
-        fsMod.writeFileSync(g.abs, content, 'utf8')
-        log('writeFile：' + g.abs + '（' + before + ' → ' + content.length + ' 字）')
-        return clampReceipt('writeFile', { ok: true, path: g.abs, bytesBefore: before, bytesAfter: Buffer.byteLength(content, 'utf8'), note: '已写盘（整文件覆盖）。改的是真实文件——回滚用 git checkout。' })
+        const before = fsMod.existsSync(abs) ? fsMod.statSync(abs).size : 0
+        fsMod.writeFileSync(abs, content, 'utf8')
+        log('writeFile：' + abs + '（' + before + ' → ' + content.length + ' 字）')
+        return clampReceipt('writeFile', { ok: true, path: abs, bytesBefore: before, bytesAfter: Buffer.byteLength(content, 'utf8'), note: '已写盘（整文件覆盖）。改的是真实文件——回滚用 git checkout。' })
       } catch (err) {
         return clampReceipt('writeFile', { ok: false, note: '写文件失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
       }
@@ -1089,6 +1109,11 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   if (name === 'readDoc') return clampReceipt('readDoc', await readDocFromUrl(args ?? {}))
   if (name === 'sendPrivate') return clampReceipt('sendPrivate', await executes.sendPrivate(args ?? {}))
   if (name === 'sub_task') {
+    const agentRole = String(args?.agentRole ?? '').trim()
+    const collaborationId = String(args?.collaborationId ?? '').trim()
+    if (agentRole && !['research', 'execute', 'test', 'review', 'heal'].includes(agentRole)) return clampReceipt('sub_task', { ok: false, note: '不支持的 agentRole；可用：research/execute/test/review/heal。' })
+    if (collaborationId && !/^collab-[0-9]{1,12}$/.test(collaborationId)) return clampReceipt('sub_task', { ok: false, note: 'collaborationId 格式不正确。' })
+    const roleMeta = { ...(agentRole ? { agentRole } : {}), ...(collaborationId ? { collaborationId } : {}) }
     // M-C 复审 F2-①：嵌套深度限制——小弟的小弟不允许（防失控递归：子循环再派子循环层层烧 token）
     if (Number(ctx?.subDepth ?? 0) >= 1) return clampReceipt('sub_task', { ok: false, note: '嵌套深度限制：子智能体不能再派子智能体（防失控递归）——把要办的事汇总后交回主循环派下一轮。' })
     if (typeof subTaskRunner !== 'function') return clampReceipt('sub_task', { ok: false, note: '子循环未接线（subTaskRunner 缺）——真话不假装。' })
@@ -1107,12 +1132,12 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       } catch (err) {
         return clampReceipt('sub_task', { ok: false, note: '派活失败（ID 分配/落盘异常，真话）：' + String(err?.message ?? err).slice(0, 120) })
       } // N4：alloc 曾在无守卫路径——盘写异常把整轮抛成 LOOP_THREW
-      persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
-      const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null }
+      persistSubtask({ id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt, startedAt: createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta })
+      const entry = { id: taskId, status: 'running', goal: String(args?.goal ?? '').slice(0, 120), startedAt: Date.now(), report: null, error: null, ...roleMeta }
       subTasks.set(taskId, entry)
-      entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: taskId }) // L1：args.sid 优先；subtaskId 透传（async 的 usage 行曾缺关联）
-        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'completed', goal: String(args?.goal ?? ''), report: entry.report, rounds: r?.rounds ?? null, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '') }); pruneSubTasks(); return r })
-        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true }); notifySubtaskDone({ id: taskId, status: 'failed', goal: String(args?.goal ?? ''), error: entry.error, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '') }); pruneSubTasks() })
+      entry.promise = subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: taskId, agentRole }) // L1：args.sid 优先；subtaskId 透传（async 的 usage 行曾缺关联）
+        .then((r) => { entry.status = 'done'; entry.report = String(r?.text ?? ''); entry.rounds = r?.rounds; persistSubtask({ id: taskId, status: 'completed', report: entry.report, rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta }); notifySubtaskDone({ id: taskId, status: 'completed', goal: String(args?.goal ?? ''), report: entry.report, rounds: r?.rounds ?? null, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), ...roleMeta }); pruneSubTasks(); return r })
+        .catch((err) => { entry.status = 'failed'; entry.error = String(err?.message ?? err).slice(0, 200); persistSubtask({ id: taskId, status: 'failed', error: entry.error, completedAt: Date.now(), elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta }); notifySubtaskDone({ id: taskId, status: 'failed', goal: String(args?.goal ?? ''), error: entry.error, elapsedMs: Date.now() - createdAt, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), ...roleMeta }); pruneSubTasks() })
       return clampReceipt('sub_task', { ok: true, taskId, status: 'running', note: '后台跑起来了——用 sub_status(taskId) 查进度与报告；可以继续派下一个（真并行）。' })
     }
     // M3：syncId/syncStart 提到 try 外（catch 引用 try 内 const 会顶掉真错误）
@@ -1121,13 +1146,13 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     try {
       syncId = allocSubtaskId()
       syncStart = Date.now()
-      persistSubtask({ id: syncId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt: syncStart, startedAt: syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
-      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: syncId }) // L1：args.sid 优先（web 端点传的 sid 曾被静默丢弃）
-      persistSubtask({ id: syncId, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      persistSubtask({ id: syncId, status: 'running', goal: String(args?.goal ?? '').slice(0, 2000), createdAt: syncStart, startedAt: syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta })
+      const r = await subTaskRunner({ goal: args?.goal, context: args?.context, readonly: args?.readonly === true, maxRounds: args?.maxRounds, sid: args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? '', subtaskId: syncId, agentRole }) // L1：args.sid 优先（web 端点传的 sid 曾被静默丢弃）
+      persistSubtask({ id: syncId, status: 'completed', report: String(r?.text ?? ''), rounds: r?.rounds ?? null, completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta })
       return clampReceipt('sub_task', { ...r, taskId: syncId })
     } catch (err) {
       const msg = String(err?.message ?? err)
-      persistSubtask({ id: syncId, status: 'failed', error: msg.slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true })
+      persistSubtask({ id: syncId, status: 'failed', error: msg.slice(0, 300), completedAt: Date.now(), elapsedMs: Date.now() - syncStart, sid: String(args?.sid ?? ctx?.sessionId ?? ctx?.sid ?? ''), readonly: args?.readonly === true, ...roleMeta })
       return clampReceipt('sub_task', { ok: false, note: `子循环失败（${msg.slice(0, 160)}）`, taskId: syncId })
     }
   }
@@ -1275,12 +1300,12 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const cmd = String(args?.cmd ?? '').trim()
       if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd。' })
       const exe = cmd.split(/\s+/)[0]
-      // 2026-12-07 修：PATH 里没有的命令按已知位置解析（node=自身，npm/npx=nodejs 目录，git=维护者 MinGit）
+      // PATH 里没有的命令按运行时可确定的位置解析；git 交由 PATH 解析，避免绑定某台开发机的 MinGit 绝对路径。
       const EXE_FALLBACK = {
         node: process.execPath,
         npm: process.execPath.replace(/node\.exe$/i, 'npm.cmd'),
         npx: process.execPath.replace(/node\.exe$/i, 'npx.cmd'),
-        git: 'E:\\super agent\\.tools\\MinGit\\cmd\\git.exe',
+        git: String(process.env.SHIHAI_GIT_PATH ?? '').trim(),
       }
       if (!['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
       try {
@@ -1302,19 +1327,26 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       try {
         const _pm2 = await import('node:path')
         const _fs2 = await import('node:fs')
-        const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+        const R2 = repoRoot ? _pm2.resolve(String(repoRoot)) : ''
         const re = new RegExp(pattern, 'gi')
         const glob = args?.glob ? new RegExp('^' + String(args.glob).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i') : null
         const results = []
+        // 搜索工具默认只遍历源码/文档区；不进入账本、运行态、日志、备份和依赖目录。
+        // 这些目录可能含私人记忆与运行密钥，查代码不需要扫描它们。
+        const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'data', 'state', 'log', 'logs', 'backup', 'archive'])
         const walk = (dir) => {
           if (results.length >= 60) return
           for (const e of _fs2.readdirSync(dir, { withFileTypes: true })) {
             if (results.length >= 60) return
             const fp = _pm2.join(dir, e.name)
-            if (e.isDirectory()) { if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(fp); continue }
+            if (e.isSymbolicLink()) continue // 不跟随仓内 symlink/junction，避免搜索边界被指向仓外
+            if (e.isDirectory()) { if (!e.name.startsWith('.') && !SKIP_DIRS.has(e.name.toLowerCase())) walk(fp); continue }
+            const relFile = _pm2.relative(R2, fp).replace(/\\/g, '/')
+            if (PRIVATE_REPO_PATH.test(relFile) || PRIVATE_REPO_FILE.test(relFile)) continue
             if (glob && !glob.test(e.name)) continue
             if (/\.(bin|exe|dll|png|jpg|gif|webp|woff|ttf|zip|gz|tar|mp3|mp4|pdf|docx|xlsx|pptx)$/i.test(e.name)) continue
             try {
+              if (_fs2.statSync(fp).size > 1024 * 1024) continue // 单文件最多扫描 1MB，避免大文件拖垮壳
               const content = _fs2.readFileSync(fp, 'utf8')
               const fl = content.split('\n')
               for (let li = 0; li < fl.length && results.length < 60; li++) {
@@ -1331,14 +1363,10 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       }
     }
     if (name === 'appendFile') {
-      const _pm3 = await import('node:path')
       const _fs3 = await import('node:fs')
-      const R3 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
-      const abs3 = _pm3.resolve(String(args?.path ?? ''))
-      const absN3 = abs3.replace(/[\\/]+$/, '').toLowerCase()
-      const RN3 = _pm3.resolve(R3).replace(/[\\/]+$/, '').toLowerCase()
-      if (!(absN3 === RN3 || absN3.startsWith(RN3 + _pm3.sep))) return clampReceipt('appendFile', { ok: false, note: '越界：path 必须在识海仓库内。' })
-      if (/(^|[\\/])(\.git|node_modules)([\\/]|$)/.test(abs3)) return clampReceipt('appendFile', { ok: false, note: '禁区：.git/node_modules 不允许写。' })
+      const guarded = guardRepoPath(repoRoot, args?.path, { allowMissing: true })
+      if (!guarded.ok) return clampReceipt('appendFile', { ok: false, note: guarded.note })
+      const abs3 = guarded.abs
       const content2 = String(args?.content ?? '')
       const before = _fs3.existsSync(abs3) ? _fs3.statSync(abs3).size : 0
       if (before + content2.length > 1_000_000) return clampReceipt('appendFile', { ok: false, note: '拒绝：追加后超过 1MB。' })
@@ -1349,25 +1377,16 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     if (name === 'copyFile' || name === 'moveFile' || name === 'deleteFile' || name === 'fileInfo') {
       const _pm = await import('node:path')
       const _fs = await import('node:fs')
-      const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
-      const deny2 = /(^|[\\/])(\.git|node_modules)([\\/]|$)/
-      const g2 = (raw) => {
-        const abs = _pm.resolve(String(raw ?? ''))
-        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
-        const RN = _pm.resolve(R2).replace(/[\\/]+$/, '').toLowerCase()
-        if (!(absN === RN || absN.startsWith(RN + _pm.sep))) return { ok: false, note: '越界：path 必须在识海仓库内。' }
-        if (deny2.test(abs)) return { ok: false, note: '禁区：.git/node_modules 不允许操作。' }
-        return { ok: true, abs }
-      }
+      const g2 = (raw, allowMissing = false) => guardRepoPath(repoRoot, raw, { allowMissing })
       if (name === 'copyFile') {
-        const g1 = g2(args?.from), g3 = g2(args?.to)
+        const g1 = g2(args?.from), g3 = g2(args?.to, true)
         if (!g1.ok) return clampReceipt('copyFile', { ok: false, note: g1.note })
         if (!g3.ok) return clampReceipt('copyFile', { ok: false, note: g3.note })
         try { _fs.copyFileSync(g1.abs, g3.abs); return clampReceipt('copyFile', { ok: true, from: g1.abs, to: g3.abs, note: '已复制。' }) }
         catch (err) { return clampReceipt('copyFile', { ok: false, note: '复制失败：' + String(err?.message ?? err).slice(0, 160) }) }
       }
       if (name === 'moveFile') {
-        const g1 = g2(args?.from), g3 = g2(args?.to)
+        const g1 = g2(args?.from), g3 = g2(args?.to, true)
         if (!g1.ok) return clampReceipt('moveFile', { ok: false, note: g1.note })
         if (!g3.ok) return clampReceipt('moveFile', { ok: false, note: g3.note })
         try { _fs.renameSync(g1.abs, g3.abs); return clampReceipt('moveFile', { ok: true, from: g1.abs, to: g3.abs, note: '已移动。' }) }

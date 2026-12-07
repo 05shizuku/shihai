@@ -1469,3 +1469,41 @@ test('Phase 10-A/B 网页派子任务 + 任务区间消耗钉：/web/subtask 401
     assert.equal(nf2.status, 404, '无任务卡 404')
   } finally { await stopStack(stack) }
 })
+
+test('多智能体协作 API：/web/collaborations 有鉴权；返回真实角色目录；创建入口校验会话与岗位', async () => {
+  const stack = await startShellOnly()
+  try {
+    const anon = await request(stack.shell.port, 'GET', '/web/collaborations')
+    assert.equal(anon.status, 401, '未登录不能读取协作批次')
+
+    const token = webTokenOf(stack.shellDir)
+    const line = await login(stack.shell.port, token)
+    const cookie = cookieOf(line)
+    const res = await request(stack.shell.port, 'GET', '/web/collaborations', { headers: { cookie } })
+    assert.equal(res.status, 200)
+    assert.equal(res.json.ok, true)
+    assert.equal(res.json.source, 'shihai-shell/collaborations.json + subtasks.json')
+    assert.ok(Array.isArray(res.json.runs))
+    assert.equal(res.json.runs.length, 0)
+    assert.deepEqual(res.json.roles.map((x) => x.id), ['lead', 'research', 'execute', 'test', 'review', 'heal'])
+
+    const invalidSid = await request(stack.shell.port, 'POST', '/web/collaboration', {
+      headers: { cookie }, body: { goal: '测试外部会话拒绝', sid: 'qq-123', roles: ['research', 'execute'] },
+    })
+    assert.equal(invalidSid.status, 400, '协作任务不接受 QQ/外部通道会话作为写任务上下文')
+
+    const invalidRoles = await request(stack.shell.port, 'POST', '/web/collaboration', {
+      headers: { cookie }, body: { goal: '测试角色数量边界', sid: 'web-private-companion', roles: ['execute'] },
+    })
+    assert.equal(invalidRoles.status, 400, '至少两个岗位才能创建首轮协作')
+
+    const unauthPost = await request(stack.shell.port, 'POST', '/web/collaboration/heal', { body: { runId: 'collab-1' } })
+    assert.equal(unauthPost.status, 401, '未登录不能触发自愈')
+    const unauthAccept = await request(stack.shell.port, 'POST', '/web/collaboration/accept', { body: { runId: 'collab-1' } })
+    assert.equal(unauthAccept.status, 401, '未登录不能验收协作批次')
+    const emptyAccept = await request(stack.shell.port, 'POST', '/web/collaboration/accept', { headers: { cookie }, body: {} })
+    assert.equal(emptyAccept.status, 400, '缺少 runId 时不能伪造验收')
+    const hugeAccept = await request(stack.shell.port, 'POST', '/web/collaboration/accept', { headers: { cookie }, body: 'x'.repeat(4097) })
+    assert.equal(hugeAccept.status, 413, '验收接口有 4KB 请求体上限')
+  } finally { await stopStack(stack) }
+})

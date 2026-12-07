@@ -592,7 +592,7 @@ const AUTHDOWN_PAGE =
  *     被点名」，credentials.describe() 给「配了/缺」、credentials.set() 落保存。缺这两个 → 密钥面
  *     503 fail-closed（页面其余部分照役），不猜、不凭空造通道。
  */
-export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null, subtaskStore = null, subTaskRunner = null } = {}) {
+export function mountWeb({ shellDir, serviceToken = '', serviceUrl = 'http://127.0.0.1:12741', cfg = null, credentials = null, log = () => {}, fetchImpl = fetch, healthCache = null, bridgeStatus = null, budgetStatus = null, taskboardOps = null, taskRunner = null, settingsOps = null, memoryOps = null, busyOf = null, proactiveSystem = null, subtaskStore = null, subTaskRunner = null, collaborationOps = null } = {}) {
   const indexFile = join(dirname(fileURLToPath(import.meta.url)), 'web', 'index.html')
   const webToken = loadWebToken(shellDir, log)
   if (webToken) log(`Web 聊天页挂载：GET / 与 /web（token 文件 ${webToken.file}${webToken.created ? '，新生成' : '，复用'}）+ GET /web/session（册尾回放，含 garbled 乱码计数）+ GET/POST /web/credentials（模型密钥区：${credentials && cfg ? '接线' : '未接线（503 fail-closed）'}）+ GET /web/books（册列表）+ GET /web/body（身体面板服务代理，页面零密钥）+ GET/POST /web/os/rules + GET /web/os/preview（OS 规则编辑器服务代理，页面零密钥——R9 D-3 第二步）——companionName=${readJsonSafe(join(shellDir, 'config.json'), {})?.companionName ? '有' : '缺'}（describe 语义，零值）。`)
@@ -1462,6 +1462,84 @@ function ensureGroupNames(gids) {
         sendJson(res, 503, { ok: false, error: '子任务存储未接线（旧壳进程？）——重启壳。' }); return true
       }
       sendJson(res, 200, { ok: true, at: new Date().toISOString(), source: 'shihai-shell/subtasks.json', tasks: subtaskStore.list(), stats: subtaskStore.stats(), note: '只读持久化视图：结果来自真实 sub_task 返回值；无 report 的如实为空（不补造）' })
+      return true
+    }
+
+    // ══ 多智能体协作工作台：协作批次索引 + 既有 sub_task 执行器；团队事件只读聚合，不写 DSH team/* ══
+    if (method === 'GET' && path === '/web/collaborations') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!collaborationOps || typeof collaborationOps.list !== 'function') {
+        sendJson(res, 503, { ok: false, error: '协作引擎未接线（旧壳进程？）——重启壳。' }); return true
+      }
+      sendJson(res, 200, {
+        ok: true,
+        at: new Date().toISOString(),
+        runs: collaborationOps.list(),
+        stats: collaborationOps.stats(),
+        roles: collaborationOps.roles?.() ?? [],
+        source: 'shihai-shell/collaborations.json + subtasks.json',
+        note: '批次/角色来自协作索引；子任务状态与报告以 subtasks.json 为事实来源。',
+      })
+      return true
+    }
+    if (method === 'POST' && path === '/web/collaboration') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!collaborationOps || typeof collaborationOps.start !== 'function') {
+        sendJson(res, 503, { ok: false, error: '协作引擎未接线（旧壳进程？）——重启壳。' }); return true
+      }
+      const rawBody = await readBody(req, 16384)
+      if (rawBody === null) { sendJson(res, 413, { ok: false, error: '请求体超过 16KB 上限。' }); return true }
+      let body = {}
+      try { body = JSON.parse(rawBody || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON。' }); return true }
+      const sid = String(body.sid ?? '').trim()
+      if (sid && !/^web-[A-Za-z0-9_-]{1,100}$/.test(sid)) {
+        sendJson(res, 400, { ok: false, error: '协作任务只能关联 Web 工作会话册，不能把 QQ/外部通道会话当作协作执行上下文。' }); return true
+      }
+      try {
+        const receipt = collaborationOps.start({ goal: body.goal, sid, roles: body.roles })
+        log(`多智能体协作批次已创建：${receipt.runId}（角色 ${receipt.roles.join('/')}）`)
+        sendJson(res, 202, receipt)
+      } catch (err) {
+        const message = String(err?.message ?? err).slice(0, 300)
+        sendJson(res, /并发槽位/.test(message) ? 429 : 400, { ok: false, error: message })
+      }
+      return true
+    }
+    if (method === 'POST' && path === '/web/collaboration/accept') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!collaborationOps || typeof collaborationOps.accept !== 'function') {
+        sendJson(res, 503, { ok: false, error: '协作验收接口未接线（旧壳进程？）——重启壳。' }); return true
+      }
+      const rawBody = await readBody(req, 4096)
+      if (rawBody === null) { sendJson(res, 413, { ok: false, error: '请求体超过 4KB 上限。' }); return true }
+      let body = {}
+      try { body = JSON.parse(rawBody || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON。' }); return true }
+      try {
+        const receipt = collaborationOps.accept({ runId: body.runId })
+        log(`多智能体协作批次已验收：${receipt.runId}`)
+        sendJson(res, 200, receipt)
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      }
+      return true
+    }
+
+    if (method === 'POST' && path === '/web/collaboration/heal') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!collaborationOps || typeof collaborationOps.heal !== 'function') {
+        sendJson(res, 503, { ok: false, error: '协作引擎未接线（旧壳进程？）——重启壳。' }); return true
+      }
+      const rawBody = await readBody(req, 4096)
+      if (rawBody === null) { sendJson(res, 413, { ok: false, error: '请求体超过 4KB 上限。' }); return true }
+      let body = {}
+      try { body = JSON.parse(rawBody || '{}') } catch { sendJson(res, 400, { ok: false, error: '请求体不是 JSON。' }); return true }
+      try {
+        const receipt = collaborationOps.heal({ runId: body.runId })
+        log(`多智能体自愈已人工触发：${receipt.runId}（第 ${receipt.healAttempt} 次）`)
+        sendJson(res, 202, receipt)
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 300) })
+      }
       return true
     }
 

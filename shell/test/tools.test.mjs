@@ -249,7 +249,7 @@ test('挡下钉：九件之外的工具名 → 兜底形状 + 同文案 + 拒绝
   }
 })
 
-test('R11 批 F 二批：本地两件（眼/手）——look 真 C# 编译核截屏（确定性）+ 注入执行器验回执链 + act 假执行器验脚本与审计（键入内容不记）', async () => {
+test('R11 批 F 二批：本地两件（眼/手）——look 真 C# 编译核截屏（确定性）+ 注入执行器验回执链 + act 假执行器验脚本与审计（键入内容不记）', { skip: process.platform === 'win32' ? false : '真实桌面截屏依赖 Windows PowerShell 与屏幕会话' }, async () => {
   const { svc, home, url, token } = await startTestService()
   const realLooksDir = join(home, 'looks-real')
   const audited = []
@@ -403,10 +403,13 @@ test('并发上限钉（评审 M2）：subtaskStore.stats().running >= 6 时 asy
 
 test('readUrl 钉（维护者批准·她直接读链接信息——不开浏览器）：正常读取/内网拒绝/非 URL 真话', async () => {
   const { createTools } = await import('../tools.mjs')
-  const tools = createTools({ serviceUrl: 'http://127.0.0.1:1', token: 't', repoRoot: 'E:/大肥鱼/shihai' })
-  const r1 = await tools.runTool('readUrl', { url: 'https://httpbin.org/get' })
-  assert.equal(r1.ok, true, '正常 URL 读取')
-  assert.ok(r1.text.length > 0, '正文非空')
+  const tools = createTools({
+    serviceUrl: 'http://127.0.0.1:1', token: 't', repoRoot: REPO,
+    fetchImpl: async () => new Response('<html><body>测试页面正文</body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }),
+  })
+  const r1 = await tools.runTool('readUrl', { url: 'https://example.com/page' })
+  assert.equal(r1.ok, true, '正常 URL 读取（使用注入 fetch，不依赖外网）')
+  assert.match(r1.text, /测试页面正文/, '正文提取正确')
   const r2 = await tools.runTool('readUrl', { url: 'http://127.0.0.1:1/secret' })
   assert.equal(r2.ok, false)
   assert.match(r2.note, /内网|拒绝/, '内网拒绝')
@@ -448,11 +451,13 @@ test('接入范围闸钉（2026-12-07 维护者问「工作会话可以读取识
   } finally { try { srv.close() } catch { } }
 })
 
-test('群图直链修复钉（2026-12-07 维护者「修复一下」·她拉不到小七的图）：groupLog 完整 rkey 直链 + readImage 本地/URL 双路进上下文', async () => {
+test('群图直链修复钉（2026-12-07 维护者「修复一下」·她拉不到小七的图）：groupLog 完整 rkey 直链 + readImage 本地/URL 双路进上下文', async (t) => {
   const { createTools } = await import('../tools.mjs')
-  const tools = createTools({ serviceUrl: 'http://127.0.0.1:9', token: 't', repoRoot: 'E:/大肥鱼/shihai', bridgeHome: 'E:/大肥鱼/数据/home/.dsh-qq-bridge' })
-  // ① groupLog：图片直链不被 100 字截断（rkey 全程在场）——群号从桥家册名自动发现（真号不进仓）
-  const bh2 = 'E:/大肥鱼/数据/home/.dsh-qq-bridge'
+  const bridgeHome = process.env.SHIHAI_TEST_BRIDGE_HOME || ''
+  if (!bridgeHome || !(await import('node:fs')).existsSync(bridgeHome)) { t.skip('设置 SHIHAI_TEST_BRIDGE_HOME 指向测试桥目录后才运行真实群图数据测试'); return }
+  const tools = createTools({ serviceUrl: 'http://127.0.0.1:9', token: 't', repoRoot: REPO, bridgeHome })
+  // ① groupLog：图片直链不被 100 字截断（rkey 全程在场）——群号从测试桥家册名自动发现
+  const bh2 = bridgeHome
   const groupFile = (await import('node:fs')).readdirSync(bh2).find((f) => /^messages-group-.*\.jsonl$/.test(f))
   const groupId = groupFile ? groupFile.replace('messages-group-', '').replace('.jsonl', '') : ''
   const g = await tools.runTool('groupLog', { group: groupId, limit: 8 })
@@ -462,7 +467,7 @@ test('群图直链修复钉（2026-12-07 维护者「修复一下」·她拉不�
   const u = /https?:\/\/\S+/.exec(urlLine)?.[0] ?? ''
   if (u.includes('rkey=')) assert.ok(u.length > 150, 'rkey 直链完整（' + u.length + ' 字 > 150）不被截断')
   // ② readImage 本地（桥照片库相对名）
-  const photos = (await import('node:fs')).readdirSync(join('E:/大肥鱼/数据/home/.dsh-qq-bridge', 'photos')).filter((f) => /^g-/.test(f))
+  const photos = (await import('node:fs')).existsSync(join(bridgeHome, 'photos')) ? (await import('node:fs')).readdirSync(join(bridgeHome, 'photos')).filter((f) => /^g-/.test(f)) : []
   if (photos.length) {
     const r = await tools.runTool('readImage', { path: 'photos/' + photos[photos.length - 1] })
     assert.equal(r.ok, true, 'readImage 本地照片')

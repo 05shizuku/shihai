@@ -47,7 +47,7 @@ test('焦点1b：缺配置 = 全关（缺 proactive 键 → enabled false）', (
 
 test('焦点2：真实投递入口静态证明——proactive 四模块零投递面（OneBot/deliver/send/HTTP 外呼）', () => {
   for (const f of ['proactive-intent.mjs', 'proactive-observer.mjs', 'proactive-decision.mjs', 'proactive-audit.mjs']) {
-    const src = strip(readFileSync('E:/大肥鱼/shihai/shell/' + f, 'utf8'))
+    const src = strip(readFileSync(join(SHELL_DIR, f), 'utf8'))
     assert.ok(!/onebot/i.test(src), `${f} 零 OneBot 引用`)
     assert.ok(!/deliver\(|deliveries|\.deliver\b/.test(src), `${f} 零投递调用（delivering/delivery 作为状态与字段名合法——生命周期定义不是投递面）`)
     assert.ok(!/http\.request|fetch\(/.test(src.replace(/recallOpen|fetchImpl/g, '')), `${f} 零直接 HTTP 外呼（observer 的服务访问经注入的 service 接口）`)
