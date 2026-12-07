@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/collaboration.mjs —— Amikar 分阶段多智能体协作编排。
  * 阶段：调研（只读）→ 执行（受控写）→ 测试 + 审查（并行）→ 主控汇总。
  * 自愈不自动写盘；必须由维护者单独触发，最多两次。
@@ -205,6 +205,8 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     if (!wanted.length) throw new Error('召回角色列表为空。')
     const pending = runningChildTasks(run)
     if (pending.length) throw new Error(`仍有子任务在后台运行（${pending.map((x) => x.taskId).join(', ')}），不能召回。`)
+    const attempts = Number(run.recallAttempts ?? 0)
+    if (attempts >= 3) throw new Error(`召回已到 3 次上限——报告仍缺结论就是引擎/模型层的病，人工处理（真话不无限循环烧预算）。`)
     const prevReports = Object.entries(run.agents ?? {}).filter(([r]) => wanted.includes(r)).map(([r, a]) => `【${getAgentRole(r)?.name ?? r} · ${a.status}】\n${a.report || a.error || '（上轮没有结论——这正是要重交的。）'}`).join('\n\n')
     const leadNotes = (run.leadNotes ?? []).map((x) => '· ' + x.text).join('\n') || '（无）'
     store.update(id, { status: 'running', stage: 'recall', recallAttempts: Number(run.recallAttempts ?? 0) + 1 }, { type: 'recall-start', summary: `主控召回 ${wanted.join('、')} 重交结论（第 ${Number(run.recallAttempts ?? 0) + 1} 次）。` })
