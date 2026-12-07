@@ -212,7 +212,7 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     active.set(id, true)
     void (async () => {
       try {
-        const rec = await runOne(id, 'heal', `【协作历史与验证报告】\n${reports}\n\n【自愈要求】仅修复已经证实的问题；如果报告没有可复现问题，返回不修改的理由。`)
+        const rec = await runOne(id, 'heal', `【协作历史与验证报告】\n${reports}\n\n【主控批注】\n${(run.leadNotes ?? []).map((x) => '· ' + x.text).join('\n') || '（无）'}\n\n【自愈要求】仅修复已经证实的问题；如果报告没有可复现问题，返回不修改的理由。`)
         if (rec.status !== 'completed') {
           store.updateAgent(id, 'lead', { status: 'needs_attention', finishedAt: now(), note: '自愈失败，等待人工处理。' }, { type: 'lead-heal-failed', summary: '自愈未完成，主控等待人工介入。' })
           store.update(id, { status: 'needs_attention', stage: 'needs_attention', completedAt: now() }, { type: 'heal-failed', summary: '自愈未正常完成，需要人工介入。' })
@@ -257,9 +257,21 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     })()
     return { ok: true, runId: id, status: 'running', healAttempt: attempts + 1, note: '自愈任务已派发；完成后需要主控重新测试和验收。' }
   }
+  /** 主控批注（2026-12-07 修「团体和主智能体没有相互联系」）：批注落账+进下轮角色上下文。 */
+  function addLeadNote({ runId, text } = {}) {
+    const id = String(runId ?? '').trim()
+    const run = store.get(id)
+    if (!run) throw new Error('协作批次不存在。')
+    const note = String(text ?? '').trim().slice(0, 2000)
+    if (!note) throw new Error('批注内容为空。')
+    const notes = [...(run.leadNotes ?? []), { at: now(), text: note }].slice(-20)
+    store.update(id, { leadNotes: notes }, { type: 'lead-note', summary: `主控批注：${note.slice(0, 80)}` })
+    return { ok: true, runId: id, notes: notes.length, note: '批注已入账；下次派发（自愈/重验）会带进角色上下文。' }
+  }
 
   return {
     start,
+    addLeadNote,
     heal,
     accept,
     get: (id) => store.get(id),

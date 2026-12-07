@@ -1524,6 +1524,19 @@ function ensureGroupNames(gids) {
       return true
     }
 
+    if (method === 'POST' && path === '/web/collaboration/note') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      const raw2 = await readBody(req)
+      let body2 = null
+      try { body2 = raw2 ? JSON.parse(raw2) : null } catch { body2 = null }
+      try {
+        const out2 = collaborationOps.addLeadNote({ runId: body2?.runId, text: body2?.text })
+        sendJson(res, 200, out2)
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
+    }
     if (method === 'POST' && path === '/web/collaboration/heal') {
       if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
       if (!collaborationOps || typeof collaborationOps.heal !== 'function') {

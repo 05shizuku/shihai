@@ -63,6 +63,7 @@ export async function runSubLoop({
   const usageTotal = { input: 0, output: 0 }
   let toolCallCount = 0
   let lastText = ''
+  let lastToolName = ''
 
   for (let round = 0; round < rounds; round++) {
     // M-C 复审 F2-②：墙钟闸——同步阻塞主循环的时长硬顶（到顶交半程报告，真话不假装跑完）
@@ -101,6 +102,7 @@ export async function runSubLoop({
     messages.push({ role: 'assistant', content: result.text ?? '', toolCalls: calls })
     for (const tc of calls) {
       toolCallCount += 1
+lastToolName = String(tc?.name ?? lastToolName)
       let receipt
       if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
       else {
@@ -125,5 +127,6 @@ export async function runSubLoop({
       messages.push({ role: 'tool_result', toolCallId: tc.id, content: JSON.stringify(receipt).slice(0, 16_000) })
     }
   }
-  return { ok: true, text: lastText, rounds, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `轮数到顶（${rounds}）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
+  const __activity = lastText || (toolCallCount ? `（本程无结论文本——只有工具动作 ${toolCallCount} 次，最后动作：${String(lastToolName ?? '无')}。真话：没有给结论，只给了动作记录。）` : '（本程无任何输出——真话。）')
+return { ok: true, text: __activity, rounds, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `轮数到顶（${rounds}）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
 }
