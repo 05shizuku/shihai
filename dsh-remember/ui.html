@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>识海 · Shihai</title>
+<title>Amikar · 记忆宇宙</title>
 <style>
   :root { --acc:#6c5ce7; --ink:#cdd3e8; --dim:#8fa0c9; --panel:rgba(7,11,24,.82); --line:rgba(108,92,231,.35);
     /* 独立页不经过宿主主题——dsw-alias 令牌在这里按暗色定值，.shihai-* 类才有边框底色可拿 */
@@ -39,7 +39,9 @@
   .panel .kicker::before { content:''; width:3px; height:11px; border-radius:2px; background:var(--acc); opacity:.85; }
   .kbtn { margin-left:auto; font-size:10.5px; padding:2px 9px; border-radius:7px; letter-spacing:0; text-transform:none; }
   .chip { display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; border:1px solid var(--line);
-    font-size:11px; background:rgba(108,92,231,.08); margin:0 6px 6px 0; }
+    font-size:11px; font-family:inherit; color:inherit; background:rgba(108,92,231,.08); margin:0 6px 6px 0; }
+  button.chip { appearance:none; cursor:pointer; }
+  button.chip:focus-visible { outline:2px solid #a5b4fc; outline-offset:2px; }
   .hudbar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
   .hudbar .lb { width:32px; color:var(--dim); font-size:11px; flex:none; }
   .hudbar .rail { flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.09); overflow:hidden; }
@@ -121,6 +123,82 @@
   .feedrow { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
   .feedrow .chip { margin:0; font-size:10.5px; padding:1px 8px; }
   .feedrow .chip.off { opacity:.45; }
+
+  /* Amikar 星图工作区 v2：保留原始 Canvas、关系算法、详情与数据接口，只重做信息布局和视觉层。 */
+  :root {
+    --acc:#6366f1; --ink:#e8edf8; --dim:#9aa9c5;
+    --panel:rgba(16,23,41,.94); --line:rgba(99,102,241,.30);
+    --dsw-alias-border-l2:rgba(99,102,241,.30); --dsw-alias-border-l1:rgba(99,102,241,.68);
+    --dsw-alias-bg-l1:rgba(99,102,241,.10); --dsw-alias-bg-l2:rgba(255,255,255,.045);
+    --dsw-alias-label-primary:#e8edf8; --dsw-alias-label-tertiary:#9aa9c5;
+  }
+  html,body { background:#0b0f1a; color:var(--ink); }
+  #top {
+    height:58px; padding:0 22px; gap:16px;
+    background:rgba(11,15,26,.94); border-bottom:1px solid #29364d;
+    box-shadow:0 8px 28px rgba(0,0,0,.22); backdrop-filter:blur(16px);
+  }
+  #top .brand { font-size:16px; letter-spacing:.08em; }
+  #top .brand::before { content:'✳'; display:inline-grid; place-items:center; width:28px; height:28px; margin-right:9px; border:1px solid rgba(99,102,241,.42); border-radius:9px; color:#a5b4fc; background:linear-gradient(145deg,rgba(99,102,241,.2),rgba(6,182,212,.08)); }
+  #top .brand .en { color:#7788a8; letter-spacing:.2em; }
+  #skywrap { inset:58px 0 0; background:radial-gradient(ellipse at 50% 44%,rgba(38,57,105,.23),transparent 52%),#0b0f1a; }
+  #skywrap::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.17; background-image:linear-gradient(rgba(100,120,170,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(100,120,170,.12) 1px,transparent 1px); background-size:64px 64px; mask-image:radial-gradient(ellipse at center,#000 10%,transparent 78%); }
+  #sky { position:relative; z-index:1; }
+  .panel {
+    z-index:3; padding:14px 15px; border-radius:15px;
+    background:linear-gradient(160deg,rgba(23,33,55,.96),rgba(14,21,37,.95));
+    border:1px solid rgba(87,108,153,.32); box-shadow:0 14px 42px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.035);
+    backdrop-filter:blur(18px); color:#e8edf8;
+  }
+  .panel .kicker { color:#a5b4fc; letter-spacing:.17em; font-size:10px; }
+  .panel .kicker::before { background:linear-gradient(180deg,#22d3ee,#6366f1); width:3px; height:13px; }
+  .btn { border-color:rgba(99,102,241,.34); border-radius:8px; color:#dbe5fa; background:rgba(99,102,241,.07); transition:background .16s,border-color .16s,transform .16s; }
+  .btn:hover { background:rgba(99,102,241,.18); border-color:rgba(129,140,248,.7); transform:translateY(-1px); }
+  .pill,.chip,.kindchip,.flag { border-color:rgba(99,102,241,.32); background:rgba(99,102,241,.09); }
+  .meta,.hint { color:#9aa9c5; }
+  .mono { color:#a5b4fc; }
+  #p-body { left:18px !important; top:18px !important; width:276px !important; max-height:250px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  #p-ledger { left:18px !important; top:280px !important; width:276px !important; max-height:max(64px, calc(100vh - 548px)); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+  #p-star { right:18px; top:18px; width:370px; max-height:calc(100vh - 286px); padding:16px 17px; }
+  #star-search { min-height:34px; border-color:rgba(99,102,241,.34) !important; background:#111a2b !important; color:#e8edf8 !important; }
+  #star-search:focus { border-color:#818cf8 !important; box-shadow:0 0 0 3px rgba(99,102,241,.15); }
+  .sd-text { color:#edf2ff; font-size:14px; line-height:1.75; }
+  .sd-sec { border-top-color:rgba(99,102,241,.22); }
+  .sd-sec .t { color:#a5b4fc; }
+  .rel:hover { background:rgba(99,102,241,.13); border-color:rgba(99,102,241,.3); }
+  #downstrip { left:310px; right:410px; bottom:14px; grid-template-columns:1fr 1fr 1.15fr; gap:10px; padding:0; z-index:4; }
+  #downstrip .panel { min-width:0; max-height:184px; padding:12px 14px; border-radius:13px; }
+  #logbox,#tlbox { scrollbar-width:thin; }
+  #tip { background:rgba(16,23,41,.98); border-color:rgba(129,140,248,.55); box-shadow:0 10px 28px rgba(0,0,0,.35); }
+  #selftest-out { max-width:190px; }
+  @media (max-width:1100px) {
+    #p-body { width:238px !important; }
+    #p-ledger { width:238px !important; }
+    #p-star { width:320px; }
+    #downstrip { left:16px; right:16px; grid-template-columns:1fr 1fr 1.15fr; }
+  }
+  @media (max-height:640px) and (min-width:761px) {
+    #p-body { max-height:150px; }
+    #p-ledger { top:180px !important; max-height:max(48px, calc(100vh - 448px)); }
+    #downstrip .panel { max-height:160px; }
+  }
+  @media (max-width:760px) {
+    #top { padding:0 10px; gap:8px; }
+    #top .brand .en,#mode-note,#selftest-out { display:none; }
+    #p-body { left:8px !important; top:8px !important; width:min(220px,48vw) !important; max-height:170px; }
+    #p-ledger { left:8px !important; top:188px !important; width:min(220px,48vw) !important; max-height:max(64px, calc(100vh - 488px)); }
+    #p-star { right:8px; top:8px; width:min(300px,48vw); max-height:calc(100vh - 310px); }
+    #downstrip { left:8px; right:8px; bottom:8px; grid-template-columns:1fr; gap:6px; }
+    #downstrip .panel { max-height:70px; }
+    #p-note,#p-tl { display:block; }
+  }
+  @media (max-width:760px) and (max-height:640px) {
+    #p-body { max-height:140px; }
+    #p-ledger { top:158px !important; max-height:max(48px, calc(100vh - 422px)); }
+    #p-star { max-height:calc(100vh - 272px); }
+    #downstrip .panel { max-height:58px; }
+  }
+
 </style>
 </head>
 <body>
@@ -227,7 +305,7 @@
       thought: false, refs: [], prev: '', moodAt: null, touches: [], echoes: 0 }
   }
 
-  var S = { st: null, body: null, bridge: null, selected: '', reveal: false, q: '', kindFilter: '', sealListOpen: false }
+  var S = { st: null, body: null, bridge: null, selected: '', reveal: false, q: '', kindFilter: '', sealListOpen: false, bodyDiagOpen: false }
   var legendWired = false // 图例点击接线旗（模块级——假 DOM 的 dataset 不可靠）
   // R11 批 F（施工稿外·维护者「星图打开慢」）：首拉 /status 期间给加载态——画布先起、星星到了再落
   window.addEventListener('DOMContentLoaded', function () {
@@ -261,7 +339,7 @@
 
   function $(id) { return document.getElementById(id) }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c] }) }
-  function num(v, d) { var n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—' }
+  function num(v, d) { if (v === null || v === undefined || v === '') return '—'; var n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—' }
   function pad2(n) { return String(n).padStart(2, '0') }
   function fmtWhen(v) { if (!v) return '还没发生'; var t = new Date(v).getTime(); if (isNaN(t)) return String(v); var d = new Date(t); return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) }
   function ago(v, now) {
@@ -306,10 +384,10 @@
   }
 
   // ================= 布局：越重要的越靠球心 =================
-  // 半径按「分量 ×（0.5 + 激活 × 0.5）」的排名铺：排头的沉到 0.14R，排尾的漂在球面。
-  // 按绝对值铺会让所有星挤成一层壳（分量都落在 0.25–0.9，没有谁真的到心），「越中间越重要」看不出来。
+  // 排名只吃 status.stars.activation（与 top 榜共用 scoreOf）；不在前端另造第二套分数。
+  // weight 仍可影响星体视觉尺寸，但不能改变它在球体中的名次。
   // 方向由 id 的种子定：确定性，轮询不跳；只在条数变了时重排。
-  function importance(st) { return (Number(st.weight) || 0) * (0.5 + clamp01(st.activation) * 0.5) }
+  function importance(st) { return clamp01(st && st.activation) }
   function computeSphereLayout(stars) {
     var ranked = stars.slice().sort(function (a, b) { return importance(b) - importance(a) })
     var n = ranked.length
@@ -386,6 +464,7 @@
     var h = canvas.clientHeight || window.innerHeight
     var left = 232, right = 352, top = 14, bottom = 206
     if (w < 980) { left = w * 0.2; right = w * 0.24 }
+    if (w <= 760) { top = 8; bottom = 238 }
     var room = Math.max(200, h - top - bottom)
     return { x: left + (w - left - right) / 2, y: top + room / 2, w: w, h: h, room: room, left: left, right: right }
   }
@@ -909,11 +988,11 @@
   function renderPills() {
     var out = ''
     var defs = [
-      { key: 'st', label: '识海记忆', data: S.st, v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? '账本 ' + ((S.st.summary || {}).total || 0) + ' 条' : '没起来' },
+      { key: 'remember', label: '识海记忆', data: S.st, v: S.st && S.st.plugin ? S.st.plugin.version : '', ok: !!(S.st && S.st.ok !== false), note: S.st ? (S.st.ok === false ? '服务未就绪' : '账本 ' + ((S.st.summary || {}).total || 0) + ' 条') : '没起来' },
       { key: 'bridge', label: 'QQ 桥', data: S.bridge, v: S.bridge && S.bridge.version ? S.bridge.version : '',
         ok: (S.net && S.net.bridge === 'HTTP 503') ? 'transitional' : !!(S.bridge && S.bridge.running),
         note: (S.net && S.net.bridge === 'HTTP 503') ? '桥已迁壳侧（此状态面待迁——真值看聊天页 ⚙ 家族灯）' : (S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来') },
-      { key: 'body', label: '身体', data: S.body, v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? '心跳在' : '没起来' },
+      { key: 'body', label: '身体', data: S.body, v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? (S.body.readings ? '心跳在' : '状态未完整') : '没起来' },
     ]
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i]
@@ -948,22 +1027,26 @@
     ]
     var tMin = Infinity, tMax = -Infinity
     for (var i = 0; i < defs.length; i++) {
-      var a = defs[i][1] || []
+      var a = Array.isArray(defs[i][1]) ? defs[i][1] : []
       for (var j = 0; j < a.length; j++) {
-        var t = Number(a[j] && a[j].t)
+        var t = a[j] && a[j].t != null && a[j].v != null && Number.isFinite(Number(a[j].v)) ? Number(a[j].t) : NaN
         if (Number.isFinite(t)) { if (t < tMin) tMin = t; if (t > tMax) tMax = t }
       }
     }
     if (!Number.isFinite(tMin) || tMax <= tMin) return '<div class="hint">曲线还没长出来——今天第一拍还没落</div>'
     var W = 240, H = 56, polys = '', legend = ''
     for (var i = 0; i < defs.length; i++) {
-      var name = defs[i][0], arr = defs[i][1] || [], col = defs[i][2], lb = defs[i][3]
+      var name = defs[i][0], arr = Array.isArray(defs[i][1]) ? defs[i][1] : [], col = defs[i][2], lb = defs[i][3]
       var pts = []
       for (var j = 0; j < arr.length; j++) {
-        var tt = Number(arr[j] && arr[j].t), v = Number(arr[j] && arr[j].v)
+        var point = arr[j]
+        if (!point || point.t == null || point.v == null) continue
+        var tt = Number(point.t), v = Number(point.v)
         if (!Number.isFinite(tt) || !Number.isFinite(v)) continue
         var x = ((tt - tMin) / (tMax - tMin)) * (W - 2) + 1
-        var y = H - 2 - (name === 'mood' ? (v + 100) / 200 : v / 100) * (H - 4)
+        var normalized = name === 'mood' ? (v + 100) / 200 : v / 100
+        normalized = Math.max(0, Math.min(1, normalized))
+        var y = H - 2 - normalized * (H - 4)
         pts.push(x.toFixed(1) + ',' + y.toFixed(1))
       }
       if (pts.length < 2) continue
@@ -975,7 +1058,7 @@
   }
   // 第一层 ②：今天长出来的话（v2「身体自己说话」的唯一窗口，兼话痨监控）
   function bodySayings(v2) {
-    var texts = (v2.recentTexts || []).filter(function (r) { return r && Number(r.t) >= bodyDayStart() })
+    var texts = (Array.isArray(v2.recentTexts) ? v2.recentTexts : []).filter(function (r) { return r && Number.isFinite(Number(r.t)) && Number(r.t) >= bodyDayStart() })
     var head = '<div class="meta" style="margin-bottom:4px;">今天身体自己说了 <span class="mono">' + (Number(v2.stateEmitCountToday) || 0) + '</span> 句</div>'
     if (!texts.length) return head + '<div class="hint">还没说——话痨监控安静中</div>'
     var out = ''
@@ -999,7 +1082,7 @@
     var slots = { breakfast: '早', lunch: '午', dinner: '晚' }
     var chips = ''
     for (var k in slots) {
-      var eaten = (v2.mealsEaten || []).some(function (s) { return String(s).slice(0, 10) === String(v2.dayKey || '').slice(0, 10) && String(s).endsWith(':' + k) })
+      var eaten = (Array.isArray(v2.mealsEaten) ? v2.mealsEaten : []).some(function (s) { return String(s).slice(0, 10) === String(v2.dayKey || '').slice(0, 10) && String(s).endsWith(':' + k) })
       chips += '<span class="chip' + (eaten ? '' : ' off') + '">' + slots[k] + '</span>'
     }
     return '<div class="kv"><span class="k">余额</span><span class="v mono">' + (v2.balance == null ? '—（v2 不记账）' : esc(num(v2.balance, 2))) + '</span></div>' +
@@ -1009,23 +1092,26 @@
   }
   // 第一层 ④：日净变幅用量（dayMoodEventSum / 45——今天情绪被事件推了多少，离钳位还剩多少）
   function bodyDayNet(v2) {
-    var sum = Number(v2.dayMoodEventSum) || 0
+    var raw = v2.dayMoodEventSum
+    var sum = raw == null || raw === '' ? NaN : Number(raw)
+    if (!Number.isFinite(sum)) return bodyBar('用量', 0, ACCENT, '— / 45')
     var txt = (sum > 0 ? '+' : '') + (Math.round(sum * 10) / 10) + ' / 45'
     return bodyBar('用量', Math.abs(sum) / 45, sum >= 0 ? ACCENT : '#0984e3', txt)
   }
   // 第二层：机制三灯（异常才亮；无异常返回空串——绿=安静不占位）
   function bodyLamps(v2) {
     var lamps = []
-    var hm = v2.histM || []
-    if (Number(v2.moodV) === 0 && hm.length >= 8) {
-      var tail = hm.slice(-8), flat = true
-      for (var i = 1; i < tail.length; i++) if (Number(tail[i].v) !== Number(tail[0].v)) { flat = false; break }
+    var hm = Array.isArray(v2.histM) ? v2.histM : []
+    if (v2.moodV != null && v2.moodV !== '' && Number(v2.moodV) === 0 && hm.length >= 8) {
+      var tail = hm.slice(-8), values = tail.map(function (p) { return p && p.v != null ? Number(p.v) : NaN })
+      var flat = values.every(function (v) { return Number.isFinite(v) })
+      for (var i = 1; flat && i < values.length; i++) if (values[i] !== values[0]) flat = false
       if (flat) lamps.push(['', '弹簧没在动——近 40 分钟 mood 一条直线（死水回来了？）'])
     }
     if (Number(v2.echoPos) >= 1 && Number(v2.echoNeg) >= 1) {
       lamps.push(['', '正负包络同时在挂（echoPos 与 echoNeg 双双非零）——不对称韧性存疑'])
     }
-    var np = (v2.pendingA || []).length + (v2.pendingS || []).length
+    var np = (Array.isArray(v2.pendingA) ? v2.pendingA.length : 0) + (Array.isArray(v2.pendingS) ? v2.pendingS.length : 0)
     if (np > 0) lamps.push(['amber', '悬而未决的冲击——两段式缓释挂起 ' + np + ' 条'])
     if (!lamps.length) return ''
     var out = '<div class="bsect"><div class="bt">机制灯</div><div class="lamps">'
@@ -1041,24 +1127,26 @@
     drow('v', '<span class="mono">' + esc(String(v2.v == null ? '—' : v2.v)) + '</span>')
     drow('atMs', '<span class="mono">' + esc(String(v2.atMs == null ? '—' : v2.atMs)) + '</span>' + (v2.atMs ? ' <span class="meta">' + esc(ago(v2.atMs)) + '</span>' : ''))
     drow('采样环', '<span class="mono">H' + (v2.histH || []).length + ' · E' + (v2.histE || []).length + ' · M' + (v2.histM || []).length + ' · A' + (v2.histA || []).length + ' · S' + (v2.histS || []).length + '</span>')
-    var texts = (v2.recentTexts || [])
+    var texts = Array.isArray(v2.recentTexts) ? v2.recentTexts : []
     var tl = ''
     for (var i = texts.length - 1; i >= 0; i--) {
+      if (!texts[i]) continue
       tl += '<div class="saying"><span class="at">' + esc(fmtWhen(Number(texts[i].t))) + '</span>' + esc(texts[i].text) + '</div>'
     }
-    return '<details class="diag"><summary>诊断 / 复现（平时折叠，出事才展开）</summary><div class="din">' + rows +
+    return '<details class="diag"' + (S.bodyDiagOpen ? ' open' : '') + '><summary>诊断 / 复现（平时折叠，出事才展开）</summary><div class="din">' + rows +
       (tl ? '<div class="bt" style="margin-top:7px;">recentTexts（24h 内 ' + texts.length + ' 条）</div>' + tl : '') + '</div></details>'
   }
   function renderBody() {
+    var bodyScroll = $('p-body').scrollTop
     var rd = S.body && S.body.readings
-    if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; $('body-day').textContent = ''; return }
+    if (!rd) { $('bodybars').innerHTML = '<div class="hint">身体没起来——去总控点亮它</div>'; $('hb-note').textContent = ''; $('body-day').textContent = ''; $('p-body').scrollTop = bodyScroll; return }
     var v2 = (S.body && S.body.v2) || null
     var html =
-      bodyBar('饥饿', rd.hunger / 100, '#e17055', num(rd.hunger, 0)) +
-      bodyBar('精力', rd.energy / 100, '#00b894', num(rd.energy, 0)) +
-      bodyBar('心情', (Number(rd.mood) + 100) / 200, Number(rd.mood) >= 0 ? ACCENT : '#0984e3', num(rd.mood, 0)) +
-      bodyBar('烦躁', rd.anger / 100, '#ff7675', num(rd.anger, 0)) +
-      bodyBar('低落', rd.sadness / 100, '#74b9ff', num(rd.sadness, 0))
+      bodyBar('饥饿', rd.hunger != null && rd.hunger !== '' && Number.isFinite(Number(rd.hunger)) ? Number(rd.hunger) / 100 : 0, '#e17055', num(rd.hunger, 0)) +
+      bodyBar('精力', rd.energy != null && rd.energy !== '' && Number.isFinite(Number(rd.energy)) ? Number(rd.energy) / 100 : 0, '#00b894', num(rd.energy, 0)) +
+      bodyBar('心情', rd.mood != null && rd.mood !== '' && Number.isFinite(Number(rd.mood)) ? (Number(rd.mood) + 100) / 200 : 0, Number(rd.mood) >= 0 ? ACCENT : '#0984e3', num(rd.mood, 0)) +
+      bodyBar('烦躁', rd.anger != null && rd.anger !== '' && Number.isFinite(Number(rd.anger)) ? Number(rd.anger) / 100 : 0, '#ff7675', num(rd.anger, 0)) +
+      bodyBar('低落', rd.sadness != null && rd.sadness !== '' && Number.isFinite(Number(rd.sadness)) ? Number(rd.sadness) / 100 : 0, '#74b9ff', num(rd.sadness, 0))
     if (v2) {
       html += bodyDayNet(v2) +
         bodySect('今日', bodyCurve(v2)) +
@@ -1073,13 +1161,15 @@
     $('bodybars').innerHTML = html
     var hb = S.body.heartbeat || {}
     $('hb-note').textContent = hb.ageMs != null ? '上一拍 ' + Math.round(hb.ageMs / 60000) + ' 分钟前' : ''
+    $('p-body').scrollTop = bodyScroll
   }
   function renderLedger() {
+    var ledgerScroll = $('p-ledger').scrollTop
     var s = (S.st && S.st.summary) || {}
     var inj = (S.st && S.st.injection) || {}
     $('ledger-chips').innerHTML =
       '<span class="chip">总 ' + (s.total || 0) + '</span><span class="chip">活着 ' + (s.alive || 0) + '</span>' +
-      '<span class="chip" id="seal-chip" style="cursor:pointer;' + (S.sealListOpen ? 'background:rgba(108,92,231,.22);border-radius:6px;' : '') + '" title="点开看按住的清单（R11 批 F 施工稿 F-13）">按住 ' + (s.sealed || 0) + '</span>' +
+      '<button type="button" class="chip" id="seal-chip" data-action="toggle-sealed" aria-expanded="' + (S.sealListOpen ? 'true' : 'false') + '" style="cursor:pointer;' + (S.sealListOpen ? 'background:rgba(99,102,241,.22);border-radius:6px;' : '') + '" title="点开看最近最多 8 条按住记忆的清单">按住 ' + (s.sealed || 0) + '</button>' +
       '<span class="chip">原话 ' + (S.st ? S.st.rawLines || 0 : 0) + ' 行</span>' +
       '<span class="chip">挂载 ' + (inj.count || 0) + ' 次</span>'
     // R11 批 F（施工稿 F-14）：违熏一行——「说了没做不到」的账可视化（vikarma.total 由 /status 直供）
@@ -1090,11 +1180,13 @@
     var bkChip = ''
     if (bk && bk.day) {
       if (bk.ok) {
-        var bkTitle = '每日备份正常（' + bk.day + '，' + (bk.files || 0) + ' 件，账本家快照 + 壳会话账 + 小文件）'
-        bkChip = '<span class="chip" style="color:#2ecc71;border-color:rgba(46,204,113,.4);" title="' + bkTitle + '">备份 ✓ ' + bk.day.slice(5) + '</span>'
+        var bkDay = String(bk.day)
+        var bkTitle = '每日备份正常（' + bkDay + '，' + (Number(bk.files) || 0) + ' 件，账本家快照 + 壳会话账 + 小文件）'
+        bkChip = '<span class="chip" style="color:#2ecc71;border-color:rgba(16,185,129,.4);" title="' + esc(bkTitle) + '">备份 ✓ ' + esc(bkDay.slice(5)) + '</span>'
       } else {
-        var bkFail = '备份失败：' + (bk.error || '未知原因') + '——账本无新快照，需人工查看 backup.log'
-        bkChip = '<span class="chip" style="color:#e74c3c;border-color:#e74c3c;font-weight:600;" title="' + bkFail + '">备份失败：' + bk.day.slice(5) + '</span>'
+        var bkDay = String(bk.day)
+        var bkFail = '备份失败：' + String(bk.error || '未知原因') + '——账本无新快照，需人工查看 backup.log'
+        bkChip = '<span class="chip" style="color:#ef4444;border-color:#ef4444;font-weight:600;" title="' + esc(bkFail) + '">备份失败：' + esc(bkDay.slice(5)) + '</span>'
       }
     }
     $('ledger-chips2').innerHTML =
@@ -1103,7 +1195,7 @@
       bkChip
     // R11 批 F（施工稿 F-13）：按住清单——按住 chip 下方展开（可收起），每条带[松开]按钮
     try {
-      var sealedData = (S.st && S.st.sealed) || []
+      var sealedData = S.st && Array.isArray(S.st.sealed) ? S.st.sealed : []
       var oldSealList = document.getElementById('seal-list')
       if (oldSealList && oldSealList.remove) oldSealList.remove()
       if (S.sealListOpen && sealedData.length) {
@@ -1128,9 +1220,16 @@
               btn.disabled = true; btn.textContent = '…'
               fetch('/dsh-remember/forget', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json', 'X-Shihai-Token': S.token || '' },
+                headers: { 'content-type': 'application/json', accept: 'application/json' },
                 body: JSON.stringify({ id: entryId, mode: 'restore' }),
-              }).then(function() { btn.textContent = '✓'; setTimeout(function() { loadStatus() }, 800) }).catch(function() { btn.textContent = '✗'; btn.disabled = false })
+              }).then(function(r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status)
+                return r.json()
+              }).then(function(j) {
+                if (!j || j.ok !== true) throw new Error((j && j.note) || '松开未确认')
+                btn.textContent = '✓'
+                poll()
+              }).catch(function() { btn.textContent = '✗'; btn.disabled = false })
             })
           })(se.id, sbtn)
           srow.appendChild(sbtn)
@@ -1138,11 +1237,19 @@
         }
         var chipsEl = $('ledger-chips')
         if (chipsEl && chipsEl.after) chipsEl.after(list)
+      } else if (S.sealListOpen) {
+        var unavailable = document.createElement('div')
+        unavailable.id = 'seal-list'
+        unavailable.className = 'hint'
+        unavailable.textContent = Number(s.sealed) > 0 ? '当前状态没有返回按住条目的明细。' : '目前没有按住的记忆。'
+        var chipsEl = $('ledger-chips')
+        if (chipsEl && chipsEl.after) chipsEl.after(unavailable)
       }
     } catch (e) { /* 假 DOM 环境下可能缺方法——不炸渲染 */ }
     // R11 批 F（施工稿 F-15）：深观层按钮悬停语义——「隐」成为有内容的承诺
     $('reveal').title = '私密记忆 ' + privCount + ' 条，仅本鱼 deep 召回可见'
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective ? S.st.config.effective.enabled : false)
+    $('p-ledger').scrollTop = ledgerScroll
   }
   function meter(label, value, color, note) {
     var v = clamp01(value)
@@ -1246,12 +1353,12 @@
     var w = ''
     if (sel.moodAt) w += kv('心情', '<span class="dot" style="background:' + (moodRing(sel) || starColor(sel)) + '"></span> ' + esc(EMOTION_LABEL[sel.moodAt.dominant] || sel.moodAt.dominant) + ' · ' + num(sel.moodAt.level, 1))
     if (sel.audience && sel.audience !== 'any') w += kv('受众', esc(audienceLabel(sel.audience)))
-    if (sel.tags && sel.tags.length) w += kv('标签', esc(sel.tags.join(' · ')))
+    if (Array.isArray(sel.tags) && sel.tags.length) w += kv('标签', esc(sel.tags.join(' · ')))
     if (sel.kind === 'habit') w += kv('情境', esc(sel.context)) + kv('发作', '<span class="mono">' + esc(sel.hits) + '</span> 次' + (sel.hits >= 3 ? ' <span class="meta">（上了快通路）</span>' : sel.hits >= 2 ? ' <span class="meta">（习惯成立）</span>' : ' <span class="meta">（第 2 次才成立）</span>'))
     if (sel.kind === 'curiosity') w += kv('主题', esc(sel.context)) + kv('惦记', '<span class="mono">' + esc(sel.hits) + '</span> 遍')
     if (sel.kind === 'skill') {
       w += kv('手艺', esc(sel.context))
-      var cs = (sel.contexts || []).filter(function (c) { return c && c.where })
+      var cs = (Array.isArray(sel.contexts) ? sel.contexts : []).filter(function (c) { return c && c.where })
       /* R2（R1D-13）：原写法整段 join('<br>') 后才过 esc——<br> 被转义成字面「&lt;br&gt;」。
        * 改先逐段 esc 再 join，换行是真的 <br>，正文转义不缺。 */
       if (cs.length) w += kv('成于', cs.map(function (c) { var s = String(c.where); return esc(s.length > 48 ? '…' + s.slice(-46) : s) }).join('<br>'))
@@ -1262,7 +1369,7 @@
     }
     if (w) h += '<div class="sd-sec"><div class="t">写下时</div>' + w + '</div>'
     // 经历：最近几笔「又发生了一次 / 又被惦记了一遍」
-    var touches = (sel.touches || []).filter(function (t) { return t && t.note })
+    var touches = (Array.isArray(sel.touches) ? sel.touches : []).filter(function (t) { return t && t.note })
     if (touches.length) {
       h += '<div class="sd-sec"><div class="t">经历 · 最近 ' + touches.length + ' 笔</div>'
       for (var t = touches.length - 1; t >= 0; t--) h += '<div class="touch"><span class="at">' + esc(fmtWhen(touches[t].at)) + '</span><span>' + esc(touches[t].note) + '</span></div>'
@@ -1276,7 +1383,7 @@
   /** Amikar 本人的档案：她的自我陈述（我是谁/我在意/我不做）+ 此刻的情绪 + 账本总览。 */
   function selfDetailHtml() {
     var st = S.st || {}
-    var slots = (st.self && st.self.slots) || []
+    var slots = st.self && Array.isArray(st.self.slots) ? st.self.slots : []
     var s = st.summary || {}
     var inj = st.injection || {}
     var e = st.emotion || {}
@@ -1315,7 +1422,7 @@
     var list = starList()
     var isSelf = S.selected === SELF_ID
     var sel = isSelf ? { selfMarker: true } : (S.selected ? starById(S.selected) : null)
-    if (S.selected && !isSelf && !sel) { S.selected = ''; locked = false }
+    if (S.selected && !isSelf && (!sel || (sel.private && !S.reveal))) { S.selected = ''; sel = null; locked = false; anim = null }
     var nar = (S.st && S.st.narration) || {}
     var wis = (S.st && S.st.wisdom) || {}
     var spr = (S.st && S.st.sprout) || {}
@@ -1352,12 +1459,18 @@
     var rows = sel && !isSelf ? (rel.adj[sel.id] || []).length : 0
     var sig
     if (isSelf) {
-      var selfSrc = S.st ? [S.st.self && S.st.self.slots, S.st.summary, S.st.injection && S.st.injection.count, S.st.rawLines,
+      var selfSrc = S.st ? [selfName, S.st.self && S.st.self.slots, S.st.summary, S.st.injection && S.st.injection.count, S.st.rawLines,
         S.st.emotion && S.st.emotion.label, S.st.emotion && S.st.emotion.level,
         S.st.narration && S.st.narration.count, S.st.wisdom && S.st.wisdom.count, S.st.sprout && S.st.sprout.today] : null
       sig = 'self|' + JSON.stringify(selfSrc)
+    } else if (sel) {
+      var neighborSig = (rel.adj[sel.id] || []).map(function (r) {
+        var n = rel.byId[r.id]
+        return [r.id, r.rel, r.fwd, n && n.text, n && n.kind]
+      })
+      sig = JSON.stringify(sel) + '|' + list.length + '|' + rows + '|' + JSON.stringify(neighborSig) + '|' + S.reveal
     } else {
-      sig = sel ? JSON.stringify(sel) + '|' + list.length + '|' + rows + '|' + S.reveal : ''
+      sig = 'empty|' + selfName
     }
     if (sig === lastDetailSig) return
     lastDetailSig = sig
@@ -1372,28 +1485,34 @@
     function push(list, color, kindLabel, mkText) {
       for (var i = 0; i < list.length; i++) {
         var x = list[i]
-        if (!x.at) continue
-        out.push({ at: x.at, color: color, kindLabel: kindLabel, text: mkText(x) })
+        if (!x || !x.at || !Number.isFinite(new Date(x.at).getTime())) continue
+        out.push({ at: x.at, color: typeof color === 'function' ? color(x) : color, kindLabel: kindLabel, text: mkText(x) })
       }
     }
-    push(st.fast ? (st.fast.recent || []) : [], '#00b894', '快层', function (x) { return esc(x.text || '') })
-    push(st.intent ? (st.intent.recent || []) : [], '#0984e3', '意图层', function (x) { return esc((INTENT_LABEL[x.kind] || x.kind || '') + '·' + (x.intensity || 0) + '·' + (x.text || '')) })
-    push(st.emotion ? (st.emotion.recent || []) : [], EMOTION_COLOR[(st.emotion && st.emotion.recent && st.emotion.recent[0] && st.emotion.recent[0].emotion)] || ACCENT, '情绪流', function (x) { return esc((EMOTION_LABEL[x.emotion] || x.emotion || '') + '（' + (x.text || '') + '）') })
+    push(st.fast && Array.isArray(st.fast.recent) ? st.fast.recent : [], '#00b894', '快层', function (x) { return esc(x.text || '') })
+    push(st.intent && Array.isArray(st.intent.recent) ? st.intent.recent : [], '#0984e3', '意图层', function (x) { return esc((INTENT_LABEL[x.kind] || x.kind || '') + '·' + (x.intensity || 0) + '·' + (x.text || '')) })
+    push(st.emotion && Array.isArray(st.emotion.recent) ? st.emotion.recent : [], function (x) { return EMOTION_COLOR[x.emotion] || ACCENT }, '情绪流', function (x) { return esc((EMOTION_LABEL[x.emotion] || x.emotion || '') + '（' + (x.text || '') + '）') })
     out.sort(function (a, b) { return new Date(b.at) - new Date(a.at) })
     var html = ''
     for (var i = 0; i < Math.min(6, out.length); i++) {
       html += '<div class="item"><span class="dot" style="background:' + out[i].color + ';margin-top:5px"></span>' +
         '<div><div class="tx" style="font-size:11.5px">' + out[i].text + '</div><div class="meta">' + out[i].kindLabel + ' · ' + fmtWhen(out[i].at) + '</div></div></div>'
     }
+    var timelineScroll = $('p-tl').scrollTop
     $('tlbox').innerHTML = html || '<div class="hint">最近还没有真事落下来。</div>'
+    $('p-tl').scrollTop = timelineScroll
   }
   function renderLog() {
-    var logs = (S.st && S.st.logs) || []
+    var logs = S.st && Array.isArray(S.st.logs) ? S.st.logs : []
+    var logScroll = $('p-log').scrollTop
     $('logbox').textContent = logs.length ? logs.slice(-8).join('\n') : '还没有日志'
+    $('p-log').scrollTop = logScroll
   }
   function renderNote() {
+    var noteScroll = $('p-note').scrollTop
     var e = (S.st && S.st.emotion) || {}
     $('emo-note').innerHTML = e.note ? '<div class="tx">' + esc(e.note) + '</div>' : '<div class="hint">此刻是平静的（calm 的时候不写笔记）。</div>'
+    $('p-note').scrollTop = noteScroll
   }
   function renderMaster() {
     $('master').checked = !!(S.st && S.st.config && S.st.config.effective && S.st.config.effective.enabled)
@@ -1456,6 +1575,22 @@
     }).catch(function () { uiPollInFlight = false })
   }
 
+  $('bodybars').addEventListener('toggle', function (e) {
+    var target = e.target
+    if (target && target.matches && target.matches('details.diag')) S.bodyDiagOpen = !!target.open
+  }, true)
+
+  var ledgerActionsWired = false
+  if (!ledgerActionsWired) {
+    ledgerActionsWired = true
+    $('ledger-chips').addEventListener('click', function (e) {
+      var action = e.target && e.target.closest ? e.target.closest('[data-action="toggle-sealed"]') : null
+      if (!action) return
+      S.sealListOpen = !S.sealListOpen
+      renderLedger()
+    })
+  }
+
   $('resetview').addEventListener('click', resetView)
   // 关联行（事件委托：行是每轮重画的）
   $('star-detail').addEventListener('click', function (e) {
@@ -1468,11 +1603,13 @@
       .catch(function () { poll() })
   })
   $('reveal').addEventListener('click', function () {
+    var selectedBeforeToggle = S.selected && starById(S.selected)
     S.reveal = !S.reveal
     $('reveal').textContent = S.reveal ? '深观层：显形中' : '深观层：隐'
     $('reveal-note').style.display = S.reveal ? 'block' : 'none'
     graphDirty = true
-    renderStar()
+    if (!S.reveal && selectedBeforeToggle && selectedBeforeToggle.private) resetView()
+    else renderStar()
   })
   $('selftest').addEventListener('click', function () {
     var out = $('selftest-out')
@@ -1498,6 +1635,8 @@
     try { step(ts == null ? Date.now() : ts) } catch (err) { lastErr = String((err && err.stack) || err) }
   }
   api.setStatus = function (st) { S.st = st; refreshName(); renderAll() }
+  api.setBody = function (body) { S.body = body; renderBody() }
+  api.setNetwork = function (net) { S.net = net || {}; renderPills() }
   api.select = selectStar
   api.reset = resetView
   api.setMode = function (m) { viewMode = m === 'starfield' ? 'starfield' : 'graph'; renderMode() }
@@ -1510,7 +1649,7 @@
     return null
   }
   api.viewCenter = viewCenter
-  api.detailHtml = function (id) { var st = starById(id); if (!st) return ''; refreshRelations(visibleStars()); return detailHtml(st) }
+  api.detailHtml = function (id) { var st = starById(id); if (!st || (st.private && !S.reveal)) return ''; refreshRelations(visibleStars()); return detailHtml(st) }
   window.__shihaiDebug = api
   window.__shihaiStarScreenPos = api.starScreenPos
 

@@ -142,6 +142,11 @@ function makeEl(id, ctxStub) {
     id, innerHTML: '', textContent: '', style: {}, scrollTop: 0, checked: false, className: '',
     clientWidth: 1440, clientHeight: 900, width: 0, height: 0, handlers: {},
     addEventListener(k, fn) { (el.handlers[k] = el.handlers[k] || []).push(fn) },
+    appendChild(child) { el.children = el.children || []; el.children.push(child); return child },
+    after(child) { el.afterNode = child },
+    remove() { el.removed = true },
+    setAttribute(k, v) { el[k] = v },
+    children: [],
     getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 900 } },
   }
   if (id === 'sky') el.getContext = () => ctxStub
@@ -155,8 +160,10 @@ function loadPage(statusFail = true) {
   assert.ok(m, 'ui.html 里有页脚本')
   const ctxStub = makeCtx()
   const els = {}
+  let created = 0
   const doc = {
     getElementById(id) { if (!els[id]) els[id] = makeEl(id, ctxStub); return els[id] },
+    createElement(tag) { const el = makeEl(`created-${tag}-${++created}`, ctxStub); el.tagName = tag.toUpperCase(); return el },
   }
   const winHandlers = {}
   const sandbox = {
@@ -246,7 +253,7 @@ test('ui.html 开机即渲染：连线（去重、双向邻接）、球心=重�
 })
 
 test('ui.html 点星拉近：镜头转到正面、推近、锁定；档案摊开；Esc/重置退回', () => {
-  const { api, winHandlers } = loadPage()
+  const { api, winHandlers, els } = loadPage()
   api.setStatus(fakeStatus())
   drive(api, 2)
   api.select('r_a')
@@ -267,7 +274,8 @@ test('ui.html 点星拉近：镜头转到正面、推近、锁定；档案摊开
   assert.ok(detail.includes('最重要的一条'), '正文在')
   assert.ok(detail.includes('此刻的激活'), '激活四路块在')
   assert.ok(detail.includes('关联'), '关联块在')
-  // 深观层那条的档案：四问与经历在（显形后）
+  // 深观层那条的档案：必须先走真实显形开关，调试口不能绕过隐私闸。
+  els.reveal.handlers.click[0]({})
   const dDetail = api.detailHtml('r_d')
   assert.ok(dDetail.includes('深观层'), '深观层旗在')
   assert.ok(dDetail.includes('只给自己看的四问'), '四问在')
@@ -484,4 +492,131 @@ test('ui.html P0-4 锚 ≥5 软提醒（行为）：五个在位锚亮一行原�
   api.setStatus(noAnchor)
   drive(api, 2)
   assert.equal(els['anchor-note'].style.display, 'none', '没挂锚的画像不数（锚例外通道是 P0-4 的对象）')
+})
+
+
+test('星图深观层：隐藏时不返回私密档案，收起时清除已选中的私密星', () => {
+  const { api, els } = loadPage()
+  api.setStatus(fakeStatus())
+  assert.equal(api.detailHtml('r_d'), '', '隐藏状态下调试档案口也不泄露私密正文')
+  els.reveal.handlers.click[0]({})
+  api.select('r_d')
+  assert.equal(api().selected, 'r_d', '显形后允许选中私密星')
+  assert.ok(els['star-detail'].innerHTML.includes('只给自己看的四问'), '显形后可查看私密档案')
+  els.reveal.handlers.click[0]({})
+  assert.equal(api().selected, '', '收起深观层时自动取消私密星选中')
+  assert.equal(api().animating, true, '收起私密星时镜头回到全景，不停在空位置')
+  assert.ok(!els['star-detail'].innerHTML.includes('只给自己看的四问'), '收起后档案正文立即清除')
+})
+
+test('账本面板：按住数量 chip 有事件接线，可展开与收起', () => {
+  const { api, els } = loadPage()
+  const st = fakeStatus()
+  st.summary.sealed = 1
+  st.sealed = []
+  api.setStatus(st)
+  assert.match(els['ledger-chips'].innerHTML, /data-action="toggle-sealed"/, '按住 chip 声明动作')
+  const click = els['ledger-chips'].handlers.click[0]
+  click({ target: { closest(selector) { return selector === '[data-action="toggle-sealed"]' ? {} : null } } })
+  assert.match(els['ledger-chips'].innerHTML, /aria-expanded="true"/, '点击后进入展开状态')
+  click({ target: { closest(selector) { return selector === '[data-action="toggle-sealed"]' ? {} : null } } })
+  assert.match(els['ledger-chips'].innerHTML, /aria-expanded="false"/, '再次点击后收起')
+})
+
+
+test('星图球心排名严格使用服务端 activation，不用前端重新混合 weight', () => {
+  const { api } = loadPage()
+  const layout = api.computeSphereLayout([
+    { id: 'heavy-low-activation', weight: 1, activation: 0.2 },
+    { id: 'light-high-activation', weight: 0.1, activation: 0.9 },
+  ])
+  const radius = (p) => Math.hypot(p.x, p.y, p.z)
+  assert.ok(radius(layout['light-high-activation']) < radius(layout['heavy-low-activation']),
+    '激活度更高的星更靠球心，即使它的原始分量更低')
+})
+
+
+test('身体面板：缺失数值显示破折号，异常数组不打断渲染，滚动位置保留', () => {
+  const { api, els } = loadPage()
+  const body = {
+    readings: { hunger: null, energy: 40, mood: -10, anger: undefined, sadness: 12 },
+    heartbeat: { ageMs: 120000 },
+    v2: {
+      dayKey: '2026-12-07', stateEmitCountToday: 0,
+      histH: [null], histE: [], histM: [null, { t: 1, v: -10 }, { t: 2, v: -8 }, { t: 3, v: -7 }, { t: 4, v: -6 }, { t: 5, v: -5 }, { t: 6, v: -4 }, { t: 7, v: -3 }], histA: [], histS: [],
+      recentTexts: [null, { t: Date.now(), text: '今天' }], mealsEaten: 'malformed', pendingA: 'bad', pendingS: null,
+      topUp: {}, missed: {}, dayMoodEventSum: 0,
+    },
+  }
+  api.setBody(body)
+  els['p-body'].scrollTop = 64
+  api.setBody(body)
+  assert.equal(api().err, null, '异常面板数据不使 Canvas 主脚本报错')
+  assert.match(els.bodybars.innerHTML, /饥饿[\s\S]*?—/, '缺失饥饿读数显示未知，不伪装为 0')
+  assert.equal(els['p-body'].scrollTop, 64, '5 秒刷新不把身体面板滚回顶部')
+  const toggle = els.bodybars.handlers.toggle[0]
+  toggle({ target: { matches(selector) { return selector === 'details.diag' }, open: true } })
+  api.setBody(body)
+  assert.match(els.bodybars.innerHTML, /<details class="diag" open>/, '诊断折叠层展开后不会被轮询自动收起')
+})
+
+test('时间线：每条情绪事件使用自己的颜色，非法时间戳不进入列表', () => {
+  const { api, els } = loadPage()
+  const st = fakeStatus()
+  st.emotion.recent = [
+    { at: new Date().toISOString(), emotion: 'warm', text: '暖起来' },
+    { at: new Date(Date.now() - 1000).toISOString(), emotion: 'curious', text: '想知道' },
+    { at: 'not-a-time', emotion: 'down', text: '坏时间' },
+  ]
+  api.setStatus(st)
+  assert.match(els.tlbox.innerHTML, /#e17055/, 'warm 事件用 warm 色')
+  assert.match(els.tlbox.innerHTML, /#6c5ce7/, 'curious 事件用 curious 色')
+  assert.ok(!els.tlbox.innerHTML.includes('坏时间'), '非法时间戳不污染时间线')
+})
+
+test('按住清单：松开动作检查服务端回执并触发状态刷新', async () => {
+  const { api, els, sandbox } = loadPage()
+  await new Promise((resolve) => setImmediate(resolve))
+  const st = fakeStatus()
+  st.summary.sealed = 1
+  st.sealed = [{ id: 'r_held', text: '被按住的一条', seal: 'plain', left: '', cond: '' }]
+  api.setStatus(st)
+  const clickChip = els['ledger-chips'].handlers.click[0]
+  clickChip({ target: { closest(selector) { return selector === '[data-action="toggle-sealed"]' ? {} : null } } })
+  const list = els['ledger-chips'].afterNode
+  assert.ok(list && list.children.length === 1, '按住清单渲染一条明细')
+  const button = list.children[0].children[1]
+  const requests = []
+  sandbox.fetch = async (url, options = {}) => {
+    requests.push({ url, options })
+    return { ok: true, json: async () => ({ ok: true, id: 'r_held', note: '松开了' }) }
+  }
+  button.handlers.click[0]()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(button.textContent, '✓', '收到 ok:true 才显示成功')
+  assert.equal(JSON.parse(requests[0].options.body).mode, 'restore', '使用原有 restore 语义')
+  assert.equal(JSON.parse(requests[0].options.body).id, 'r_held', '只恢复当前选中的节点')
+  assert.ok(requests.some((r) => r.url === '/dsh-remember/status'), '成功后通过现有 poll 拉新状态')
+})
+
+
+test('星图响应式布局：中等宽度保留三类底栏，小屏以紧凑滚动卡片保留全部面板', () => {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  assert.match(html, /@media \(max-width:1100px\)[\s\S]*?#downstrip \{ left:16px; right:16px; grid-template-columns:1fr 1fr 1\.15fr; \}/,
+    '中等宽度仍显示日志、笔记、时间线三栏')
+  assert.match(html, /@media \(max-width:760px\)[\s\S]*?#downstrip \{ left:8px; right:8px; bottom:8px; grid-template-columns:1fr; gap:6px; \}[\s\S]*?#p-note,#p-tl \{ display:block; \}/,
+    '小屏改成三张紧凑滚动卡，不把笔记和时间线隐藏掉')
+  assert.match(html, /#p-ledger \{ left:18px !important; top:280px !important; width:276px !important; max-height:max\(64px, calc\(100vh - 548px\)\);/,
+    '账本面板高度按 skywrap 顶部偏移计算，不会压到底栏')
+  assert.match(html, /#p-star \{ right:18px; top:18px; width:370px; max-height:calc\(100vh - 286px\);/,
+    '星档案面板在底栏上方留出间距')
+})
+
+
+test('顶栏状态灯：识海请求错误使用 remember 键显示，桥 503 保持迁移态语义', () => {
+  const { api, els } = loadPage()
+  api.setNetwork({ remember: 'HTTP 403', bridge: 'HTTP 503' })
+  assert.ok(els.pills.innerHTML.includes('HTTP 403'), '识海鉴权错误可见')
+  assert.ok(els.pills.innerHTML.includes('桥已迁壳侧'), '桥 503 仍解释为迁移态而不是普通故障')
+  assert.match(els.pills.innerHTML, /background:#f0b429/, '迁移态保持琥珀色状态灯')
 })
