@@ -194,6 +194,41 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     return { ok: true, runId: id, status: 'completed', note: '协作批次已标记为验收完成。', run: completed }
   }
 
+  /** 召回（2026-12-07 修「怎么就停下来了」）：completed 批次召回指定角色重交结论——
+   *  动作有但结论没交（report 通路病）时，主控召回角色重跑「只交结论」；completed 不再是死路。 */
+  function recall({ runId, roles } = {}) {
+    const id = String(runId ?? '').trim()
+    const run = store.get(id)
+    if (!run) throw new Error('协作批次不存在。')
+    if (active.has(id) || run.status === 'running') throw new Error('该批次仍在运行，不能召回。')
+    const wanted = (Array.isArray(roles) && roles.length ? roles : ['research', 'review']).filter((r) => r !== 'lead' && r !== 'heal')
+    if (!wanted.length) throw new Error('召回角色列表为空。')
+    const pending = runningChildTasks(run)
+    if (pending.length) throw new Error(`仍有子任务在后台运行（${pending.map((x) => x.taskId).join(', ')}），不能召回。`)
+    const prevReports = Object.entries(run.agents ?? {}).filter(([r]) => wanted.includes(r)).map(([r, a]) => `【${getAgentRole(r)?.name ?? r} · ${a.status}】\n${a.report || a.error || '（上轮没有结论——这正是要重交的。）'}`).join('\n\n')
+    const leadNotes = (run.leadNotes ?? []).map((x) => '· ' + x.text).join('\n') || '（无）'
+    store.update(id, { status: 'running', stage: 'recall', recallAttempts: Number(run.recallAttempts ?? 0) + 1 }, { type: 'recall-start', summary: `主控召回 ${wanted.join('、')} 重交结论（第 ${Number(run.recallAttempts ?? 0) + 1} 次）。` })
+    active.set(id, true)
+    void (async () => {
+      try {
+        const context = `【原始目标】\n${run.goal}\n\n【召回原因】主控判定上轮结论缺失（动作有、结论没交）——本次只交结论：把你上轮动作里已经获得的发现、证据路径与风险，用结论文本明确写出来（不要只跑动作）。\n\n【上轮报告（供引用）】\n${prevReports}\n\n【主控批注】\n${leadNotes}`
+        for (const roleId of wanted) {
+          const rec = await runOne(id, roleId, context)
+          if (rec.status !== 'completed') {
+            store.update(id, { status: 'needs_attention', stage: 'needs_attention', completedAt: now() }, { type: 'recall-role-failed', summary: `召回的 ${roleId} 未正常完成，等待检查。` })
+            return
+          }
+        }
+        store.updateAgent(id, 'lead', { status: 'ready', finishedAt: now(), note: '召回角色已重交结论，等待主控验收。' }, { type: 'lead-ready', summary: '召回角色已重交结论。' })
+        store.update(id, { status: 'awaiting_lead', stage: 'awaiting_lead', completedAt: now() }, { type: 'recall-complete', summary: '召回角色已重交结论，等待主控验收。' })
+        try { notifyLead?.(store.get(id), { stage: 'awaiting_lead', failed: false, afterHeal: false, recall: true }) } catch (err) { log(`召回批次唤醒主会话失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
+      } catch (err) {
+        const message = String(err?.message ?? err).slice(0, 1000)
+        store.update(id, { status: 'needs_attention', stage: 'needs_attention', error: message, completedAt: now() }, { type: 'recall-error', summary: '召回发生异常，需要检查。' })
+      } finally { active.delete(id) }
+    })()
+    return { ok: true, runId: id, status: 'running', roles: wanted, note: '召回已派发；角色重交结论后回到主控验收。' }
+  }
   function heal({ runId } = {}) {
     const id = String(runId ?? '').trim()
     const run = store.get(id)
@@ -272,6 +307,7 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
   return {
     start,
     addLeadNote,
+    recall,
     heal,
     accept,
     get: (id) => store.get(id),
