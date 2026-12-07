@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/tools.mjs —— 工具面（R6 批 A，施工稿 §3.2「工具面」行 / §0.7 契约 7-8 / §2.5 #23-24）。
  *
  * 壳工具层 = 12741 客户端：九工具 schema 逐字住在 tools-specs.mjs（程序化抽取副本 + 机械对拍钉）；
@@ -442,6 +442,21 @@ const EXTENDED_SPECS = [
     },
   },
   {
+    name: 'collab_manage',
+    description: '主控对协作批次的操作盘：recall=召回角色重交结论（报告缺结论时用）/note=写主控批注（带进下轮角色上下文）/accept=验收完成/heal=触发自愈/status=查批次详情。你是主控——团队的方向盘在你手里。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['recall', 'note', 'accept', 'heal', 'status'], description: '操作' },
+        runId: { type: 'string', description: '协作批次 id（如 collab-2）' },
+        roles: { type: 'array', items: { type: 'string' }, description: 'recall 用：要召回的角色（research/execute/test/review）' },
+        text: { type: 'string', description: 'note 用：批注内容' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'readImage',
     description: '把一张图带进你的视野（群消息册的本地照片 / QQ 多媒体直链）。看完图就在你的上下文里——不用求人重发。',
     parameters: {
@@ -497,7 +512,7 @@ function guardRepoPath(repoRoot, raw, { allowMissing = false } = {}) {
   return { ok: true, abs }
 }
 
-export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null, fetchImpl = globalThis.fetch, onSubtaskDone = null } = {}) { // onSubtaskDone：子任务终态回调（server 侧接总线叫醒她）
+export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 30_000, toolReceiptMaxBytes = 16_384, log = () => {}, localTools = null, taskboard = null, subTaskRunner = null, onebot = null, bridgeHome = null, subtaskStore = null, repoRoot = null, fetchImpl = globalThis.fetch, onSubtaskDone = null, collaboration = null } = {}) { // onSubtaskDone：子任务终态回调（server 侧接总线叫醒她）
   if (!serviceUrl || !token) throw new Error('tools：serviceUrl / token 缺——壳工具面只当 12741 客户端（§0.4）。')
   const sendPrivateAt = new Map()   // 主动私聊防刷（同人 60s）
   const subTasks = new Map() // M-C-v2 async 子任务：taskId -> { id, status, goal, startedAt, promise, report?, error? }
@@ -1208,6 +1223,36 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       return clampReceipt('task_card', { ok: false, note: `任务卡没成：${String(err?.message ?? err).slice(0, 200)}` })
     }
   }
+    if (name === 'collab_manage') {
+      // 2026-12-07（维护者「主智能体」）：主控的团队方向盘——引擎在壳进程内，直接调 ops
+      const ops = typeof collaboration === 'function' ? collaboration() : collaboration
+      if (!ops || typeof ops.recall !== 'function') return clampReceipt('collab_manage', { ok: false, note: '协作引擎未接线（旧壳进程？重启服务家族）。' })
+      const act = String(args?.action ?? 'status')
+      try {
+        if (act === 'recall') {
+          const out = ops.recall({ runId: args?.runId, roles: Array.isArray(args?.roles) ? args.roles : undefined })
+          return clampReceipt('collab_manage', { ok: true, ...out, note: (out.note ?? '') + '（召回后角色重交结论会唤醒你验收。）' })
+        }
+        if (act === 'note') {
+          return clampReceipt('collab_manage', { ok: true, ...ops.addLeadNote({ runId: args?.runId, text: args?.text }) })
+        }
+        if (act === 'accept') {
+          return clampReceipt('collab_manage', { ok: true, ...ops.accept({ runId: args?.runId }) })
+        }
+        if (act === 'heal') {
+          return clampReceipt('collab_manage', { ok: true, ...ops.heal({ runId: args?.runId }) })
+        }
+        if (act === 'status') {
+          const run = ops.get(String(args?.runId ?? ''))
+          if (!run) return clampReceipt('collab_manage', { ok: false, note: '批次不存在。' })
+          const agents = Object.entries(run.agents ?? {}).map(([k, a]) => ({ role: k, status: a.status, reportHead: String(a.report ?? '').slice(0, 400), error: String(a.error ?? '').slice(0, 200) }))
+          return clampReceipt('collab_manage', { ok: true, runId: run.id, goal: run.goal, status: run.status, stage: run.stage, agents, leadNotes: run.leadNotes ?? [], events: (run.events ?? []).slice(-10), note: '批次详情。' })
+        }
+        return clampReceipt('collab_manage', { ok: false, note: '未知 action——recall/note/accept/heal/status。' })
+      } catch (err) {
+        return clampReceipt('collab_manage', { ok: false, note: String(err?.message ?? err).slice(0, 200) })
+      }
+    }
   if (name === 'winRead') return clampReceipt('winRead', await winRead(args ?? {}))
   if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
   if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))

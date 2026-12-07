@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/test/tools.test.mjs —— 工具面钉（R6 批 A，§0.7 契约 7-8 / §0.8 / #24）：
  * ① schema 机械对拍钉（tools-specs.mjs 逐字副本 ↔ index.js toolSpecs 源区现抽现评，9/9）；
  * ② REJECTS 族逐字钉（OUT_OF_SCOPE_NOTE 从 index.js 源码抽字面量比）；
@@ -123,7 +123,7 @@ test('临时识海服务：九工具转译 + 信封剥离 + 对拍钉（HTTP 回
     // schema 面给模型：name/description/parameters 与 toolSpecs 一致（output/schema 不出去）
     // R11 批 F 二批：本地两件 look/act 追加给模型（眼和手）→ 11 = 9 + 2
     const listed = tools.listTools()
-    assert.equal(listed.length, 34, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2） + 文件三件（listDir/readFile/writeFile，2026-12-07 维护者批准） + readUrl（2026-12-07 维护者批准） + 扩展六件（webSearch/sendGroup/copyFile/moveFile/deleteFile/fileInfo，2026-12-07 维护者「把能给的都给她安排上」） + readImage（2026-12-07 群图直链修复批）')
+    assert.equal(listed.length, 35, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2） + 文件三件（listDir/readFile/writeFile，2026-12-07 维护者批准） + readUrl（2026-12-07 维护者批准） + 扩展六件（webSearch/sendGroup/copyFile/moveFile/deleteFile/fileInfo，2026-12-07 维护者「把能给的都给她安排上」） + readImage（2026-12-07 群图直链修复批） + collab_manage（主控团队方向盘）')
     assert.ok(listed.every((t) => t.name && t.description && t.parameters?.type === 'object'))
 
     // 对拍钉：命令层直调（service/server.mjs 同一组装式）vs 壳走 HTTP

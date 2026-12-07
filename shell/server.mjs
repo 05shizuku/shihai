@@ -190,6 +190,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   })()
   const taskboard = createTaskboard({ shellDir, log }) // M2.5/M3 任务卡系统（她与维护者共看同一块板）
   const tools = createTools({
+    collaboration: () => collaborationOps, // 晚绑定：ops 在 tools 之后组装（executor 调用时解引用）
     serviceUrl,
     token: serviceToken,
     spill: sessions.spill,
