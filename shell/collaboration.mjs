@@ -33,7 +33,7 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
         goal: prompt,
         context: String(context ?? '').slice(0, 12000),
         readonly: role.readonly,
-        maxRounds: 8,
+        maxRounds: (role.readonly ? 12 : 8), // 2026-12-07 修：只读角色的活是读与分析——8 轮读不完大文件（sub-48 实证 43%）
         sid,
         mode: 'async',
         agentRole: roleId,

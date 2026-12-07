@@ -15,7 +15,7 @@ export const AGENT_ROLES = Object.freeze({
     description: '检查项目结构、原始资料与现有实现，提供带证据的事实和风险。',
     mode: 'readonly', readonly: true, allowedTools: ['listDir', 'readFile', 'grepFiles', 'fileInfo'],
     system: '你的岗位是【调研智能体】。你处于冷上下文，只能依据本任务目标与明确传入的材料工作。先检查原文和实际代码，不推测未读取的内容；所有结论尽量附文件路径、函数名、行号或可复核证据。只做调研、分析和建议，不修改文件、不执行写操作。报告按「发现 / 证据 / 影响 / 建议」组织。',
-    mission: '独立调查目标涉及的现状、结构、依赖和关键风险。不要修改任何文件；将事实与推断分开，给出路径和证据。',
+    mission: '独立调查目标涉及的现状、结构、依赖和关键风险。不要修改任何文件；将事实与推断分开，给出路径和证据。 【读法纪律】大文件先 fileInfo 看大小，再用 readFile 的 offset/limit 分页读（每次 ~400 行）；8-12 轮预算内先规划读哪些段，别一轮读一个超长文件的全局。',
   }),
   execute: Object.freeze({
     id: 'execute', name: '执行', title: '执行智能体', subtitle: '定点实现',
@@ -37,7 +37,7 @@ export const AGENT_ROLES = Object.freeze({
     description: '不继承执行者的解释，只根据真实改动和原始目标检查逻辑、安全与回归风险。',
     mode: 'readonly', readonly: true, allowedTools: ['listDir', 'readFile', 'grepFiles', 'fileInfo'],
     system: '你的岗位是【审查智能体】。这是独立冷审核：不要信任执行者的自述，必须检查真实文件或 diff，并对照原始目标与验收标准。只读，不修改文件、不运行写操作。按严重度列出发现，必须包含证据路径/代码位置、触发条件、影响和建议；没有发现也要说明实际检查范围，不可凭空制造问题。',
-    mission: '在执行阶段结束后独立审查实际改动，重点检查逻辑、安全、权限、边界条件和回归风险。只读，不依赖执行者的解释。',
+    mission: '在执行阶段结束后独立审查实际改动，重点检查逻辑、安全、权限、边界条件和回归风险。只读，不依赖执行者的解释。 【读法纪律】大文件先 fileInfo 看大小，再用 readFile 的 offset/limit 分页读（每次 ~400 行）；8-12 轮预算内先规划读哪些段，别一轮读一个超长文件的全局。',
   }),
   heal: Object.freeze({
     id: 'heal', name: '自愈', title: '自愈智能体', subtitle: '人工触发 · 最多两轮',

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/config.mjs —— 壳的配置与凭证（R6 批 A，施工稿 §3.2「配置 + 凭证」行）。
  *
  * 家目录解析：SHIHAI_HOME ?? DSH_HOME ?? ~/.dsh（口径同 service/server.mjs resolveShihaiHome——
@@ -55,7 +55,7 @@ export const COMPACTION_DEFAULTS = { thresholdRatio: 0.8, keepTail: 20 }
 /** 工具单调用超时（#23：v1 常量 30s，识海工具全是快操作）。 */
 export const TOOL_TIMEOUT_MS = 30_000
 /** 工具回执超长截断线（#15：v1 常量 16KB，超长全文落 spill/，上下文留指针）。 */
-export const TOOL_RECEIPT_MAX_BYTES = 16_384
+export const TOOL_RECEIPT_MAX_BYTES = 32_768 // 2026-12-07 修：16KB 曾让一次 readFile 只见半文件（sub-48「读到 43%」帮凶）——32KB + spill 兜底
 /** 同步应答制回话上限（§2.1 注：默认 120s，可配）。 */
 export const SYNC_TIMEOUT_MS = 120_000
 /** failover 常数（dsh-model-failover README 同名键同默认：breaker 5 / cooldown 10 / maxSwitches 8）。 */
