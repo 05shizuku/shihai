@@ -1169,7 +1169,14 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
           } catch { }
         }
         if (!id) return clampReceipt('task_card', { ok: false, note: 'update 缺 id——要传任务卡 id（形如 task-1，先 action=list 看板上有哪些卡与各自 revision）。' })
-        return clampReceipt('task_card', { ok: true, updated: taskboard.update({ id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report }) })
+        {
+          const __upd = taskboard.update({ id, expectedRevision: args.expectedRevision, action: args.updateAction ?? 'claim', owner: 'amikar', patch: args.patch ?? {}, report: args.report })
+          // 2026-12-07（她 16:10 盘点·带病运行）：done 的 report 字段被模型生成层稳定丢掉（长串旁兄弟字段丢失家族——壳救不了模型，但真话补注）
+          if ((args.updateAction ?? '') === 'done' && args?.report === undefined) {
+            return clampReceipt('task_card', { ok: true, updated: __upd, note: '卡已 done；但 report 字段没到壳（模型生成层丢字段——已知病）。若你本想带验收报告：重发把报告放进 report 参数，或委托小弟发（sub_task 里带完整 report 的 task_card，实测一次全中）。' })
+          }
+          return clampReceipt('task_card', { ok: true, updated: __upd })
+        }
       }
       return clampReceipt('task_card', { ok: false, note: '未知 action——create/list/update。' })
     } catch (err) {

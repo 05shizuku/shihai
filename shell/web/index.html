@@ -26,6 +26,20 @@
   .pane-toggle:hover{background:#f0efe8;color:#3d4a3d}
   #toggleLeft{left:0;border-radius:0 6px 6px 0}
   #toggleRight{right:0;border-radius:6px 0 0 6px}
+  
+  /* 自绘窗口控制钮（青云川借鉴 2026-12-07）——桌面壳 in-desktop 且 API 就绪才显示 */
+  .window-controls{display:none;gap:2px;margin-left:10px;align-items:center}
+  body.in-desktop .window-controls.ready{display:flex}
+  .win-btn{width:26px;height:22px;border:0;background:transparent;color:#788278;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:4px}
+  .win-btn:hover{background:rgba(0,0,0,.06);color:#3d4a3d}
+  .win-btn-close:hover{background:#c0392b;color:#fff}
+  
+  /* banners 全局横幅（青云川借鉴） */
+  #globalBanners{padding:0 24px}
+  #globalBanners:empty{padding:0}
+  .banner{margin:10px 0 0;padding:8px 14px;border-radius:8px;font-size:12px}
+  .banner.red{background:#fdecea;color:#8c2f24;border:1px solid #f2c4bf}
+  .banner.yellow{background:#fff8e6;color:#7a5a12;border:1px solid #f0e0b0}
   </style>
 </head>
 <body>
@@ -35,6 +49,11 @@
   <div class="crumb"><span>工作室</span>　/　<b id="crumbTitle">今天</b></div>
   <label class="global-search"><span>⌕</span><input id="globalSearch" placeholder="查找会话、任务、记忆……" autocomplete="off"><kbd class="kbd">Ctrl K</kbd></label>
   <div class="top-right"><div class="health"><i class="health-dot" id="healthDot"></i><span id="healthLabel">正在读取运行状态</span></div><button class="btn" data-action="refresh">↻ 刷新</button><button class="btn primary" data-action="create-menu">＋ 创建</button></div>
+  <div class="window-controls" id="winControls" role="group" aria-label="窗口控制" style="display:none">
+    <button class="win-btn" type="button" data-win="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M2 5.5h6" stroke="currentColor" stroke-width="1"/></svg></button>
+    <button class="win-btn" type="button" data-win="maximize" aria-label="最大化" title="最大化"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x="2.2" y="2.2" width="5.6" height="5.6" rx="0.6" fill="none" stroke="currentColor" stroke-width="1"/></svg></button>
+    <button class="win-btn win-btn-close" type="button" data-win="close" aria-label="关闭" title="关闭"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M2.4 2.4l5.2 5.2M7.6 2.4L2.4 7.6" stroke="currentColor" stroke-width="1"/></svg></button>
+  </div>
 </header>
 <aside class="left-pane">
   <div class="profile-block"><div class="profile-overline">YOUR COMPANION</div><div class="profile-name">她的工作室</div><div class="profile-presence"><i class="presence-dot"></i><span id="presenceLabel">状态读取中</span></div></div>
@@ -46,7 +65,7 @@
   </nav>
   <div class="left-bottom"><div class="avatar">A</div><div class="grow"><strong>Amikar 本地工作室</strong><span>账本与身份留在本地</span></div><button class="icon-btn" data-page="runtime" title="运行状态">⋯</button></div>
 </aside>
-<main class="work-pane"><div class="work-inner" id="workContent"><div class="loading">正在连接 Amikar ……</div></div></main>
+<main class="work-pane"><div id="globalBanners"></div><div class="work-inner" id="workContent"><div class="loading">正在连接 Amikar ……</div></div></main>
 <aside class="right-pane"><div class="right-head"><strong id="rightTitle">工作上下文</strong><span class="pill green" id="rightTag">关联面板</span></div><div class="right-content" id="rightContent"></div><div class="right-footer" id="rightFooter">右侧内容随当前页面与所选对象变化</div></aside>
 </div>
 <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modal"></div></div><div class="toast" id="toast"></div>
@@ -82,7 +101,7 @@ async function loadPageData(page){switch(page){case'home':await Promise.all([sof
 async function loadSession(){if(!S.activeSid)return;await softGet('/web/session?sid='+encodeURIComponent(S.activeSid)+'&tail=180','session');if(S.page==='chat')requestAnimationFrame(()=>{const s=document.getElementById('chatStream');if(s)s.scrollTop=s.scrollHeight})}
 async function navigate(page){if(!PAGES[page])return;S.page=page;S.selectedTask=null;S.selectedSubtask=null;S.selectedMemory=null;renderChrome();$('#workContent').innerHTML='<div class="loading">正在读取这一工作区…</div>';await loadPageData(page);render();if(page==='chat'){await loadSession();render();requestAnimationFrame(()=>{const s=document.getElementById('chatStream');if(s)s.scrollTop=s.scrollHeight})}else{render();if(S.activeSid)S.lastChatSid=S.activeSid}}
 async function refreshPage(){await loadPageData(S.page);render();toast('已按真实数据刷新')}
-function render(){renderChrome();let fn=({home:renderHome,chat:renderChat,books:renderBooks,inbox:renderInbox,tasks:renderTasks,subtasks:renderSubtasks,team:renderTeam,activity:renderActivity,recall:renderRecall,memory:renderMemory,star:renderStar,body:renderBody,proactive:renderProactive,rules:renderRules,runtime:renderRuntime,channels:renderChannels,usage:renderUsage,settings:renderSettings})[S.page]||renderHome;fn();renderRightContext();}
+function render(){renderChrome();renderGlobalBanners();let fn=({home:renderHome,chat:renderChat,books:renderBooks,inbox:renderInbox,tasks:renderTasks,subtasks:renderSubtasks,team:renderTeam,activity:renderActivity,recall:renderRecall,memory:renderMemory,star:renderStar,body:renderBody,proactive:renderProactive,rules:renderRules,runtime:renderRuntime,channels:renderChannels,usage:renderUsage,settings:renderSettings})[S.page]||renderHome;fn();renderRightContext();}
 function renderRightContext(){let c='';switch(S.page){case'home':c=rightHome();break;case'chat':c=rightChat();break;case'books':c=rightBooks();break;case'inbox':case'tasks':c=rightTask();break;case'subtasks':c=rightSubtask();break;case'team':c=rightTeam();break;case'activity':c=rightActivity();break;case'recall':c=rightMemory();break;case'memory':c=rightMemoryFile();break;case'star':c=rightStar();break;case'body':c=rightBody();break;case'proactive':c=rightProactive();break;case'rules':c=rightRules();break;case'runtime':c=rightRuntime();break;case'channels':c=rightChannels();break;case'usage':c=rightUsage();break;case'settings':c=rightSettings();break;}setRight('工作上下文',pageMeta()[0],c||empty('暂无上下文','当前页面没有可补充的对象信息。'));}
 function rightHome(){let i=S.data.inbox||{},f=S.data.family?.family||{},b=S.data.budget?.budget||{};return contextSection('她此刻',`<div class="context-value">${S.data.session?.busy?'正在回应':'可开始交谈'}</div><div class="context-note">${S.data.session?.title?esc(S.data.session.title):'默认会话册'} · ${stamp(S.data.session?.at)}</div>`)+contextSection('需要留意',keyval('待认领',n((i.awaitingClaim||[]).length))+keyval('待验收',n((i.withReport||[]).length))+keyval('运行任务',n((i.inProgress||[]).length)))+contextSection('运行摘要',keyval('监督器',f.supervisorDown?pill('心跳过期','red'):f.supervisor?'在线':'未读到')+keyval('预算闸',b.tripped?pill('已熔断','red'):b.enabled?'已启用':'未启用'))+contextSection('快捷入口',`<div class="context-actions">${btn('新建任务','new-task','small')}${btn('委派任务','new-subtask','small')}${btn('记忆检索','page-recall','small')}</div>`)}
 function rightChat(){let s=S.data.session||{},b=S.books?.find(x=>x.sid===S.activeSid)||{};let u=s.contextUsage;return contextSection('当前会话册',`<div class="context-value">${esc(s.title||b.title||'未命名会话')}</div><div class="context-note mono">${esc(S.activeSid)}</div>`)+contextSection('会话状态',keyval('记录数',n(s.total))+keyval('运行状态',s.busy?pill('正在回应','green'):pill('空闲'))+keyval('接入范围',b.access==='mind'?'接入识海':'工作会话'))+(u?contextSection('上下文使用',`<div class="context-value">${n(u.usageIn)} tokens</div><div class="context-note">${stamp(u.at)} · 来源为最后一次模型调用</div>`):'')+contextSection('会话操作',`<div class="context-actions">${btn('导出记录','export-book','small')}${btn('查看会话档案','page-books','small')}</div>`)}
@@ -233,6 +252,44 @@ boot().catch(e=>{console.error(e);$('#workContent').innerHTML=`<div class="notic
     })
     syncBtns()
   })()
+
+  // 自绘窗口控制（青云川借鉴）——桌面壳才显示；shihaiDesktop 未暴露 min/max 时如实提示（等 Electron 侧接线）
+  ;(function(){
+    const d = window.shihaiDesktop
+    const box = document.getElementById('winControls')
+    if (!d || !d.isDesktop || !box) return
+    box.classList.add('ready')
+    box.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.win-btn')
+      if (!btn) return
+      const w = btn.dataset.win
+      if (w === 'minimize' && typeof d.minimize === 'function') d.minimize()
+      else if (w === 'maximize' && typeof d.maximize === 'function') d.maximize()
+      else if (w === 'close' && typeof d.close === 'function') d.close()
+      else toast('窗口控制接线还没到桌面壳侧（main.js/preload 待补）——钮已就位，API 一到即用。')
+    })
+  })()
+
+  // banners 全局横幅层（青云川借鉴 2026-12-07）——跨页状态一处渲染：预算熔断/服务断联/桥异常
+  function renderGlobalBanners() {
+    const host = document.getElementById('globalBanners')
+    if (!host) return
+    const items = []
+    try {
+      const b = S.data.budget ?? {}
+      if (b.tripped) items.push({ kind: 'red', text: '预算已熔断——模型调用被闸住了（设置页可提额/复位）。' })
+    } catch { }
+    try {
+      const f = S.data.family?.family ?? {}
+      const down = (f.members ?? []).filter((m) => m && m.alive === false)
+      if (down.length) items.push({ kind: 'red', text: '器官离线：' + down.map((m) => m.name ?? '?').join('、') + '——监督器在拉，稍等或看运行页。' })
+    } catch { }
+    try {
+      const br = S.data.bridge ?? {}
+      if (br.ok === false || br.error) items.push({ kind: 'yellow', text: '桥异常：' + String(br.error ?? '状态未知').slice(0, 80) })
+    } catch { }
+    host.innerHTML = items.length ? items.map((x) => '<div class="banner ' + x.kind + '">' + esc(x.text) + '</div>').join('') : ''
+  }
 </script>
 <button id="toggleLeft" class="pane-toggle" data-pane="left" title="收起/展开左侧导航">‹</button>
 <button id="toggleRight" class="pane-toggle" data-pane="right" title="收起/展开右侧上下文">›</button>
