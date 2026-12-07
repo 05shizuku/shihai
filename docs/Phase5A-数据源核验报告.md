@@ -19,7 +19,7 @@
 | 1 | Lead Session ID | ✅ **已确认** | bridge cfg.sessionId = `session-bb00f425-3b12-4b40-af93-0337e6a99706`（/web/bridge 实测） |
 | 2 | teammate Session ID | ⚠️ **证据不足** | Lead 日志 29893 行中 `team/*` 事件**仅 1 条**（team/mode enabled:true）——**无 team/member 事件样本**（她尚未创建过 teammate），无法证明 member 事件是否携带 sessionId 字段 |
 | 3 | usage 数据源 | ✅ **已确认** | ①shihai：`usage.jsonl` 1057 行 0.2MB，字段 `at/sid/channel/model/estTok/water/usageIn/usageOut/latencyMs/note` 完整 ②DSH：session 日志 `assistant/attempt.data.stream[]` 含 `chunk.usage{inputTokens,outputTokens,totalTokens}`（实测样本确认） |
-| 4 | usage 与 session 关联 | ✅ **已确认**（shihai 侧） | `usage.jsonl` 每条都有 `sid` 字段（0 条缺失）：qq-group-781084960(381)/qq-private-2316650553(347)/qq-group-615628177(266)/web-private-companion(56)/web-solo(4)/web-testfold1(3) — **按册（会话）分账成立** |
+| 4 | usage 与 session 关联 | ✅ **已确认**（shihai 侧） | `usage.jsonl` 每条都有 `sid` 字段（0 条缺失）：qq-group-222222222(381)/qq-private-10001(347)/qq-group-222222223(266)/web-private-companion(56)/web-solo(4)/web-testfold1(3) — **按册（会话）分账成立** |
 | 5 | taskId 与 session 关联 | ⚠️ **证据不足** | 无 team/task 事件样本可核验；DSH 侧 task 事件结构未知 |
 | 6 | usage 与 task 关联 | ❌ **不可得** | usage 记录的粒度是**会话（册）级**，**无 taskId 字段**；DSH session usage 同样是 step/session 级，无 task 标注 |
 | 7 | 数据重复处理 | ✅ **已确认** | `at+sid` 组合重复数 = **0**（1057 行全唯一）——无需去重逻辑，但统计仍按 (at,sid) 幂等键实现 |
@@ -59,7 +59,7 @@
 
 ```
 usage.jsonl 样本（最后一条）:
-{"at":1796558705282,"sid":"qq-private-2316650553","channel":"nvidia-minimax",
+{"at":1796558705282,"sid":"qq-private-10001","channel":"nvidia-minimax",
  "model":"z-ai/glm-5.3-flash","estTok":75422,"water":0.63,
  "usageIn":174444,"usageOut":522,"latencyMs":27959,"note":"round=0"}
 

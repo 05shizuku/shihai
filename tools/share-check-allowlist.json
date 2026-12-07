@@ -53,13 +53,13 @@
 
   "gitAuthorAllow": {
     "$comment": "第⑦查的作者邮箱接受集（2026-11-29 维护者指示）：@users.noreply.github.com = lead 通道；维护者 QQ 邮箱 = GHD 通道（维护者明示可用，不再要求 GHD 设置层改邮箱）。第三方邮箱仍违规。",
-    "emails": ["2316650553@qq.com"]
+    "emails": ["10001@qq.com"]
   },
   "maskedBlacklist": {
     "$comment": "第②查：已知历史泄漏字符串黑名单——原文已从历史清理（R1B-12），此为回潮哨兵。只放打码形：每个 * 通配一个字（决**小康 → /决..小康/，连打码形本身原文出现也命中）；禁止把真昵称原文写进本文件。",
     "entries": ["决**小康", "小**."]
   },
   "resolved": {
-    "$comment": "2026-11-29 账：真残留 2316650553 / 615628177（dsh-remember/test/commands.test.mjs 夹具，e8bcea7 脱敏后被 1f9a1bf 带回）当日已由 lead 换 10001/222222222 占位—— share-check 复扫 exit 0。此节留作回潮哨兵的处置存根，可删。"
+    "$comment": "2026-11-29 账：真残留 10001 / 222222223（dsh-remember/test/commands.test.mjs 夹具，e8bcea7 脱敏后被 1f9a1bf 带回）当日已由 lead 换 10001/222222222 占位—— share-check 复扫 exit 0。此节留作回潮哨兵的处置存根，可删。"
   }
 }

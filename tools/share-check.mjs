@@ -79,7 +79,7 @@ function maskedToRegex(entry) {
 // ---------------------------------------------------------------- 逐行/逐路径检查
 
 // 独立数字 token：两侧不贴字母/数字/下划线（小数点不在边界类里——
-// R2 实测注明：private-2316650553.jsonl 这类「长数字紧跟点+字母」的文件名形态
+// R2 实测注明：private-10001.jsonl 这类「长数字紧跟点+字母」的文件名形态
 // 若把点当边界会被整体漏过，那正是第④查点名的敏感文件名家族）。浮点/版本段的
 // 误报在 checkLine 里用「数字.数字 夹住」的十进制形态豁免（0.0000001 的分数段）。
 const DIGIT_TOKEN_RE = /(?<![0-9A-Za-z_])([0-9]+)(?![0-9A-Za-z_])/g
@@ -89,7 +89,7 @@ const WIN_USERS_RE = /[A-Za-z]:[\\/]Users[\\/][^\s"'）)】》]+/g
 const WIN_USERS_PLACEHOLDER_RE = /^[A-Za-z]:[\\/]Users[\\/]<[^>]*>/
 
 /** 十进制字面量豁免：token 被「数字.数字」夹住（如 0.0000001 的 0000001）→ 不是独立号。
- *  只认点另一侧还是数字的形态；点另一侧是字母（private-2316650553.jsonl）照样报。 */
+ *  只认点另一侧还是数字的形态；点另一侧是字母（private-10001.jsonl）照样报。 */
 function isDecimalFragment(line, idx, len) {
   const prev = idx > 0 ? line[idx - 1] : ''
   const prev2 = idx > 1 ? line[idx - 2] : ''

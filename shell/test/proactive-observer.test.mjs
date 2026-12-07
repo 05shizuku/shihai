@@ -9,7 +9,7 @@ import { createObserver } from '../proactive-observer.mjs'
 
 const RUN_NOW = Date.now() // 夹具时间戳运行时取（烤死字面量会随 4h 尾窗失效——测试自身时敏 bug 的根修）
 const SESSIONS_WITH_BOOK = () => ({
-  list: () => [{ sid: 'qq-private-2316650553', lastAt: RUN_NOW }],
+  list: () => [{ sid: 'qq-private-10001', lastAt: RUN_NOW }],
   sidFor: ({ scene }) => `qq-private-${scene.slice('private:'.length)}`,
   deriveRows: (sid) => ({
     rows: [
@@ -31,7 +31,7 @@ test('A1+A2：没有 urge 灯，有未结记忆节点 → 出 remembered_commitm
   assert.equal(mem.length, 1, '未结记忆出候选')
   assert.equal(mem[0].reasonCode, 'remembered_commitment')
   assert.deepEqual(mem[0].reason.evidenceRefs, ['r_open1'], '证据引用=节点 ID（拍板 3）')
-  assert.equal(mem[0].target.scene, 'private:2316650553', '目标=同伴私聊册')
+  assert.equal(mem[0].target.scene, 'private:10001', '目标=同伴私聊册')
 })
 
 test('A3：纯身体波动（body 源）零意图——立场声明在观察里', async () => {
@@ -53,7 +53,7 @@ test('A6：记忆不可用（服务炸了）→ 跳过并记原因，不伪造�
 test('约束 A：群域未结记忆 → 跳过（群证据不转私聊意图），观察留痕', async () => {
   const service = {
     recallOpen: async () => [
-      { id: 'r_grp', text: '群里的某个未结事', audience: 'group:781084960' },
+      { id: 'r_grp', text: '群里的某个未结事', audience: 'group:222222222' },
     ],
   }
   const o = createObserver({ sessions: SESSIONS_WITH_BOOK(), service, watermark: { get: () => 0 } })
@@ -76,5 +76,5 @@ test('session 源：她自己承诺语 → meaningful_followup 候选（证据=�
   const ses = scan.candidates.filter((c) => c.source === 'session')
   assert.equal(ses.length, 1, '承诺语出候选')
   assert.equal(ses[0].reasonCode, 'meaningful_followup')
-  assert.match(ses[0].reason.evidenceRefs[0], /^qq-private-2316650553@\d+$/, '证据=册sid@行at（单调 at 行标识）')
+  assert.match(ses[0].reason.evidenceRefs[0], /^qq-private-10001@\d+$/, '证据=册sid@行at（单调 at 行标识）')
 })

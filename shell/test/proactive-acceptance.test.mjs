@@ -134,7 +134,7 @@ test('门槛2d：重启后历史候选不再当新候选处理（dedupe 在重�
 test('门槛3a：session 源只扫私聊册——群册的承诺语不产生任何候选', async () => {
   // 会话 mock 只有群册（无 qq-private）→ observer 解析不出目标册 → 零候选（群不进观察范围）
   const groupOnly = {
-    list: () => [{ sid: 'qq-group-781084960', lastAt: NOW }],
+    list: () => [{ sid: 'qq-group-222222222', lastAt: NOW }],
     deriveRows: () => ({ rows: [{ at: NOW - 1000, kind: 'assistant', text: '等我回头给你整理一份' }] }),
   }
   const o = createObserver({ sessions: groupOnly, service: { recallOpen: async () => [] }, watermark: { get: () => 0 } })

@@ -451,8 +451,11 @@ test('接入范围闸钉（2026-12-07 维护者问「工作会话可以读取识
 test('群图直链修复钉（2026-12-07 维护者「修复一下」·她拉不到小七的图）：groupLog 完整 rkey 直链 + readImage 本地/URL 双路进上下文', async () => {
   const { createTools } = await import('../tools.mjs')
   const tools = createTools({ serviceUrl: 'http://127.0.0.1:9', token: 't', repoRoot: 'E:/大肥鱼/shihai', bridgeHome: 'E:/大肥鱼/数据/home/.dsh-qq-bridge' })
-  // ① groupLog：图片直链不被 100 字截断（rkey 全程在场）
-  const g = await tools.runTool('groupLog', { group: '781084960', limit: 8 })
+  // ① groupLog：图片直链不被 100 字截断（rkey 全程在场）——群号从桥家册名自动发现（真号不进仓）
+  const bh2 = 'E:/大肥鱼/数据/home/.dsh-qq-bridge'
+  const groupFile = (await import('node:fs')).readdirSync(bh2).find((f) => /^messages-group-.*\.jsonl$/.test(f))
+  const groupId = groupFile ? groupFile.replace('messages-group-', '').replace('.jsonl', '') : ''
+  const g = await tools.runTool('groupLog', { group: groupId, limit: 8 })
   assert.equal(g.ok, true)
   assert.match(g.text, /rkey=/, '直链带 rkey 段')
   const urlLine = (g.text.split('\n').find((l) => l.includes('[图片直链]')) ?? '')
