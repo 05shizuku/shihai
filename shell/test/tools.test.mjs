@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/test/tools.test.mjs —— 工具面钉（R6 批 A，§0.7 契约 7-8 / §0.8 / #24）：
  * ① schema 机械对拍钉（tools-specs.mjs 逐字副本 ↔ index.js toolSpecs 源区现抽现评，9/9）；
  * ② REJECTS 族逐字钉（OUT_OF_SCOPE_NOTE 从 index.js 源码抽字面量比）；
@@ -123,7 +123,7 @@ test('临时识海服务：九工具转译 + 信封剥离 + 对拍钉（HTTP 回
     // schema 面给模型：name/description/parameters 与 toolSpecs 一致（output/schema 不出去）
     // R11 批 F 二批：本地两件 look/act 追加给模型（眼和手）→ 11 = 9 + 2
     const listed = tools.listTools()
-    assert.equal(listed.length, 33, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2） + 文件三件（listDir/readFile/writeFile，2026-12-07 维护者批准） + readUrl（2026-12-07 维护者批准） + 扩展六件（webSearch/sendGroup/copyFile/moveFile/deleteFile/fileInfo，2026-12-07 维护者「把能给的都给她安排上」）')
+    assert.equal(listed.length, 34, '九件 + 本地 look/act 两件（眼和手） + 读文档（docx 直链，R11 批 F） + 锁屏批四件（winRead/winAct/winShot/群记录） + 主动私聊（sendPrivate，R12） + 任务卡（task_card，M2.5/M3） + 子智能体（sub_task，M-C-1） + 子任务状态（sub_status，M-C-v2） + 文件三件（listDir/readFile/writeFile，2026-12-07 维护者批准） + readUrl（2026-12-07 维护者批准） + 扩展六件（webSearch/sendGroup/copyFile/moveFile/deleteFile/fileInfo，2026-12-07 维护者「把能给的都给她安排上」） + readImage（2026-12-07 群图直链修复批）')
     assert.ok(listed.every((t) => t.name && t.description && t.parameters?.type === 'object'))
 
     // 对拍钉：命令层直调（service/server.mjs 同一组装式）vs 壳走 HTTP
@@ -446,4 +446,30 @@ test('接入范围闸钉（2026-12-07 维护者问「工作会话可以读取识
     const r4 = await tools.runTool('recall', { q: '测试' }, { bookAccess: 'work' })
     assert.equal(r4.ok, true, 'work 册 recall 放行（只读不限）')
   } finally { try { srv.close() } catch { } }
+})
+
+test('群图直链修复钉（2026-12-07 维护者「修复一下」·她拉不到小七的图）：groupLog 完整 rkey 直链 + readImage 本地/URL 双路进上下文', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const tools = createTools({ serviceUrl: 'http://127.0.0.1:9', token: 't', repoRoot: 'E:/大肥鱼/shihai', bridgeHome: 'E:/大肥鱼/数据/home/.dsh-qq-bridge' })
+  // ① groupLog：图片直链不被 100 字截断（rkey 全程在场）
+  const g = await tools.runTool('groupLog', { group: '781084960', limit: 8 })
+  assert.equal(g.ok, true)
+  assert.match(g.text, /rkey=/, '直链带 rkey 段')
+  const urlLine = (g.text.split('\n').find((l) => l.includes('[图片直链]')) ?? '')
+  const u = /https?:\/\/\S+/.exec(urlLine)?.[0] ?? ''
+  if (u.includes('rkey=')) assert.ok(u.length > 150, 'rkey 直链完整（' + u.length + ' 字 > 150）不被截断')
+  // ② readImage 本地（桥照片库相对名）
+  const photos = (await import('node:fs')).readdirSync(join('E:/大肥鱼/数据/home/.dsh-qq-bridge', 'photos')).filter((f) => /^g-/.test(f))
+  if (photos.length) {
+    const r = await tools.runTool('readImage', { path: 'photos/' + photos[photos.length - 1] })
+    assert.equal(r.ok, true, 'readImage 本地照片')
+    assert.ok(r.image, '回执带 image 引用（图进上下文）')
+  }
+  // ③ readImage 内网拒（SSRF 红线）
+  const r2 = await tools.runTool('readImage', { url: 'http://127.0.0.1:5099/x.jpg' })
+  assert.equal(r2.ok, false)
+  assert.match(r2.note, /QQ 多媒体域|只认/, '内网/非白名单域拒绝')
+  // ④ grepFiles glob 通配（*.html 曾变 *\.html 非法正则）
+  const r3 = await tools.runTool('grepFiles', { pattern: 'chatModelSel', glob: '*.html' })
+  assert.equal(r3.ok, true, 'glob 通配合法')
 })

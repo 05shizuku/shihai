@@ -440,6 +440,19 @@ const EXTENDED_SPECS = [
     },
   },
   {
+    name: 'readImage',
+    description: '把一张图带进你的视野（群消息册的本地照片 / QQ 多媒体直链）。看完图就在你的上下文里——不用求人重发。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '本地图片路径（桥照片库相对名如 photos/g-123-1.jpg，或绝对路径）' },
+        url: { type: 'string', description: 'QQ 多媒体直链（multimedia.nt.qq.com.cn / qpic.cn / gtimg.cn 域）' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'fileInfo',
     description: '获取文件/目录元数据（大小/修改时间/类型/存在性）。',
     parameters: {
@@ -833,7 +846,13 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
           const text = String(r.text ?? '')
           if (q && !text.includes(q)) continue
           const at = r.at ? String(new Date(r.at).toISOString()).slice(5, 16).replace('T', ' ') : '??'
-          out.push(`${at} [${r.nickname ?? r.userId ?? '?'}] ${text.slice(0, 100).replace(/\n/g, ' ⏎ ')}`)
+          // 2026-12-07 修（维护者「修复一下」）：长直链不截断——图片直链是拉图的唯一钥匙（100 字截断曾把 244 字 rkey 链接腰斩，她拉不开）
+          const shown = text.slice(0, 100).replace(/\n/g, ' ⏎ ')
+          const extras = []
+          for (const m of text.matchAll(/\[(图片直链|图片已存|文件直链|文件所在消息mid)\] (\S+)/g)) {
+            if (!shown.includes(m[2])) extras.push('[' + m[1] + '] ' + m[2])
+          }
+          out.push(`${at} [${r.nickname ?? r.userId ?? '?'}] ${shown}${extras.length ? '\n  ' + extras.join('\n  ') : ''}`)
         } catch { /* 坏行跳过 */ }
       }
     }
@@ -1161,17 +1180,6 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   if (name === 'winAct') return clampReceipt('winAct', await winActUia(args ?? {}))
   if (name === 'winShot') return clampReceipt('winShot', await winShot(args ?? {}))
   if (name === 'groupLog') return clampReceipt('groupLog', await groupLogRead(args ?? {}))
-    const spec = byName.get(String(name ?? ''))
-    if (!spec) {
-      log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)
-      return rejectFallback()
-    }
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), Math.max(1000, toolTimeoutMs))
-    try {
-      const receipt = await spec.execute(args ?? {}, ctx)
-      return clampReceipt(spec.name, receipt)
-
     if (name === 'webSearch') {
       const query = String(args?.query ?? '').trim()
       if (!query) return clampReceipt('webSearch', { ok: false, note: '缺 query。' })
@@ -1204,6 +1212,132 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       } catch (err) {
         return clampReceipt('sendGroup', { ok: false, note: '发群消息失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
       }
+    }
+      if (name === 'readImage') {
+        // 2026-12-07（维护者「修复一下」）：她看群图的直通车——本地照片路径或 QQ 多媒体直链 → 图进上下文
+        const _fsi = await import('node:fs')
+        const _pmi = await import('node:path')
+        const roots = [repoRoot, bridgeHome].filter(Boolean).map((r) => _pmi.resolve(String(r)))
+        const safeRel = (abs) => {
+          const norm = (x) => _pmi.resolve(x).replace(/[\\/]+$/, '').toLowerCase()
+          const a = _pmi.resolve(abs)
+          for (const r of roots) { const rr = norm(r); const aa = norm(a)
+            if (aa === rr || aa.startsWith(rr + _pmi.sep)) return a.slice(r.length + 1).replace(/\\/g, '/') }
+          return null
+        }
+        let localAbs = null
+        const urlArg = String(args?.url ?? '').trim()
+        const pathArg = String(args?.path ?? '').trim()
+        if (pathArg) {
+          const cand = [_pmi.resolve(pathArg)]
+          if (!_pmi.isAbsolute(pathArg)) for (const r of roots) cand.push(_pmi.join(r, pathArg))
+          for (const c of cand) { if (_fsi.existsSync(c) && _fsi.statSync(c).isFile()) { localAbs = c; break } }
+          if (!localAbs) return clampReceipt('readImage', { ok: false, note: '本地没这个文件：' + pathArg.slice(0, 80) + '（真话）。' })
+        } else if (urlArg) {
+        const trusted = /(^|\.)(qq\.com|qq\.com\.cn|qpic\.cn|gtimg\.cn)$/i
+          let host = ''
+          try { host = new URL(urlArg).hostname.toLowerCase() } catch { }
+          if (!/^https?:\/\//i.test(urlArg) || !trusted.test(host)) return clampReceipt('readImage', { ok: false, note: '只认 QQ 多媒体域的图直链（multimedia.nt.qq.com.cn / qpic.cn / gtimg.cn）——' + (host || '不是有效 URL') + ' 不在（真话）。' })
+          try {
+            const res = await fetch(urlArg, { signal: AbortSignal.timeout(20_000), headers: { 'user-agent': 'Mozilla/5.0' } })
+            if (!res.ok) return clampReceipt('readImage', { ok: false, note: '直链拉不动：HTTP ' + res.status + '（rkey 可能过期了——找发图的人重发或看本地照片库）。' })
+            const buf = Buffer.from(await res.arrayBuffer())
+            if (buf.length > 8 * 1024 * 1024) return clampReceipt('readImage', { ok: false, note: '图太大（' + Math.round(buf.length / 1024) + 'KB，上限 8MB）。' })
+            const ext = /png$/i.test(String(res.headers.get('content-type'))) ? '.png' : /gif$/i.test(String(res.headers.get('content-type'))) ? '.gif' : /webp$/i.test(String(res.headers.get('content-type'))) ? '.webp' : '.jpg'
+            if (bridgeHome) {
+              const dir = _pmi.join(bridgeHome, 'photos')
+              _fsi.mkdirSync(dir, { recursive: true })
+              localAbs = _pmi.join(dir, 'readImage-' + Date.now() + ext)
+              _fsi.writeFileSync(localAbs, buf)
+            } else {
+              return clampReceipt('readImage', { ok: false, note: '桥家未配置——直链图没地方落。' })
+            }
+          } catch (err) {
+            return clampReceipt('readImage', { ok: false, note: '拉图失败（真话）：' + String(err?.message ?? err).slice(0, 140) })
+          }
+        } else {
+          return clampReceipt('readImage', { ok: false, note: '给 path（本地照片）或 url（QQ 多媒体直链）之一。' })
+        }
+        const rel = safeRel(localAbs)
+        if (!rel) return clampReceipt('readImage', { ok: false, note: '图在桥家外（安全边界）——挪进照片库再读。' })
+        const kb = Math.round(_fsi.statSync(localAbs).size / 1024)
+        log('readImage：' + localAbs + '（' + kb + 'KB）→ 图进上下文')
+        return clampReceipt('readImage', { ok: true, image: rel, path: localAbs, note: '图已进你的上下文（' + kb + 'KB）。' })
+      }
+    if (name === 'runCmd') {
+      const cmd = String(args?.cmd ?? '').trim()
+      if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd。' })
+      const exe = cmd.split(/\s+/)[0]
+      // 2026-12-07 修：PATH 里没有的命令按已知位置解析（node=自身，npm/npx=nodejs 目录，git=维护者 MinGit）
+      const EXE_FALLBACK = {
+        node: process.execPath,
+        npm: process.execPath.replace(/node\.exe$/i, 'npm.cmd'),
+        npx: process.execPath.replace(/node\.exe$/i, 'npx.cmd'),
+        git: 'E:\\super agent\\.tools\\MinGit\\cmd\\git.exe',
+      }
+      if (!['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
+      try {
+        const { execSync } = await import('node:child_process')
+        const resolved = EXE_FALLBACK[exe]
+        const runCmd2 = resolved ? '"' + resolved + '"' + cmd.slice(exe.length) : cmd
+        const stdout = execSync(runCmd2, { cwd: repoRoot, timeout: 60_000, encoding: 'utf8', maxBuffer: 32 * 1024, shell: true })
+        const out = String(stdout).slice(0, 32_000)
+        log('runCmd：' + (runCmd2 ?? cmd).slice(0, 80))
+        return clampReceipt('runCmd', { ok: true, cmd, output: out, note: '命令输出（32KB 截断）。' })
+      } catch (err) {
+        const out = String(err?.stdout ?? err?.stderr ?? err?.message ?? '').slice(0, 32_000)
+        return clampReceipt('runCmd', { ok: false, cmd, output: out, note: '命令失败（code=' + (err?.code ?? '?') + '）：' + String(err?.message ?? err).slice(0, 120) })
+      }
+    }
+    if (name === 'grepFiles') {
+      const pattern = String(args?.pattern ?? '')
+      if (!pattern) return clampReceipt('grepFiles', { ok: false, note: '缺 pattern。' })
+      try {
+        const _pm2 = await import('node:path')
+        const _fs2 = await import('node:fs')
+        const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+        const re = new RegExp(pattern, 'gi')
+        const glob = args?.glob ? new RegExp('^' + String(args.glob).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i') : null
+        const results = []
+        const walk = (dir) => {
+          if (results.length >= 60) return
+          for (const e of _fs2.readdirSync(dir, { withFileTypes: true })) {
+            if (results.length >= 60) return
+            const fp = _pm2.join(dir, e.name)
+            if (e.isDirectory()) { if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(fp); continue }
+            if (glob && !glob.test(e.name)) continue
+            if (/\.(bin|exe|dll|png|jpg|gif|webp|woff|ttf|zip|gz|tar|mp3|mp4|pdf|docx|xlsx|pptx)$/i.test(e.name)) continue
+            try {
+              const content = _fs2.readFileSync(fp, 'utf8')
+              const fl = content.split('\n')
+              for (let li = 0; li < fl.length && results.length < 60; li++) {
+                re.lastIndex = 0
+                if (re.test(fl[li])) results.push({ file: fp.replace(R2 + _pm2.sep, '').replace(/\\/g, '/'), line: li + 1, text: fl[li].trim().slice(0, 200) })
+              }
+            } catch { }
+          }
+        }
+        walk(R2)
+        return clampReceipt('grepFiles', { ok: true, pattern, count: results.length, results: results.slice(0, 60), note: '搜索结果（' + results.length + ' 条，上限 60）。' })
+      } catch (err) {
+        return clampReceipt('grepFiles', { ok: false, note: '搜索失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
+    if (name === 'appendFile') {
+      const _pm3 = await import('node:path')
+      const _fs3 = await import('node:fs')
+      const R3 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      const abs3 = _pm3.resolve(String(args?.path ?? ''))
+      const absN3 = abs3.replace(/[\\/]+$/, '').toLowerCase()
+      const RN3 = _pm3.resolve(R3).replace(/[\\/]+$/, '').toLowerCase()
+      if (!(absN3 === RN3 || absN3.startsWith(RN3 + _pm3.sep))) return clampReceipt('appendFile', { ok: false, note: '越界：path 必须在识海仓库内。' })
+      if (/(^|[\\/])(\.git|node_modules)([\\/]|$)/.test(abs3)) return clampReceipt('appendFile', { ok: false, note: '禁区：.git/node_modules 不允许写。' })
+      const content2 = String(args?.content ?? '')
+      const before = _fs3.existsSync(abs3) ? _fs3.statSync(abs3).size : 0
+      if (before + content2.length > 1_000_000) return clampReceipt('appendFile', { ok: false, note: '拒绝：追加后超过 1MB。' })
+      _fs3.appendFileSync(abs3, content2, 'utf8')
+      log('appendFile：' + abs3 + '（+' + content2.length + ' 字）')
+      return clampReceipt('appendFile', { ok: true, path: abs3, bytesAdded: Buffer.byteLength(content2, 'utf8'), note: '已追加。' })
     }
     if (name === 'copyFile' || name === 'moveFile' || name === 'deleteFile' || name === 'fileInfo') {
       const _pm = await import('node:path')
@@ -1251,72 +1385,23 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
         } catch { return clampReceipt('fileInfo', { ok: false, note: '不存在（真话）。' }) }
       }
     }
-    if (name === 'runCmd') {
-      const cmd = String(args?.cmd ?? '').trim()
-      if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd。' })
-      const exe = cmd.split(/\s+/)[0]
-      if (!['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
-      try {
-        const { execSync } = await import('node:child_process')
-        const stdout = execSync(cmd, { cwd: repoRoot, timeout: 60_000, encoding: 'utf8', maxBuffer: 32 * 1024, shell: true })
-        const out = String(stdout).slice(0, 32_000)
-        log('runCmd：' + cmd.slice(0, 80))
-        return clampReceipt('runCmd', { ok: true, cmd, output: out, note: '命令输出（32KB 截断）。' })
-      } catch (err) {
-        const out = String(err?.stdout ?? err?.stderr ?? err?.message ?? '').slice(0, 32_000)
-        return clampReceipt('runCmd', { ok: false, cmd, output: out, note: '命令失败（code=' + (err?.code ?? '?') + '）：' + String(err?.message ?? err).slice(0, 120) })
-      }
+    const spec = byName.get(String(name ?? ''))
+    if (!spec) {
+      log(`拒绝了一次范围外的调用：${String(name).slice(0, 40)}（壳工具面只有识海九件——§0.7 契约 7）`)
+      return rejectFallback()
     }
-    if (name === 'grepFiles') {
-      const pattern = String(args?.pattern ?? '')
-      if (!pattern) return clampReceipt('grepFiles', { ok: false, note: '缺 pattern。' })
-      try {
-        const _pm2 = await import('node:path')
-        const _fs2 = await import('node:fs')
-        const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
-        const re = new RegExp(pattern, 'gi')
-        const glob = args?.glob ? new RegExp(String(args.glob).replace(/\./g, '\\.')) : null
-        const results = []
-        const walk = (dir) => {
-          if (results.length >= 60) return
-          for (const e of _fs2.readdirSync(dir, { withFileTypes: true })) {
-            if (results.length >= 60) return
-            const fp = _pm2.join(dir, e.name)
-            if (e.isDirectory()) { if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(fp); continue }
-            if (glob && !glob.test(e.name)) continue
-            if (/\.(bin|exe|dll|png|jpg|gif|webp|woff|ttf|zip|gz|tar|mp3|mp4|pdf|docx|xlsx|pptx)$/i.test(e.name)) continue
-            try {
-              const content = _fs2.readFileSync(fp, 'utf8')
-              const fl = content.split('\n')
-              for (let li = 0; li < fl.length && results.length < 60; li++) {
-                re.lastIndex = 0
-                if (re.test(fl[li])) results.push({ file: fp.replace(R2 + _pm2.sep, '').replace(/\\/g, '/'), line: li + 1, text: fl[li].trim().slice(0, 200) })
-              }
-            } catch { }
-          }
-        }
-        walk(R2)
-        return clampReceipt('grepFiles', { ok: true, pattern, count: results.length, results: results.slice(0, 60), note: '搜索结果（' + results.length + ' 条，上限 60）。' })
-      } catch (err) {
-        return clampReceipt('grepFiles', { ok: false, note: '搜索失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
-      }
-    }
-    if (name === 'appendFile') {
-      const _pm3 = await import('node:path')
-      const _fs3 = await import('node:fs')
-      const R3 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
-      const abs3 = _pm3.resolve(String(args?.path ?? ''))
-      const absN3 = abs3.replace(/[\\/]+$/, '').toLowerCase()
-      const RN3 = _pm3.resolve(R3).replace(/[\\/]+$/, '').toLowerCase()
-      if (!(absN3 === RN3 || absN3.startsWith(RN3 + _pm3.sep))) return clampReceipt('appendFile', { ok: false, note: '越界：path 必须在识海仓库内。' })
-      if (/(^|[\\/])(\.git|node_modules)([\\/]|$)/.test(abs3)) return clampReceipt('appendFile', { ok: false, note: '禁区：.git/node_modules 不允许写。' })
-      const content2 = String(args?.content ?? '')
-      const before = _fs3.existsSync(abs3) ? _fs3.statSync(abs3).size : 0
-      if (before + content2.length > 1_000_000) return clampReceipt('appendFile', { ok: false, note: '拒绝：追加后超过 1MB。' })
-      _fs3.appendFileSync(abs3, content2, 'utf8')
-      log('appendFile：' + abs3 + '（+' + content2.length + ' 字）')
-      return clampReceipt('appendFile', { ok: true, path: abs3, bytesAdded: Buffer.byteLength(content2, 'utf8'), note: '已追加。' })
-    }    } catch (err) {
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), Math.max(1000, toolTimeoutMs))
+    try {
+      const receipt = await spec.execute(args ?? {}, ctx)
+      return clampReceipt(spec.name, receipt)
+
+
+
+
+
+
+    } catch (err) {
       const fallback = SVC_FALLBACKS[spec.name] ?? (() => ({ ok: false, id: '', note: '' }))
       const aborted = ac.signal.aborted
       return { ...fallback(), note: `${aborted ? `工具调用超时（${toolTimeoutMs}ms）` : '工具执行出错'}：${String(err?.message ?? err).slice(0, 140)}` }
