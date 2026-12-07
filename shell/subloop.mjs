@@ -85,7 +85,11 @@ export async function runSubLoop({
       messages.push({ role: 'user', content: '【收尾】这是最后一轮——工具已收回。基于你已完成的动作，输出最终结论报告：发现、证据（文件/行号/命令输出）、风险与未决事项。不要调用任何工具，只写文本。' })
     }
     const roundTools = isFinalRound && round > 0 ? [] : toolSchema // 空数组：通道按「无工具可用」处理，模型只能写文本（undefined 会崩 tools.length——已修实案）
-    const result = await channel.call({ system, history: messages, tools: roundTools, deadlineMs: isFinalRound && round > 0 ? Math.min(deadline, now() + 120_000) : deadline }) // 墙钟约束单次尝试（不只轮间） // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
+    // 2026-12-07 修（主控验收实测：墙钟与轮数同时到顶 → 收尾轮被派了已过期的 deadline，注定失败）：
+    // 收尾轮是最后机会，给它独立的 120s 预算，不与旧 deadline 取 min（Math.min 在 now()>deadline 时返回过去的时刻）。
+    // 代价：总时长最多超 wallClockMs 约 120s，这是有意的——宁可多等两分钟，也不要交出空报告。
+    const finalBudgetMs = isFinalRound && round > 0 ? now() + 120_000 : deadline
+    const result = await channel.call({ system, history: messages, tools: roundTools, deadlineMs: finalBudgetMs }) // 墙钟约束单次尝试（不只轮间） // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
@@ -94,7 +98,10 @@ export async function runSubLoop({
         onRecord({ channel: result.channel ?? 'subtask', model: result.model ?? '', estTok: 0, water: 0, usageIn: result.usage?.input ?? 0, usageOut: result.usage?.output ?? 0, latencyMs: result.latencyMs ?? 0, note: 'subtask', ...(subtaskId ? { subtaskId } : {}) })
       } catch { /* 落账失败不打扰子循环（内存账已记——重启回放少计方向，真话在日志） */ }
     }
-    lastText = String(result.text ?? '')
+    // 2026-12-07 修（主控验收实测：收尾轮返回空文本会把前几轮的全部内容冲成兜底文案 → 报告只剩「没有结论」）：
+    // 只在非空时更新，保住最后一个有内容的文本；收尾轮空手而归时交的是上一轮的真结论，不是兜底句。
+    const roundText = String(result.text ?? '')
+    if (roundText.trim()) lastText = roundText
     if (budgetGate) {
       const ct = budgetGate.checkTurn(usageTotal.input + usageTotal.output)
       if (!ct.ok) throw new ChannelError(ct.truth, ct.code, { channel: 'budget' })
@@ -111,7 +118,7 @@ export async function runSubLoop({
     messages.push({ role: 'assistant', content: result.text ?? '', toolCalls: calls })
     for (const tc of calls) {
       toolCallCount += 1
-lastToolName = String(tc?.name ?? lastToolName)
+      lastToolName = String(tc?.name ?? lastToolName)
       let receipt
       if (!tools) receipt = { ok: false, note: '子循环没接工具面——只能想不能动（真话）。' }
       else {

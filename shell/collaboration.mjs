@@ -188,6 +188,13 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     const pending = runningChildTasks(run)
     if (pending.length) throw new Error(`仍有子任务在后台运行（${pending.map(x => x.taskId).join(', ')}），不能验收或启动后续写入。`)
     // 自愈会改变代码，因此旧测试/审查报告随即失效；必须完成新一轮独立验证才可验收。
+    // 2026-12-07 主控验收实测修复（F1 空报告进验收）：已完成但正文为空的席位视为未验证，不得验收。
+    const blank = ['research', 'execute', 'test', 'review'].filter((role) => {
+      const a = run.agents?.[role]
+      if (!a || a.status === 'not_selected') return false
+      return a.status === 'completed' && !String(a.report ?? '').trim()
+    })
+    if (blank.length) throw new Error('这些席位已完成但没有结论正文（' + blank.join('、') + '），不能验收；先召回重交结论。')
     if (Number(run.healAttempts ?? 0) > 0) {
       const missing = ['test', 'review'].filter((role) => run.agents?.[role]?.status !== 'completed')
       if (missing.length) throw new Error(`自愈后尚未完成重新验证（${missing.join('、')}），不能验收。`)
