@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/tools.mjs —— 工具面（R6 批 A，施工稿 §3.2「工具面」行 / §0.7 契约 7-8 / §2.5 #23-24）。
  *
  * 壳工具层 = 12741 客户端：九工具 schema 逐字住在 tools-specs.mjs（程序化抽取副本 + 机械对拍钉）；
@@ -902,13 +902,15 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   async function runTool(name, args, ctx = {}) {
     log('ARG-DIAG ' + String(name) + ': ' + JSON.stringify(args ?? null).slice(0, 800)) // 2026-12-07 临时诊断：参数丢失实案（task_card 缺 id/subject ×6）——看到真相再拆
   // 共享守卫（listDir/readFile/writeFile/appendFile 四件共用）
-const guard = (raw) => {
-        const abs = resolve(String(raw ?? ''))
-        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
-        if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
-        if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' } // 小写归一（Windows FS 大小写不敏感，.GIT 曾绕过）
-        return { ok: true, abs }
-      }
+  const _path = await import('node:path')
+  const guard = (raw) => {
+    const abs = _path.resolve(String(raw ?? ''))
+    const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
+    const REPO_N = _path.resolve(String(repoRoot || '')).replace(/[\\/]+$/, '').toLowerCase()
+    if (!(absN === REPO_N || absN.startsWith(REPO_N + _path.sep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
+    if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' }
+    return { ok: true, abs }
+  }
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
     // ═══ 2026-12-07 维护者批准：开发三件套（runCmd/grepFiles/appendFile——她改前端的闭环工具）═══
     if (name === 'runCmd' || name === 'grepFiles' || name === 'appendFile') {
