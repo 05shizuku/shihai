@@ -67,7 +67,12 @@ export async function runSubLoop({
 
   for (let round = 0; round < rounds; round++) {
     // M-C 复审 F2-②：墙钟闸——同步阻塞主循环的时长硬顶（到顶交半程报告，真话不假装跑完）
-    if (now() > deadline) {
+    const timeLeftMs = deadline - now()
+    // 2026-12-07 修（「为什么都是没有结论」系统性故障根因）：worker 的轮数被工具动作吃光——
+    // 循环从未给模型一个「收尾轮」，最后一轮还在递工具结果，时间到直接掐断 → report 永远空（sub-21/33/35/36 同款）。
+    // 收尾轮机制：最后一轮（或墙钟剩 <90s）收走工具 schema + 注入收尾指令，模型只能写结论文本。
+    const isFinalRound = round === rounds - 1 || (round > 0 && timeLeftMs < 90_000)
+    if (now() > deadline && !isFinalRound) {
       return { ok: true, text: lastText, rounds: round, usage: { ...usageTotal }, toolCalls: toolCallCount, note: `时长到顶（${Math.round(wallClockMs / 1000)}s）——交半程报告，需要继续请再派一轮（真话：没跑完不假装跑完）。` }
     }
     if (budgetGate) {
@@ -76,7 +81,11 @@ export async function runSubLoop({
     }
     // 2026-12-07 诊断（临时）：每轮 history 的 assistant/tool 配对 summary
     log('子循环轮 ' + (round + 1) + ' history: ' + JSON.stringify(messages.map((m) => ({ r: m.role, tc: m.toolCalls ? m.toolCalls.length : 0, tid: m.toolCallId || '', id: (m.toolCalls && m.toolCalls[0] && m.toolCalls[0].id) || '' })).slice(-6)))
-    const result = await channel.call({ system, history: messages, tools: toolSchema, deadlineMs: deadline }) // 墙钟约束单次尝试（不只轮间） // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
+    if (isFinalRound && round > 0 && !messages.some((m) => m.role === 'user' && String(m.content ?? '').includes('【收尾】'))) {
+      messages.push({ role: 'user', content: '【收尾】这是最后一轮——工具已收回。基于你已完成的动作，输出最终结论报告：发现、证据（文件/行号/命令输出）、风险与未决事项。不要调用任何工具，只写文本。' })
+    }
+    const roundTools = isFinalRound && round > 0 ? [] : toolSchema // 空数组：通道按「无工具可用」处理，模型只能写文本（undefined 会崩 tools.length——已修实案）
+    const result = await channel.call({ system, history: messages, tools: roundTools, deadlineMs: isFinalRound && round > 0 ? Math.min(deadline, now() + 120_000) : deadline }) // 墙钟约束单次尝试（不只轮间） // 修（她实测实锤）：契约是 {system, history, tools}；tools 必须是 schema 数组（此前传实例致模型看不到工具）
     usageTotal.input += result.usage?.input ?? 0
     usageTotal.output += result.usage?.output ?? 0
     if (budgetGate) budgetGate.record(result.usage?.input ?? 0, result.usage?.output ?? 0, now())
