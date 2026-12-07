@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/collaboration.mjs —— Amikar 分阶段多智能体协作编排。
  * 阶段：调研（只读）→ 执行（受控写）→ 测试 + 审查（并行）→ 主控汇总。
  * 自愈不自动写盘；必须由维护者单独触发，最多两次。
@@ -15,7 +15,7 @@ function reportOf(rec) {
   return `子任务 ${rec.id ?? ''} 状态=${rec.status ?? '未知'}；${rec.error ?? rec.note ?? '没有报告。'}`
 }
 
-export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, log = () => {}, now = () => Date.now(), pollMs = 700, maxWaitMs = 35 * 60_000 } = {}) {
+export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, log = () => {}, now = () => Date.now(), pollMs = 700, maxWaitMs = 35 * 60_000, notifyLead = null } = {}) {
   if (!store || !subtaskStore || typeof dispatchSubtask !== 'function') throw new Error('协作编排器缺少 store / subtaskStore / dispatchSubtask。')
   const active = new Map()
 
@@ -143,6 +143,8 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
         stage: failed ? 'needs_attention' : 'awaiting_lead',
         completedAt: now(),
       }, { type: failed ? 'needs-attention' : 'ready-for-lead', summary: failed ? '有角色失败或中断，等待维护者检查后再继续。' : '协作阶段完成，等待主控汇总与最终验收。' })
+      // 2026-12-07 修（她的验收报告：「主智能体没有接收到团体的信息」）：批次终态聚合唤醒主会话——每批一次，不逐角色刷屏
+      try { notifyLead?.(store.get(runId), { stage: failed ? 'needs_attention' : 'awaiting_lead', failed }) } catch (err) { log(`协作批次唤醒主会话失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
     } catch (err) {
       const message = String(err?.message ?? err).slice(0, 1000)
       log(`协作批次 ${runId} 停止：${message}`)
@@ -246,6 +248,7 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
           stage: failed ? 'needs_attention' : 'awaiting_lead',
           completedAt: now(),
         }, { type: failed ? 'reverification-failed' : 'reverification-complete', summary: failed ? '自愈后复核未全部通过，不能验收。' : '自愈后的独立测试与审查均完成，等待主控验收。' })
+        try { notifyLead?.(store.get(id), { stage: failed ? 'needs_attention' : 'awaiting_lead', failed, afterHeal: true }) } catch (err) { log(`自愈批次唤醒主会话失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
       } catch (err) {
         const message = String(err?.message ?? err).slice(0, 1000)
         store.updateAgent(id, 'lead', { status: 'needs_attention', finishedAt: now(), note: '自愈发生异常，需要人工检查。' }, { type: 'lead-heal-error', summary: '自愈异常已交回主控。' })

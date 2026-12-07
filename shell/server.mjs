@@ -256,6 +256,17 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     store: collaborationStore,
     subtaskStore,
     dispatchSubtask: (args) => tools.runTool('sub_task', { ...args, mode: 'async' }),
+    // 2026-12-07 修（她的验收报告「主智能体没有接收到团体的信息」）：批次终态聚合唤醒——每批一次 proactive 进主会话（不逐角色刷屏）
+    notifyLead: (run, info) => {
+      try {
+        const agents = Object.entries(run?.agents ?? {}).filter(([k]) => k !== 'lead')
+        const lines = agents.map(([k, a]) => '· ' + ({ research: '调研', execute: '执行', test: '测试', review: '审查', heal: '自愈' }[k] ?? k) + '：' + (a.status ?? '?') + (a.report ? '——' + String(a.report).slice(0, 120) : a.error ? '——' + String(a.error).slice(0, 120) : ''))
+        const stageTxt = info?.afterHeal ? '（自愈后复核完成）' : info?.failed ? '（有角色失败/中断）' : '（各阶段结束）'
+        const text = '协作批次 ' + String(run?.id ?? '?') + ' ' + stageTxt + '进入主控验收。\n' + lines.join('\n') + '\n——到协作工作台看完整报告，或让我按上面内容做最终汇总与验收。'
+        bus.publish({ v: 1, kind: 'proactive', id: 'proactive-collab-' + String(run?.id ?? Date.now()), at: Date.now(), scene: 'private:companion', target: '', payload: { text, from: '协作工作台' } })
+        log('协作批次唤醒主会话：' + String(run?.id ?? '?') + '（' + (info?.stage ?? '?') + '）')
+      } catch (err) { log(`协作唤醒组装失败（真话）：${String(err?.message ?? err).slice(0, 120)}`) }
+    },
     log,
   })
   // M-B-4 有界核心文档（**2026-12-06 纠偏修正**）：SOUL 撤出注入（人格不设档案——她的性格从账本
