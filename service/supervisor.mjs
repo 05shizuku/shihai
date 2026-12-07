@@ -20,7 +20,7 @@
 
 import { spawn } from 'node:child_process'
 import { openSync, readFileSync, existsSync, appendFileSync } from 'node:fs'
-import { atomicWriteJson } from '../dsh-remember/lib/store.js'
+import { atomicWriteJson, claimInstance } from '../dsh-remember/lib/store.js'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -320,6 +320,16 @@ if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
     try { appendFileSync(supLog, line + '\n') } catch { /* 控制台在场就行 */ }
   }
   log(`数据家：${dataHome}（账本/册子/身体/桥全在数据盘；C 盘 .dsh 只留 DSH 自己的）`)
+  // 2026-12-07 修（双监督器事故）：旧实例风暴停摆后不退出，每 5 分钟 spawn 重复子进程（撞端口即死）+ 每 30s 用假心跳覆盖真话——
+  // 家族灯红了一整夜。单例闸：锁被活进程占着 = 已有监督器在役，本实例安静退出（exit 0）。
+  let supLock = null
+  try {
+    supLock = claimInstance(dataHome, { takeover: false })
+    log(`监督器：单例锁已认领（${supLock.lockFile}）——双开防护生效。`)
+  } catch (err) {
+    log(`监督器：已有监督器在役（${String(err?.message ?? err).slice(0, 140)}）——本实例退出（双开防护）。`)
+    process.exit(0)
+  }
   // R11：30 秒心跳——状态行（控制台+日志双写）+ family-status.json（/web/family 面板数据源：
   // 控制台 ^C/关窗杀不死数据，状态在浏览器永远看得到——02:22 控制台 ^C 团灭事件的教训）
   const famStatus = join(dataHome, 'family-status.json')
