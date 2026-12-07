@@ -1576,6 +1576,23 @@ function ensureGroupNames(gids) {
       }
       return true
     }
+    // 批 UX：清理已完结子任务记录（留最近 keep 条；running 不动——只清回溯面，不碰在跑的）
+    if (method === 'POST' && path === '/web/subtasks/clear') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      if (!subtaskStore || typeof subtaskStore.clearTerminal !== 'function') { sendJson(res, 503, { ok: false, error: '子任务存储未接线' }); return true }
+      const raw = await readBody(req)
+      let body = {}
+      try { body = JSON.parse(raw || '{}') } catch { body = {} }
+      const keep = Math.max(1, Math.min(500, Number(body?.keep) || 50))
+      try {
+        const removed = subtaskStore.clearTerminal(keep)
+        log('子任务记录清理：删 ' + removed + ' 条终态（留 ' + keep + '）。')
+        sendJson(res, 200, { v: 1, ok: true, removed, note: '终态记录已清（running 未动）；usage 账本行是账，不随清理消失。' })
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: String(err?.message ?? err).slice(0, 160) })
+      }
+      return true
+    }
     if (method === 'POST' && path === '/web/tasks/delete') {
       // v1.8 任务卡删除（真删——任务卡非账本，无 append-only 义务；blockedBy 死引用由 depsOpen 宽容跳过）
       if (!authed(req)) {

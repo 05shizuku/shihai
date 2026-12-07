@@ -58,6 +58,18 @@ export function createSubtaskStore(file, log = () => {}) {
     list() {
       return Object.values(data.tasks).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
     },
+    /** 批 UX：清理终态记录（completed/failed/interrupted 按旧→新删，留最近 keep 条；running 不动）。返回删除数。 */
+    clearTerminal(keep = 50) {
+      const terminal = Object.entries(data.tasks).filter(([, tk]) => tk && tk.status !== 'running').sort((a, b) => (Number(a[1].createdAt) || 0) - (Number(b[1].createdAt) || 0))
+      let removed = 0
+      for (const [id] of terminal) {
+        if (Object.keys(data.tasks).length - removed <= keep) break
+        delete data.tasks[id]
+        removed += 1
+      }
+      if (removed) save()
+      return removed
+    },
     /** 8-F 启动恢复：上次在 running 的 → interrupted（不续跑不伪装） */
     recoverOnStart() {
       let n = 0

@@ -683,7 +683,15 @@ export function mountModelsAdmin({ shellDir, cfg, credentials, configPath, log =
       }
       const input = body.channel
       const existingName = String(input?.name ?? '').trim()
-      const existing = existingName ? cfg.channels.find((c) => c.name === existingName) : null
+      // 批 UX（维护者「内部标识无法调整」）：编辑态支持改名——renameFrom 定位旧通道，新名查重防撞；
+      // 原位替换保住主力位次；旧名健康缓存随旧键自然过期。
+      const renameFrom = String(body?.renameFrom ?? '').trim()
+      const lookupName = renameFrom || existingName
+      if (renameFrom && renameFrom !== existingName && cfg.channels.some((c) => c.name === existingName)) {
+        sendJson(res, 400, { ok: false, error: `新标识 ${existingName} 已被另一通道占用——换一个。` })
+        return true
+      }
+      const existing = lookupName ? cfg.channels.find((c) => c.name === lookupName) : null
       // R9 alias 人话层：改既有通道未显式给 alias → 沿旧值（内存对象带本会话写的；重启后回落盘上
       // map——「改 model 不动凭证形状」同族：改形状绝不许洗掉显示层）。显式给（含空串）按给的验。
       // R9 A线续作：recentModels 同族合并（盘上单一事实——重启后内存对象不带，map 回注）。
