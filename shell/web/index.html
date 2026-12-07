@@ -14,7 +14,19 @@
 .modal-backdrop{position:fixed;inset:0;background:rgba(24,34,28,.35);backdrop-filter:blur(3px);z-index:20;display:none;align-items:center;justify-content:center;padding:18px}.modal-backdrop.show{display:flex}.modal{width:min(660px,100%);max-height:90vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:0 25px 80px rgba(24,34,28,.2);padding:19px}.modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.modal-head h2{font:20px Georgia,serif;margin:0}.modal-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:15px}.toast{position:fixed;z-index:30;right:325px;bottom:20px;padding:10px 13px;background:#26392e;color:#f6f5ef;border-radius:8px;font-size:10px;opacity:0;transform:translateY(6px);transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:none}.star-frame{width:100%;height:calc(100vh - 165px);border:1px solid var(--line);border-radius:12px;background:#0d1621}.code-preview{white-space:pre-wrap;background:#f1f2eb;padding:12px;border-radius:9px;font:9px/1.7 ui-monospace,monospace;color:#57645b;max-height:360px;overflow:auto}.meter-bar{height:8px;background:#e9eae2;border-radius:99px;overflow:hidden}.meter-bar i{height:100%;display:block;background:#81a78d}.loading{padding:22px;color:#9aa198;text-align:center;font-size:10px}.search-row{display:flex;gap:8px}.search-row input{flex:1;min-width:0}.status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.status-tile{padding:11px;border:1px solid var(--line);border-radius:10px;background:#fffefa}.status-tile span{font-size:9px;color:var(--muted);display:block}.status-tile strong{font-size:11px;display:block;margin-top:6px}.provider-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.provider{padding:13px;background:#fffefa;border:1px solid var(--line);border-radius:11px}.provider h3{font-size:11px;margin:0}.provider p{font-size:9px;color:var(--muted);margin:5px 0;line-height:1.6}.provider-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}.right-footer{padding:10px 15px;border-top:1px solid var(--line);font-size:9px;color:#9ba198}
 @media(max-width:1250px){:root{--left:220px;--right:270px}.work-inner{padding:21px 19px 40px}.grid.two{grid-template-columns:1fr 1fr}.brand{width:185px}}
 @media(max-width:1080px){:root{--right:245px;--left:205px}.grid.four{grid-template-columns:repeat(2,1fr)}.board{grid-template-columns:repeat(2,minmax(180px,1fr))}.brand{width:155px}.crumb{display:none}}
-</style>
+
+  /* 折叠侧栏（维护者 12-07：借鉴 DSH 可收起设计） */
+  .app.pane-closed-left{--left:0px}
+  .app.pane-closed-left .left-pane{border-right:0}
+  .app.pane-closed-right{--right:0px}
+  .app.pane-closed-right .right-pane{border-left:0}
+  .left-pane,.right-pane{transition:width .18s ease, transform .18s ease}
+  .app.pane-closed-left .left-pane>*,.app.pane-closed-right .right-pane>*{visibility:hidden}
+  .pane-toggle{position:fixed;top:50%;transform:translateY(-50%);z-index:30;width:18px;height:44px;border:1px solid var(--line);background:#faf9f4;color:#788278;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:0 6px 6px 0;transition:left .18s ease,right .18s ease}
+  .pane-toggle:hover{background:#f0efe8;color:#3d4a3d}
+  #toggleLeft{left:0;border-radius:0 6px 6px 0}
+  #toggleRight{right:0;border-radius:6px 0 0 6px}
+  </style>
 </head>
 <body>
 <div class="app">
@@ -198,5 +210,30 @@ function initEvents(){
 }
 async function boot(){initEvents();renderChrome();await navigate('home');setInterval(async()=>{if(document.hidden)return;try{let f=await get('/web/family');S.data.family=f;let s=await get('/web/session?sid='+encodeURIComponent(S.activeSid)+'&tail=10');if(S.page==='home'){S.data.session=s;render()}let fam=f.family||{};setHealth(s.busy?'正在回应':fam.supervisorDown?'监督器心跳过期':'运行数据已读取',fam.supervisorDown?'warn':'ok')}catch(e){setHealth('状态暂不可读取','warn')}},15000)}
 boot().catch(e=>{console.error(e);$('#workContent').innerHTML=`<div class="notice error">启动失败：${esc(e.message)}</div>`;setHealth('连接失败','bad')});
+
+  // 侧栏折叠（维护者 12-07 批准：借鉴 DSH 可收起设计）
+  ;(function(){
+    const app = document.querySelector('.app')
+    if (!app) return
+    if (localStorage.getItem('sh_pane_left') === 'closed') app.classList.add('pane-closed-left')
+    if (localStorage.getItem('sh_pane_right') === 'closed') app.classList.add('pane-closed-right')
+    const syncBtns = () => {
+      const tl = document.getElementById('toggleLeft'), tr = document.getElementById('toggleRight')
+      if (tl) tl.textContent = app.classList.contains('pane-closed-left') ? '\u203a' : '\u2039'
+      if (tr) tr.textContent = app.classList.contains('pane-closed-right') ? '\u2039' : '\u203a'
+    }
+    document.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.pane-toggle')
+      if (!btn) return
+      const side = btn.dataset.pane
+      const cls = side === 'left' ? 'pane-closed-left' : 'pane-closed-right'
+      app.classList.toggle(cls)
+      localStorage.setItem(side === 'left' ? 'sh_pane_left' : 'sh_pane_right', app.classList.contains(cls) ? 'closed' : 'open')
+      syncBtns()
+    })
+    syncBtns()
+  })()
 </script>
+<button id="toggleLeft" class="pane-toggle" data-pane="left" title="收起/展开左侧导航">‹</button>
+<button id="toggleRight" class="pane-toggle" data-pane="right" title="收起/展开右侧上下文">›</button>
 </body></html>
