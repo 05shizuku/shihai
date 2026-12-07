@@ -154,7 +154,7 @@ function makeEl(id, ctxStub) {
 }
 
 /** 把 ui.html 的页脚本跑进 vm：返回 { api, doc, win }。fetch 打桩成拿不到数据（驱动全走 api.setStatus）。 */
-function loadPage(statusFail = true) {
+function loadPage(statusFail = true, options = {}) {
   const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
   const m = html.match(/<script>([\s\S]*)<\/script>/)
   assert.ok(m, 'ui.html 里有页脚本')
@@ -165,13 +165,21 @@ function loadPage(statusFail = true) {
     getElementById(id) { if (!els[id]) els[id] = makeEl(id, ctxStub); return els[id] },
     createElement(tag) { const el = makeEl(`created-${tag}-${++created}`, ctxStub); el.tagName = tag.toUpperCase(); return el },
   }
+  const rootAttrs = {}
+  const rootEl = options.withRoot ? {
+    setAttribute(k, v) { rootAttrs[k] = String(v) },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(rootAttrs, k) ? rootAttrs[k] : null },
+    removeAttribute(k) { delete rootAttrs[k] },
+  } : undefined
+  if (rootEl) doc.documentElement = rootEl
   const winHandlers = {}
+  const win = {
+    addEventListener(k, fn) { (winHandlers[k] = winHandlers[k] || []).push(fn) },
+    innerWidth: options.width || 1440, innerHeight: options.height || 900, devicePixelRatio: 1,
+  }
   const sandbox = {
     document: doc,
-    window: {
-      addEventListener(k, fn) { (winHandlers[k] = winHandlers[k] || []).push(fn) },
-      innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
-    },
+    window: win,
     requestAnimationFrame() { /* 不自动跑帧——测试用 api.frame 驱动 */ },
     setInterval() { return 0 },
     setTimeout() { return 0 },
@@ -182,7 +190,7 @@ function loadPage(statusFail = true) {
   vm.runInContext(m[1], sandbox, { filename: 'ui.html' })
   const api = sandbox.window.__shihaiDebug
   assert.equal(typeof api, 'function', '页脚本装上了调试口 window.__shihaiDebug')
-  return { api, els, winHandlers, sandbox }
+  return { api, els, winHandlers, sandbox, rootEl, rootAttrs, win }
 }
 
 /** 面板喂的数据形状（与 status 的 stars 块同构——字段少一点没关系，页面按缺省吃）。 */
@@ -600,18 +608,79 @@ test('按住清单：松开动作检查服务端回执并触发状态刷新', as
 })
 
 
-test('星图响应式布局：中等宽度保留三类底栏，小屏以紧凑滚动卡片保留全部面板', () => {
+test('星图工作区 v3：数据侧栏与动态信息坞可切换，Canvas 默认精简标签', () => {
   const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
-  assert.match(html, /@media \(max-width:1100px\)[\s\S]*?#downstrip \{ left:16px; right:16px; grid-template-columns:1fr 1fr 1\.15fr; \}/,
-    '中等宽度仍显示日志、笔记、时间线三栏')
-  assert.match(html, /@media \(max-width:760px\)[\s\S]*?#downstrip \{ left:8px; right:8px; bottom:8px; grid-template-columns:1fr; gap:6px; \}[\s\S]*?#p-note,#p-tl \{ display:block; \}/,
-    '小屏改成三张紧凑滚动卡，不把笔记和时间线隐藏掉')
-  assert.match(html, /#p-ledger \{ left:18px !important; top:280px !important; width:276px !important; max-height:max\(64px, calc\(100vh - 548px\)\);/,
-    '账本面板高度按 skywrap 顶部偏移计算，不会压到底栏')
-  assert.match(html, /#p-star \{ right:18px; top:18px; width:370px; max-height:calc\(100vh - 286px\);/,
-    '星档案面板在底栏上方留出间距')
+  assert.match(html, /id="left-dock"[\s\S]*?id="left-tab-body"[\s\S]*?id="left-tab-ledger"/,
+    '身体与账本合并到同一个数据侧栏')
+  assert.match(html, /id="downstrip"[\s\S]*?id="dock-tab-log"[\s\S]*?id="dock-tab-note"[\s\S]*?id="dock-tab-timeline"/,
+    '日志、笔记、时间线使用同一个动态信息坞')
+  assert.match(html, /#left-dock\[data-active="body"\] #p-body,#left-dock\[data-active="ledger"\] #p-ledger \{ display:block; \}/,
+    '左侧通过活动 tab 显示对应面板')
+  assert.match(html, /#downstrip\[data-active="log"\] #p-log,#downstrip\[data-active="note"\] #p-note,#downstrip\[data-active="timeline"\] #p-tl \{ display:block; \}/,
+    '底部通过活动 tab 显示对应面板')
+  assert.match(html, /others >= \(compactCanvas \? 5 : \(expanded \? 72 : 16\)\)/,
+    '默认标签上限随窗口密度自动变化，减少星图文字遮挡')
+  const { api, els } = loadPage()
+  els['left-tab-ledger'].handlers.click[0]()
+  assert.equal(els['left-dock']['data-active'], 'ledger', '点击账本 tab 切换到账本面板')
+  els['left-tab-body'].handlers.click[0]()
+  assert.equal(els['left-dock']['data-active'], 'body', '点击身体 tab 回到身体面板')
+  els['dock-tab-log'].handlers.click[0]()
+  assert.equal(els.downstrip['data-active'], 'log', '底部可以切换运行日志')
+  els['dock-tab-note'].handlers.click[0]()
+  assert.equal(els.downstrip['data-active'], 'note', '底部可以切换情绪笔记')
+  els['dock-tab-timeline'].handlers.click[0]()
+  assert.equal(els.downstrip['data-active'], 'timeline', '底部可以切换时间线')
+  els.labelsToggle.handlers.click[0]()
+  assert.equal(api().labelMode, 'expanded', '标签密度可切换为展开')
+  els.labelsToggle.handlers.click[0]()
+  assert.equal(api().labelMode, 'focused', '标签密度可切回精简')
 })
 
+test('星图工作区 v4：根据可用视口自动切换展开、平衡、抽屉布局', () => {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  assert.match(html, /html\[data-layout=\"wide\"\] #left-dock \.dock-panel-wrap[\s\S]*?grid-template-rows/, '大桌面把身体与账本自动纵向展开')
+  assert.match(html, /html\[data-layout=\"wide\"\] #dock-content \.dock-panel \{[\s\S]*?display:block !important/, '大桌面同时显示日志、笔记、时间线')
+  assert.match(html, /html\[data-layout=\"compact\"\] #left-dock,[\s\S]*?display:none/, '紧凑桌面自动收起两侧面板')
+  assert.match(html, /function applyAdaptiveLayout\(\)/, '布局由视口尺寸计算')
+  assert.match(html, /function viewCenter\(\)[\s\S]*?getBoundingClientRect/, '星体中心按面板实际边界计算')
+
+  const { api, els, win, winHandlers, rootAttrs, sandbox } = loadPage(true, { withRoot: true, width: 1440, height: 900 })
+  assert.equal(rootAttrs['data-layout'], 'balanced', '1440px 进入中等桌面布局')
+  win.innerWidth = 1709
+  winHandlers.resize[0]()
+  assert.equal(rootAttrs['data-layout'], 'wide', '扩宽窗口后自动进入完整面板布局')
+  win.innerWidth = 920
+  winHandlers.resize[0]()
+  assert.equal(rootAttrs['data-layout'], 'compact', '变窄后自动进入抽屉布局')
+  els['adaptive-data'].handlers.click[0]()
+  assert.equal(rootAttrs['data-drawer'], 'data', '数据入口打开左侧抽屉')
+  assert.equal(els['adaptive-data']['aria-pressed'], 'true', '抽屉入口反映打开状态')
+  els['adaptive-inspector'].handlers.click[0]()
+  assert.equal(rootAttrs['data-drawer'], 'inspector', '切到档案时自动关闭数据抽屉')
+  winHandlers.keydown[0]({ key: 'Escape' })
+  assert.equal(rootAttrs['data-drawer'], undefined, 'Esc 先关闭抽屉，不误触发镜头重置')
+  win.innerWidth = 640
+  winHandlers.resize[0]()
+  assert.equal(rootAttrs['data-layout'], 'mobile', '窄屏自动进入移动布局')
+
+  // 布局几何不再依赖固定的 326/374/190 偏移；使用真实可见面板的矩形。
+  win.innerWidth = 1709
+  win.innerHeight = 894
+  winHandlers.resize[0]()
+  els.sky.clientWidth = 1709
+  els.sky.clientHeight = 836
+  els.sky.getBoundingClientRect = () => ({ left: 0, right: 1709, top: 58, bottom: 894, width: 1709, height: 836 })
+  els['left-dock'] = sandbox.document.getElementById('left-dock')
+  els['p-star'] = sandbox.document.getElementById('p-star')
+  els.downstrip = sandbox.document.getElementById('downstrip')
+  els['left-dock'].getBoundingClientRect = () => ({ left: 16, right: 336, top: 72, bottom: 650, width: 320, height: 578 })
+  els['p-star'].getBoundingClientRect = () => ({ left: 1280, right: 1693, top: 72, bottom: 650, width: 413, height: 578 })
+  els.downstrip.getBoundingClientRect = () => ({ left: 350, right: 1265, top: 672, bottom: 882, width: 915, height: 210 })
+  const measured = api.viewCenter()
+  assert.ok(Math.abs(measured.x - 808) < 2, `中心按左右抽屉的实测边界计算（${measured.x}）`)
+  assert.ok(Math.abs(measured.y - 307) < 2, `中心按底部信息坞的实测边界计算（${measured.y}）`)
+})
 
 test('顶栏状态灯：识海请求错误使用 remember 键显示，桥 503 保持迁移态语义', () => {
   const { api, els } = loadPage()

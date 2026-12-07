@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amikar · 记忆宇宙</title>
+<title>Amikar · 记忆星图</title>
 <style>
   :root { --acc:#6c5ce7; --ink:#cdd3e8; --dim:#8fa0c9; --panel:rgba(7,11,24,.82); --line:rgba(108,92,231,.35);
     /* 独立页不经过宿主主题——dsw-alias 令牌在这里按暗色定值，.shihai-* 类才有边框底色可拿 */
@@ -124,79 +124,221 @@
   .feedrow .chip { margin:0; font-size:10.5px; padding:1px 8px; }
   .feedrow .chip.off { opacity:.45; }
 
-  /* Amikar 星图工作区 v2：保留原始 Canvas、关系算法、详情与数据接口，只重做信息布局和视觉层。 */
+  /* Amikar 星图工作区 v3：工作区结构重排，所有数据仍来自原服务接口。 */
   :root {
     --acc:#6366f1; --ink:#e8edf8; --dim:#9aa9c5;
-    --panel:rgba(16,23,41,.94); --line:rgba(99,102,241,.30);
+    --panel:rgba(16,23,41,.96); --line:rgba(99,102,241,.28);
     --dsw-alias-border-l2:rgba(99,102,241,.30); --dsw-alias-border-l1:rgba(99,102,241,.68);
     --dsw-alias-bg-l1:rgba(99,102,241,.10); --dsw-alias-bg-l2:rgba(255,255,255,.045);
     --dsw-alias-label-primary:#e8edf8; --dsw-alias-label-tertiary:#9aa9c5;
   }
   html,body { background:#0b0f1a; color:var(--ink); }
   #top {
-    height:58px; padding:0 22px; gap:16px;
-    background:rgba(11,15,26,.94); border-bottom:1px solid #29364d;
-    box-shadow:0 8px 28px rgba(0,0,0,.22); backdrop-filter:blur(16px);
+    height:58px; padding:0 20px; gap:12px;
+    background:rgba(11,15,26,.97); border-bottom:1px solid #29364d;
+    box-shadow:0 8px 28px rgba(0,0,0,.2); backdrop-filter:blur(16px);
   }
-  #top .brand { font-size:16px; letter-spacing:.08em; }
-  #top .brand::before { content:'✳'; display:inline-grid; place-items:center; width:28px; height:28px; margin-right:9px; border:1px solid rgba(99,102,241,.42); border-radius:9px; color:#a5b4fc; background:linear-gradient(145deg,rgba(99,102,241,.2),rgba(6,182,212,.08)); }
+  #top .brand { font-size:16px; letter-spacing:.08em; display:flex; align-items:center; }
+  #top .brand::before { content:'✳'; display:inline-grid; place-items:center; width:30px; height:30px; margin-right:9px; border:1px solid rgba(99,102,241,.42); border-radius:10px; color:#a5b4fc; background:linear-gradient(145deg,rgba(99,102,241,.2),rgba(6,182,212,.08)); }
   #top .brand .en { color:#7788a8; letter-spacing:.2em; }
-  #skywrap { inset:58px 0 0; background:radial-gradient(ellipse at 50% 44%,rgba(38,57,105,.23),transparent 52%),#0b0f1a; }
-  #skywrap::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.17; background-image:linear-gradient(rgba(100,120,170,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(100,120,170,.12) 1px,transparent 1px); background-size:64px 64px; mask-image:radial-gradient(ellipse at center,#000 10%,transparent 78%); }
+  #skywrap { inset:58px 0 0; background:radial-gradient(ellipse at 50% 44%,rgba(38,57,105,.22),transparent 54%),#0b0f1a; }
+  #skywrap::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.12; background-image:linear-gradient(rgba(100,120,170,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(100,120,170,.12) 1px,transparent 1px); background-size:72px 72px; mask-image:radial-gradient(ellipse at center,#000 10%,transparent 78%); }
   #sky { position:relative; z-index:1; }
   .panel {
     z-index:3; padding:14px 15px; border-radius:15px;
-    background:linear-gradient(160deg,rgba(23,33,55,.96),rgba(14,21,37,.95));
-    border:1px solid rgba(87,108,153,.32); box-shadow:0 14px 42px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.035);
+    background:linear-gradient(160deg,rgba(23,33,55,.97),rgba(14,21,37,.97));
+    border:1px solid rgba(87,108,153,.30); box-shadow:0 12px 36px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035);
     backdrop-filter:blur(18px); color:#e8edf8;
   }
-  .panel .kicker { color:#a5b4fc; letter-spacing:.17em; font-size:10px; }
+  .panel .kicker { color:#a5b4fc; letter-spacing:.15em; font-size:10px; }
   .panel .kicker::before { background:linear-gradient(180deg,#22d3ee,#6366f1); width:3px; height:13px; }
-  .btn { border-color:rgba(99,102,241,.34); border-radius:8px; color:#dbe5fa; background:rgba(99,102,241,.07); transition:background .16s,border-color .16s,transform .16s; }
+  .btn { border-color:rgba(99,102,241,.34); border-radius:9px; color:#dbe5fa; background:rgba(99,102,241,.07); transition:background .16s,border-color .16s,transform .16s; }
   .btn:hover { background:rgba(99,102,241,.18); border-color:rgba(129,140,248,.7); transform:translateY(-1px); }
   .pill,.chip,.kindchip,.flag { border-color:rgba(99,102,241,.32); background:rgba(99,102,241,.09); }
   .meta,.hint { color:#9aa9c5; }
   .mono { color:#a5b4fc; }
-  #p-body { left:18px !important; top:18px !important; width:276px !important; max-height:250px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  #p-ledger { left:18px !important; top:280px !important; width:276px !important; max-height:max(64px, calc(100vh - 548px)); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-  #p-star { right:18px; top:18px; width:370px; max-height:calc(100vh - 286px); padding:16px 17px; }
-  #star-search { min-height:34px; border-color:rgba(99,102,241,.34) !important; background:#111a2b !important; color:#e8edf8 !important; }
+
+  /* 左侧数据区：身体与账本共用一个可切换容器，不再互相挤占画布。 */
+  #left-dock { position:absolute; z-index:5; left:16px; top:14px; bottom:184px; width:292px; display:flex; flex-direction:column; gap:9px; min-height:220px; }
+  .dock-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:48px; padding:8px 10px 8px 13px; border:1px solid rgba(87,108,153,.28); border-radius:13px; background:rgba(16,23,41,.92); box-shadow:0 8px 24px rgba(0,0,0,.18); }
+  .dock-heading > div:first-child { display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .dock-heading strong { font-size:13px; font-weight:650; color:#edf2ff; letter-spacing:.02em; }
+  .eyebrow { color:#788aaa; font-size:9px; letter-spacing:.16em; line-height:1; font-weight:700; }
+  .dock-tabs { display:flex; align-items:center; gap:3px; padding:3px; border:1px solid rgba(99,102,241,.18); border-radius:10px; background:rgba(8,13,25,.68); flex:none; }
+  .dock-tab { appearance:none; border:0; border-radius:7px; padding:6px 10px; color:#94a3b8; background:transparent; font:600 11px 'Segoe UI','Microsoft YaHei',sans-serif; cursor:pointer; white-space:nowrap; transition:all .15s; }
+  .dock-tab:hover { color:#e8edf8; background:rgba(99,102,241,.12); }
+  .dock-tab.is-active { color:#f1f5f9; background:linear-gradient(110deg,rgba(99,102,241,.9),rgba(79,107,250,.72)); box-shadow:0 3px 12px rgba(99,102,241,.18); }
+  .dock-panel-wrap { flex:1; min-height:0; position:relative; }
+  #left-dock .dock-panel { position:absolute; inset:0; width:auto; max-height:none; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; display:none; }
+  #left-dock[data-active="body"] #p-body,#left-dock[data-active="ledger"] #p-ledger { display:block; }
+  #left-dock .dock-panel .kicker { margin-bottom:10px; }
+
+  /* 右侧检查器：贯穿工作区高度，给档案正文和关系列表稳定阅读空间。 */
+  #p-star { position:absolute; right:16px; top:14px; bottom:184px; width:360px; max-height:none; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:16px 17px; }
+  #star-search { min-height:36px; border-color:rgba(99,102,241,.34) !important; background:#111a2b !important; color:#e8edf8 !important; }
   #star-search:focus { border-color:#818cf8 !important; box-shadow:0 0 0 3px rgba(99,102,241,.15); }
-  .sd-text { color:#edf2ff; font-size:14px; line-height:1.75; }
+  .sd-text { color:#edf2ff; font-size:14px; line-height:1.78; }
   .sd-sec { border-top-color:rgba(99,102,241,.22); }
   .sd-sec .t { color:#a5b4fc; }
   .rel:hover { background:rgba(99,102,241,.13); border-color:rgba(99,102,241,.3); }
-  #downstrip { left:310px; right:410px; bottom:14px; grid-template-columns:1fr 1fr 1.15fr; gap:10px; padding:0; z-index:4; }
-  #downstrip .panel { min-width:0; max-height:184px; padding:12px 14px; border-radius:13px; }
+
+  /* 底部动态信息坞：日志/笔记/时间线单页切换，避免三列窄卡把长内容挤碎。 */
+  #downstrip { position:fixed; z-index:6; left:324px; right:376px; bottom:12px; height:158px; display:flex; flex-direction:column; gap:7px; padding:0; }
+  #downstrip .dock-heading { min-height:42px; padding:5px 8px 5px 12px; }
+  #dock-content { position:relative; min-height:0; flex:1; }
+  #dock-content .dock-panel { display:none; position:absolute; inset:0; min-width:0; min-height:0; max-height:none; overflow:auto; padding:8px 12px; border-radius:12px; }
+  #downstrip[data-active="log"] #p-log,#downstrip[data-active="note"] #p-note,#downstrip[data-active="timeline"] #p-tl { display:block; }
+  #p-log .kicker,#p-note .kicker,#p-tl .kicker { display:none; }
+  #logbox { max-height:94px; overflow:auto; }
+  #tlbox { max-height:94px; overflow:auto; }
   #logbox,#tlbox { scrollbar-width:thin; }
   #tip { background:rgba(16,23,41,.98); border-color:rgba(129,140,248,.55); box-shadow:0 10px 28px rgba(0,0,0,.35); }
   #selftest-out { max-width:190px; }
-  @media (max-width:1100px) {
-    #p-body { width:238px !important; }
-    #p-ledger { width:238px !important; }
-    #p-star { width:320px; }
-    #downstrip { left:16px; right:16px; grid-template-columns:1fr 1fr 1.15fr; }
+
+  /* 画布活动区域与三面板边界一致：节点焦点始终落在可见空地。 */
+  @media (max-width:1180px) {
+    #left-dock { width:252px; }
+    #p-star { width:310px; }
+    #downstrip { left:280px; right:326px; }
   }
-  @media (max-height:640px) and (min-width:761px) {
-    #p-body { max-height:150px; }
-    #p-ledger { top:180px !important; max-height:max(48px, calc(100vh - 448px)); }
-    #downstrip .panel { max-height:160px; }
+  @media (max-width:900px) {
+    #left-dock { left:10px; width:224px; bottom:164px; }
+    #p-star { right:10px; width:286px; bottom:164px; }
+    #downstrip { left:10px; right:10px; height:138px; }
   }
-  @media (max-width:760px) {
-    #top { padding:0 10px; gap:8px; }
+  @media (max-width:620px) {
+    #top { padding:0 9px; gap:7px; }
     #top .brand .en,#mode-note,#selftest-out { display:none; }
-    #p-body { left:8px !important; top:8px !important; width:min(220px,48vw) !important; max-height:170px; }
-    #p-ledger { left:8px !important; top:188px !important; width:min(220px,48vw) !important; max-height:max(64px, calc(100vh - 488px)); }
-    #p-star { right:8px; top:8px; width:min(300px,48vw); max-height:calc(100vh - 310px); }
-    #downstrip { left:8px; right:8px; bottom:8px; grid-template-columns:1fr; gap:6px; }
-    #downstrip .panel { max-height:70px; }
-    #p-note,#p-tl { display:block; }
+    #left-dock { left:8px; top:8px; width:min(188px,48vw); bottom:156px; }
+    #left-dock .dock-heading { align-items:flex-start; flex-direction:column; gap:5px; }
+    #left-dock .dock-tabs { width:100%; }
+    #left-dock .dock-tab { flex:1; }
+    #p-star { right:8px; top:8px; width:min(260px,48vw); bottom:156px; padding:10px; }
+    #downstrip { left:8px; right:8px; bottom:8px; height:136px; }
+    #downstrip .dock-heading { min-height:38px; }
+    #downstrip .dock-tab { padding:5px 7px; font-size:10px; }
   }
-  @media (max-width:760px) and (max-height:640px) {
-    #p-body { max-height:140px; }
-    #p-ledger { top:158px !important; max-height:max(48px, calc(100vh - 422px)); }
-    #p-star { max-height:calc(100vh - 272px); }
-    #downstrip .panel { max-height:58px; }
+  @media (max-height:620px) {
+    #left-dock,#p-star { bottom:154px; }
+    #downstrip { height:132px; }
+  }
+
+  /* v4 自适应工作区：布局由可用视口自动决定，不再把面板固定在一组绝对像素坐标。 */
+  :root {
+    --adaptive-top:58px;
+    --adaptive-left:clamp(252px,19vw,332px);
+    --adaptive-right:clamp(318px,23vw,410px);
+    --adaptive-bottom:clamp(164px,21vh,210px);
+    --adaptive-gap:14px;
+  }
+  #adaptive-tools { display:none; align-items:center; gap:5px; }
+  #adaptive-tools .btn { padding:5px 9px; white-space:nowrap; }
+  #adaptive-tools .btn.is-active { color:#fff; background:rgba(99,102,241,.34); border-color:rgba(129,140,248,.75); }
+  #skywrap { inset:var(--adaptive-top) 0 0; }
+  #left-dock,#p-star { transition:left .18s ease,right .18s ease,width .18s ease,top .18s ease,bottom .18s ease; }
+
+  /* 大桌面：侧栏内容完整展开，底部三类信息同时可见。 */
+  html[data-layout="wide"] #left-dock {
+    left:16px; top:14px; bottom:calc(var(--adaptive-bottom) + 22px);
+    width:var(--adaptive-left); min-height:0;
+  }
+  html[data-layout="wide"] #left-dock .dock-tabs,
+  html[data-layout="wide"] .bottom-heading { display:none; }
+  html[data-layout="wide"] #left-dock .dock-heading { min-height:40px; }
+  html[data-layout="wide"] #left-dock .dock-panel-wrap {
+    display:grid; grid-template-rows:minmax(0,1.2fr) minmax(126px,.72fr); gap:9px;
+  }
+  html[data-layout="wide"] #left-dock .dock-panel {
+    display:block !important; position:relative; inset:auto; width:auto; min-width:0; min-height:0;
+    max-height:none; overflow:auto; overscroll-behavior:contain;
+  }
+  html[data-layout="wide"] #p-body { max-height:none; }
+  html[data-layout="wide"] #p-star {
+    right:16px; top:14px; bottom:calc(var(--adaptive-bottom) + 22px);
+    width:var(--adaptive-right); max-height:none;
+  }
+  html[data-layout="wide"] #downstrip {
+    left:calc(var(--adaptive-left) + 30px); right:calc(var(--adaptive-right) + 30px);
+    bottom:12px; height:var(--adaptive-bottom); display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); gap:9px;
+  }
+  html[data-layout="wide"] #dock-content { display:contents; }
+  html[data-layout="wide"] #dock-content .dock-panel {
+    display:block !important; position:relative; inset:auto; min-width:0; min-height:0;
+    max-height:none; overflow:auto; padding:12px 13px;
+  }
+  html[data-layout="wide"] #p-log .kicker,
+  html[data-layout="wide"] #p-note .kicker,
+  html[data-layout="wide"] #p-tl .kicker { display:flex; }
+  html[data-layout="wide"] #logbox,
+  html[data-layout="wide"] #tlbox { max-height:calc(var(--adaptive-bottom) - 64px); }
+
+  /* 中等桌面：保留两侧检查器，按空间收拢为单一动态信息面板。 */
+  html[data-layout="balanced"] #left-dock {
+    left:12px; top:12px; bottom:calc(var(--adaptive-bottom) + 18px);
+    width:clamp(218px,21vw,286px); min-height:0;
+  }
+  html[data-layout="balanced"] #p-star {
+    right:12px; top:12px; bottom:calc(var(--adaptive-bottom) + 18px);
+    width:clamp(270px,25vw,340px); max-height:none;
+  }
+  html[data-layout="balanced"] #downstrip {
+    left:calc(clamp(218px,21vw,286px) + 24px);
+    right:calc(clamp(270px,25vw,340px) + 24px);
+    bottom:10px; height:clamp(142px,19vh,178px);
+  }
+
+  /* 紧凑桌面：优先留给星图画布，左右面板自动收纳为抽屉，顶栏提供入口。 */
+  html[data-layout="compact"] #adaptive-tools,
+  html[data-layout="mobile"] #adaptive-tools { display:flex; }
+  html[data-layout="compact"] #left-dock,
+  html[data-layout="compact"] #p-star,
+  html[data-layout="mobile"] #left-dock,
+  html[data-layout="mobile"] #p-star { display:none; }
+  html[data-layout="compact"][data-drawer="data"] #left-dock,
+  html[data-layout="mobile"][data-drawer="data"] #left-dock {
+    display:flex; position:fixed; z-index:32; left:12px; top:calc(var(--adaptive-top) + 10px);
+    bottom:calc(var(--adaptive-bottom) + 22px); width:min(360px,calc(100vw - 24px)); min-height:0;
+    background:rgba(11,17,31,.98); box-shadow:0 18px 55px rgba(0,0,0,.55);
+  }
+  html[data-layout="compact"][data-drawer="inspector"] #p-star,
+  html[data-layout="mobile"][data-drawer="inspector"] #p-star {
+    display:block; position:fixed; z-index:32; right:12px; top:calc(var(--adaptive-top) + 10px);
+    bottom:calc(var(--adaptive-bottom) + 22px); width:min(390px,calc(100vw - 24px)); max-height:none;
+    background:rgba(11,17,31,.98); box-shadow:0 18px 55px rgba(0,0,0,.55);
+  }
+  html[data-layout="compact"] #downstrip,
+  html[data-layout="mobile"] #downstrip {
+    left:10px; right:10px; bottom:10px; height:clamp(136px,22vh,184px);
+  }
+  html[data-layout="compact"] #top { padding:0 12px; gap:8px; }
+  html[data-layout="compact"] #top .brand .en,
+  html[data-layout="compact"] #labelsToggle,
+  html[data-layout="compact"] #mode-note,
+  html[data-layout="compact"] #selftest-out { display:none; }
+  html[data-layout="compact"] #top > span.meta:not(#mode-note):not(#selftest-out) { display:none; }
+  html[data-layout="compact"] #pills { max-width:32vw; overflow:hidden; white-space:nowrap; }
+  html[data-layout="mobile"] #top { padding:0 8px; gap:6px; }
+  html[data-layout="mobile"] #top .brand .en,
+  html[data-layout="mobile"] #pills,
+  html[data-layout="mobile"] #mode-note,
+  html[data-layout="mobile"] #selftest,
+  html[data-layout="mobile"] #selftest-out,
+  html[data-layout="mobile"] #labelsToggle { display:none; }
+  html[data-layout="mobile"] #adaptive-tools .btn { padding:5px 7px; font-size:11px; }
+  html[data-layout="mobile"] #downstrip { left:6px; right:6px; bottom:6px; height:clamp(128px,24vh,170px); }
+  html[data-layout="mobile"][data-drawer="data"] #left-dock,
+  html[data-layout="mobile"][data-drawer="inspector"] #p-star { left:8px; right:8px; width:auto; }
+  html[data-layout="mobile"][data-drawer="data"] #left-dock { bottom:calc(clamp(128px,24vh,170px) + 18px); }
+  html[data-layout="mobile"][data-drawer="inspector"] #p-star { bottom:calc(clamp(128px,24vh,170px) + 18px); }
+
+  /* 极矮窗口不再压缩正文：侧栏内滚动，底部坞保持最低可读高度。 */
+  @media (max-height:700px) {
+    html[data-layout="wide"] { --adaptive-bottom:150px; }
+    html[data-layout="balanced"] { --adaptive-bottom:142px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    #left-dock,#p-star { transition:none; }
   }
 
 </style>
@@ -206,6 +348,11 @@
   <span class="brand">识海<span class="en">Shihai</span></span>
   <span id="pills"></span>
   <span class="grow"></span>
+  <div id="adaptive-tools" aria-label="自适应面板入口">
+    <button class="btn" id="adaptive-data" type="button" aria-pressed="false">数据</button>
+    <button class="btn" id="adaptive-inspector" type="button" aria-pressed="false">档案</button>
+  </div>
+  <button class="btn" id="labelsToggle" style="font-size:12px;" aria-pressed="false" title="切换星图文字密度">标签：精简</button>
   <button class="btn" id="modeToggle" style="font-size:12px;">换成星盘</button>
   <span class="meta" id="mode-note" style="color:var(--dim);font-size:11px;"></span>
   <label class="switch" title="总开关：账本开着（每次对话开头挂几行记忆）">
@@ -219,12 +366,21 @@
 <div id="skywrap">
   <canvas id="sky"></canvas>
   <div id="tip"></div>
-  <div class="panel" style="left:14px; top:14px; width:264px;" id="p-body">
+  <aside id="left-dock" aria-label="数据侧栏" data-active="body">
+    <div class="dock-heading">
+      <div><span class="eyebrow">MEMORY SYSTEM</span><strong>数据面板</strong></div>
+      <div class="dock-tabs" role="tablist" aria-label="数据面板切换">
+        <button class="dock-tab is-active" id="left-tab-body" type="button" role="tab" aria-selected="true" aria-controls="p-body">身体</button>
+        <button class="dock-tab" id="left-tab-ledger" type="button" role="tab" aria-selected="false" aria-controls="p-ledger">账本</button>
+      </div>
+    </div>
+    <div class="dock-panel-wrap">
+      <div class="panel dock-panel is-active" id="p-body" role="tabpanel" aria-labelledby="left-tab-body">
     <div class="kicker">身体<span class="btn kbtn" id="body-day" style="text-transform:none;letter-spacing:0;color:var(--dim);pointer-events:none;font-size:10px;"></span></div>
     <div id="bodybars"><div class="hint">身体没起来——去总控点亮它</div></div>
     <div class="meta" id="hb-note" style="margin-top:6px;"></div>
-  </div>
-  <div class="panel" style="left:14px; top:264px; width:216px;" id="p-ledger">
+      </div>
+      <div class="panel dock-panel" id="p-ledger" role="tabpanel" aria-labelledby="left-tab-ledger">
     <div class="kicker">账本</div>
     <div class="statrow" id="ledger-chips"></div>
     <div class="statrow" id="ledger-chips2"></div>
@@ -232,7 +388,9 @@
       <button class="btn" id="reveal" style="font-size:11.5px; padding:4px 10px;">深观层：隐</button>
       <div class="hint" id="reveal-note" style="margin-top:6px; display:none;">同伴的钥匙——她的那一层此刻对你可见</div>
     </div>
-  </div>
+      </div>
+    </div>
+  </aside>
   <div class="panel" id="p-star">
     <div class="kicker">星档案<button class="btn kbtn" id="resetview" title="镜头退回全景（Esc）">重置视角</button></div>
     <div style="margin-bottom:6px;"><input id="star-search" placeholder="搜星星（人名/正文关键词…）" autocomplete="off" spellcheck="false"
@@ -245,21 +403,30 @@
   </div>
 </div>
 
-<div id="downstrip">
-  <div class="panel" id="p-log">
-    <div class="kicker">日志末尾</div>
-    <div id="logbox">还没有日志</div>
+<section id="downstrip" aria-label="动态信息坞" data-active="timeline">
+  <div class="dock-heading bottom-heading">
+    <div><span class="eyebrow">LIVE TRACE</span><strong>动态信息</strong></div>
+    <div class="dock-tabs" role="tablist" aria-label="动态信息切换">
+      <button class="dock-tab" id="dock-tab-log" type="button" role="tab" aria-selected="false" aria-controls="p-log">运行日志</button>
+      <button class="dock-tab" id="dock-tab-note" type="button" role="tab" aria-selected="false" aria-controls="p-note">情绪笔记</button>
+      <button class="dock-tab is-active" id="dock-tab-timeline" type="button" role="tab" aria-selected="true" aria-controls="p-tl">时间线</button>
+    </div>
   </div>
-  <div class="panel" id="p-note">
-    <div class="kicker">上次的笔记</div>
-    <div id="emo-note"><div class="hint">此刻是平静的（calm 的时候不写笔记）。</div></div>
+  <div id="dock-content">
+    <div class="panel dock-panel" id="p-log" role="tabpanel" aria-labelledby="dock-tab-log">
+      <div class="kicker">日志末尾</div>
+      <div id="logbox">还没有日志</div>
+    </div>
+    <div class="panel dock-panel" id="p-note" role="tabpanel" aria-labelledby="dock-tab-note">
+      <div class="kicker">上次的笔记</div>
+      <div id="emo-note"><div class="hint">此刻是平静的（calm 的时候不写笔记）。</div></div>
+    </div>
+    <div class="panel dock-panel is-active" id="p-tl" role="tabpanel" aria-labelledby="dock-tab-timeline">
+      <div class="kicker">时间线</div>
+      <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
+    </div>
   </div>
-  <!-- R9（维护者拍板）：时间线挪右下角——#downstrip 第三格（最右下），独立悬浮面板取消 -->
-  <div class="panel" id="p-tl">
-    <div class="kicker">时间线</div>
-    <div id="tlbox"><div class="hint">最近还没有真事落下来。</div></div>
-  </div>
-</div>
+</section>
 
 <script>
 (function () {
@@ -324,6 +491,7 @@
   var dragging = false, dragMoved = 0, lastMx = 0, lastMy = 0
   var hoveredId = ''
   var viewMode = 'graph' // 'graph'（三维球）| 'starfield'（旋涡盘）
+  var labelMode = 'focused' // focused（聚焦标签）| expanded（更多标签）
   var graphPos = null    // id → 单位球坐标 {x, y, z}（乘 R 才是世界坐标）
   var graphDirty = true  // 数据到了就重算
   var rel = { edges: [], adj: {}, byId: {}, all: {} }
@@ -338,6 +506,39 @@
   var lastDetailSig = null
 
   function $(id) { return document.getElementById(id) }
+  function applyAdaptiveLayout() {
+    var root = document.documentElement
+    if (!root || !root.setAttribute) return
+    var w = Number(window.innerWidth) || 1440
+    var h = Number(window.innerHeight) || 900
+    var layout = w >= 1560 && h >= 720 ? 'wide' : (w >= 1020 && h >= 620 ? 'balanced' : (w >= 720 ? 'compact' : 'mobile'))
+    var before = root.getAttribute ? root.getAttribute('data-layout') : ''
+    root.setAttribute('data-layout', layout)
+    if (layout === 'wide' || layout === 'balanced') {
+      if (root.removeAttribute) root.removeAttribute('data-drawer')
+    } else if (before !== layout && root.removeAttribute) {
+      root.removeAttribute('data-drawer')
+    }
+    syncAdaptiveButtons()
+  }
+  function syncAdaptiveButtons() {
+    var root = document.documentElement
+    if (!root || !root.getAttribute) return
+    var drawer = root.getAttribute('data-drawer') || ''
+    var dataBtn = $('adaptive-data'), inspectorBtn = $('adaptive-inspector')
+    if (dataBtn) { dataBtn.setAttribute('aria-pressed', drawer === 'data' ? 'true' : 'false'); dataBtn.className = 'btn' + (drawer === 'data' ? ' is-active' : '') }
+    if (inspectorBtn) { inspectorBtn.setAttribute('aria-pressed', drawer === 'inspector' ? 'true' : 'false'); inspectorBtn.className = 'btn' + (drawer === 'inspector' ? ' is-active' : '') }
+  }
+  function toggleAdaptiveDrawer(which) {
+    var root = document.documentElement
+    if (!root || !root.getAttribute || !root.setAttribute) return
+    var layout = root.getAttribute('data-layout') || ''
+    if (layout !== 'compact' && layout !== 'mobile') return
+    var current = root.getAttribute('data-drawer') || ''
+    if (current === which && root.removeAttribute) root.removeAttribute('data-drawer')
+    else root.setAttribute('data-drawer', which)
+    syncAdaptiveButtons()
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c] }) }
   function num(v, d) { if (v === null || v === undefined || v === '') return '—'; var n = Number(v); return Number.isFinite(n) ? n.toFixed(d == null ? 2 : d) : '—' }
   function pad2(n) { return String(n).padStart(2, '0') }
@@ -446,6 +647,10 @@
   }
 
   // ================= 镜头与投影 =================
+  applyAdaptiveLayout()
+  if (typeof ResizeObserver !== 'undefined' && document.documentElement) {
+    try { new ResizeObserver(function () { applyAdaptiveLayout() }).observe(document.documentElement) } catch (_) { /* window.resize 仍负责适配 */ }
+  }
   var canvas = $('sky')
   var ctx = canvas.getContext('2d')
   function resize() {
@@ -455,18 +660,39 @@
     canvas.width = Math.floor(w * dpr)
     canvas.height = Math.floor(h * dpr)
   }
-  window.addEventListener('resize', function () { resize() })
+  window.addEventListener('resize', function () { applyAdaptiveLayout(); resize() })
   resize()
 
   // 球心落在左栏右栏之间、下栏之上那块空地的中心——拉近的星也落在这儿，不被面板压住
   function viewCenter() {
     var w = canvas.clientWidth || window.innerWidth
-    var h = canvas.clientHeight || window.innerHeight
-    var left = 232, right = 352, top = 14, bottom = 206
-    if (w < 980) { left = w * 0.2; right = w * 0.24 }
-    if (w <= 760) { top = 8; bottom = 238 }
-    var room = Math.max(200, h - top - bottom)
-    return { x: left + (w - left - right) / 2, y: top + room / 2, w: w, h: h, room: room, left: left, right: right }
+    var h = canvas.clientHeight || Math.max(1, (window.innerHeight || 900) - 58)
+    var left = 326, right = 374, top = 14, bottom = 190
+    // 浏览器里直接测量真实面板边界，窗口变化/抽屉展开后星图中心随可用空间移动。
+    // VM 测试没有 documentElement 与真实布局盒，沿用稳定的几何兜底值。
+    var root = document.documentElement
+    if (root && root.getAttribute && canvas.getBoundingClientRect) {
+      var cr = canvas.getBoundingClientRect()
+      if (cr && cr.width > 0 && cr.height > 0) {
+        function rect(id) {
+          var el = $(id)
+          if (!el || !el.getBoundingClientRect) return null
+          var r = el.getBoundingClientRect()
+          return r && r.width > 0 && r.height > 0 ? r : null
+        }
+        var l = rect('left-dock'), r = rect('p-star'), b = rect('downstrip')
+        left = l ? Math.max(0, Math.min(w * 0.46, l.right - cr.left + 12)) : 0
+        right = r ? Math.max(0, Math.min(w * 0.46, cr.right - r.left + 12)) : 0
+        bottom = b && b.top < cr.bottom ? Math.max(0, Math.min(h * 0.55, cr.bottom - b.top + 12)) : 0
+        top = 12
+      }
+    } else {
+      if (w < 1180) { left = Math.min(280, w * 0.26); right = Math.min(326, w * 0.29) }
+      if (w <= 900) { left = Math.min(238, w * 0.27); right = Math.min(300, w * 0.31); bottom = 164 }
+      if (w <= 620) { left = w * 0.12; right = w * 0.12; top = 8; bottom = 160 }
+    }
+    var room = Math.max(160, h - top - bottom)
+    return { x: left + (w - left - right) / 2, y: top + room / 2, w: w, h: h, room: room, left: left, right: right, bottom: bottom }
   }
   function sphereRadius(vc) {
     return Math.max(110, Math.min(280, vc.room * 0.42, (vc.w - vc.left - vc.right) * 0.42))
@@ -694,7 +920,7 @@
     }
     for (var k in batches) {
       var bt = batches[k]
-      ctx.globalAlpha = Math.min(1, bt.style.alpha * bt.depth * (bt.on ? 2.6 : S.selected ? 0.2 : 1))
+      ctx.globalAlpha = Math.min(1, bt.style.alpha * bt.depth * (bt.on ? 2.6 : S.selected ? 0.18 : 0.38))
       ctx.strokeStyle = bt.style.color
       ctx.lineWidth = bt.on ? 1.7 : 0.9
       if (bt.style.dash) ctx.setLineDash(bt.style.dash)
@@ -786,15 +1012,20 @@
     // 贵的是文字测量不是布局——wrapLabel 结果按（星 id×档位）缓存，布局本身只剩排序+碰撞盒。
     function rank(p) { return p.isSel ? 0 : p.star.id === SELF_ID || p.star.id === hoveredId ? 1 : nbrRel[p.star.id] ? 2 : 3 }
     var order = pts.slice().sort(function (a, b) { return rank(a) * 1000 - clamp01(a.star.activation) - (rank(b) * 1000 - clamp01(b.star.activation)) })
-    var placed = [], others = 0
+    var placed = [], others = 0, neighborLabels = 0
+    var layoutRoot = document.documentElement
+    var adaptiveMode = layoutRoot && layoutRoot.getAttribute ? layoutRoot.getAttribute('data-layout') : ''
+    var compactCanvas = adaptiveMode === 'compact' || adaptiveMode === 'mobile'
     for (var o = 0; o < order.length; o++) {
       var p2 = order[o]
       var r = rank(p2)
       // R6（维护者拍板）：字全显/随放大显——硬顶 12 拆掉，改「投影尺寸门槛 + 深度自然分层 +
       // 碰撞让位」：默认档只有前场大星带字（球面前面的先有名字），放大时投影变大、字按密度
       // 长出来；120 硬顶只防极端帧（全放大 300+ 字的帧成本）。选中/本人/悬停/邻居不受门槛。
-      if (r === 3 && p2.size < 1.55) continue
-      if (r === 3 && others >= 120) continue
+      var expanded = labelMode === 'expanded'
+      if (r === 2 && neighborLabels >= (compactCanvas ? 5 : (expanded ? 36 : 12))) continue
+      if (r === 3 && p2.size < (compactCanvas ? 2.35 : (expanded ? 1.45 : 2.05))) continue
+      if (r === 3 && others >= (compactCanvas ? 5 : (expanded ? 72 : 16))) continue
       if (p2.sx < 0 || p2.sy < 0 || p2.sx > w || p2.sy > h) continue
       var ck = p2.star.id + '|' + r
       var lines = labelCache[ck]
@@ -814,6 +1045,7 @@
       }
       if (clash && r !== 0) continue
       placed.push(box)
+      if (r === 2) neighborLabels++
       if (r === 3) others++
       p2.label = lines
     }
@@ -981,7 +1213,15 @@
     cam.zoom = Math.max(0.5, Math.min(3.2, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)))
   }, { passive: false })
   window.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && (S.selected || locked || anim)) resetView()
+    if (e.key === 'Escape') {
+      var root = document.documentElement
+      if (root && root.getAttribute && root.getAttribute('data-drawer')) {
+        if (root.removeAttribute) root.removeAttribute('data-drawer')
+        syncAdaptiveButtons()
+        return
+      }
+      if (S.selected || locked || anim) resetView()
+    }
   })
 
   // ================= 面板 =================
@@ -1591,6 +1831,38 @@
     })
   }
 
+  function setLeftTab(which) {
+    var active = which === 'ledger' ? 'ledger' : 'body'
+    $('left-dock').setAttribute('data-active', active)
+    $('left-tab-body').setAttribute('aria-selected', active === 'body' ? 'true' : 'false')
+    $('left-tab-ledger').setAttribute('aria-selected', active === 'ledger' ? 'true' : 'false')
+    $('left-tab-body').className = 'dock-tab' + (active === 'body' ? ' is-active' : '')
+    $('left-tab-ledger').className = 'dock-tab' + (active === 'ledger' ? ' is-active' : '')
+  }
+  $('left-tab-body').addEventListener('click', function () { setLeftTab('body') })
+  $('left-tab-ledger').addEventListener('click', function () { setLeftTab('ledger') })
+  $('adaptive-data').addEventListener('click', function () { toggleAdaptiveDrawer('data') })
+  $('adaptive-inspector').addEventListener('click', function () { toggleAdaptiveDrawer('inspector') })
+
+  function setDockTab(which) {
+    var active = which === 'log' || which === 'note' ? which : 'timeline'
+    $('downstrip').setAttribute('data-active', active)
+    ;[['log','dock-tab-log'],['note','dock-tab-note'],['timeline','dock-tab-timeline']].forEach(function (pair) {
+      var on = pair[0] === active
+      $(pair[1]).setAttribute('aria-selected', on ? 'true' : 'false')
+      $(pair[1]).className = 'dock-tab' + (on ? ' is-active' : '')
+    })
+  }
+  $('dock-tab-log').addEventListener('click', function () { setDockTab('log') })
+  $('dock-tab-note').addEventListener('click', function () { setDockTab('note') })
+  $('dock-tab-timeline').addEventListener('click', function () { setDockTab('timeline') })
+
+  $('labelsToggle').addEventListener('click', function () {
+    labelMode = labelMode === 'focused' ? 'expanded' : 'focused'
+    $('labelsToggle').textContent = labelMode === 'focused' ? '标签：精简' : '标签：展开'
+    $('labelsToggle').setAttribute('aria-pressed', labelMode === 'expanded' ? 'true' : 'false')
+  })
+
   $('resetview').addEventListener('click', resetView)
   // 关联行（事件委托：行是每轮重画的）
   $('star-detail').addEventListener('click', function (e) {
@@ -1627,7 +1899,7 @@
 
   // 调试与自动化口（浏览器控制台、vm 钉共用）：看状态、喂一帧、喂数据、点星、退回
   var api = function () {
-    return { err: lastErr, projected: projected.length, stars: starList().length, hasStatus: !!S.st, reveal: S.reveal, viewMode: viewMode,
+    return { err: lastErr, projected: projected.length, stars: starList().length, hasStatus: !!S.st, reveal: S.reveal, viewMode: viewMode, labelMode: labelMode,
       selected: S.selected, locked: locked, animating: !!anim, edges: rel.edges.length,
       cam: { rotY: cam.rotY, rotX: cam.rotX, zoom: cam.zoom, dist: cam.dist } }
   }
@@ -1640,6 +1912,7 @@
   api.select = selectStar
   api.reset = resetView
   api.setMode = function (m) { viewMode = m === 'starfield' ? 'starfield' : 'graph'; renderMode() }
+  api.setLabelMode = function (m) { labelMode = m === 'expanded' ? 'expanded' : 'focused' }
   api.focusAngles = focusAngles
   api.buildRelations = buildRelations
   api.computeSphereLayout = computeSphereLayout
