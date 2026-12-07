@@ -1238,7 +1238,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const cmd = String(args?.cmd ?? '').trim()
       if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd。' })
       const exe = cmd.split(/\s+/)[0]
-      if (!['git','npm','npx','node','tar','powershell','pwsh'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
+      if (!['git','npm','npx','node','tar','powershell','pwsh','python','python3','pip','pip3','dotnet','java','javac','curl','wget','7z','code'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
       try {
         const { execSync } = await import('node:child_process')
         const stdout = execSync(cmd, { cwd: repoRoot, timeout: 60_000, encoding: 'utf8', maxBuffer: 32 * 1024, shell: true })
