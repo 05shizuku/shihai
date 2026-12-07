@@ -243,6 +243,18 @@ const LOCAL_SPECS = [
     },
   },
   {
+    name: 'readUrl',
+    description: '读取网页/链接的文字内容（抓取 URL → 去 HTML 标签 → 提取正文）。http/https only，不碰内网地址。给链接就能读——不需要开浏览器。',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: '要读取的网页 URL（http:// 或 https:// 开头）' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
+    {
     name: 'writeFile',
     description: '按路径写文件（整文件覆盖——改前端/改代码用）。path 必须在识海仓库内；禁止写 .git/node_modules；单文件 ≤300KB。写前请先 readFile 看清原文再写完整内容。会真实改磁盘——谨慎。',
     parameters: {
@@ -852,6 +864,41 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
   async function runTool(name, args, ctx = {}) {
     log('ARG-DIAG ' + String(name) + ': ' + JSON.stringify(args ?? null).slice(0, 800)) // 2026-12-07 临时诊断：参数丢失实案（task_card 缺 id/subject ×6）——看到真相再拆
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
+    // ═══ 2026-12-07 维护者批准：readUrl——她直接读链接信息（不开浏览器）═══
+    if (name === 'readUrl') {
+      const url = String(args?.url ?? '').trim()
+      if (!/^https?:\/\//i.test(url)) return clampReceipt('readUrl', { ok: false, note: '只支持 http/https——你给的「' + url.slice(0, 80) + '」不是有效 URL（真话）。' })
+      try {
+        const u = new URL(url)
+        const host = u.hostname.toLowerCase()
+        // SSRF 红线：内网/回环/链路本地不读
+        if (/^(localhost|127\.|10\.|172\.(1[6-9]|2\\d|3[01])\\.|192\.168\.|::1|0\.)/.test(host) || host === '[::1]') {
+          return clampReceipt('readUrl', { ok: false, note: '拒绝：内网地址不读（' + host + '）——真话不假装。' })
+        }
+      } catch {
+        return clampReceipt('readUrl', { ok: false, note: 'URL 格式不对（真话）。' })
+      }
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; Amikar/1.0; +https://github.com/05shizuku/shihai)' }, redirect: 'follow' })
+        const ct = String(res.headers?.get('content-type') ?? '')
+        const html = await res.text()
+        if (!ct.includes('text/') && !ct.includes('json') && !ct.includes('xml') && !ct.includes('html')) {
+          return clampReceipt('readUrl', { ok: false, note: '内容类型是 ' + ct.slice(0, 60) + '——不是文字页面（图片/PDF 等不读，真话）。' })
+        }
+        const text = html
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/<style[\s\S]*?<\/style>/gi, '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 12_000)
+        return clampReceipt('readUrl', { ok: true, url, status: res.status, text, note: '正文提取（HTML 标签已去，' + text.length + ' 字）。' + (text.length >= 12_000 ? ' 内容较长——关键信息可能在后面。' : '') })
+      } catch (err) {
+        const msg = err?.name === 'TimeoutError' || err?.name === 'AbortError' ? '超时（15s）' : String(err?.message ?? err)
+        return clampReceipt('readUrl', { ok: false, note: '读取失败（真话）：' + msg.slice(0, 160) })
+      }
+    }
     // ══ 2026-12-07 维护者批准：给她补「改前端」所需的三件（listDir/readFile/writeFile）══
     // 安全边界：只允许识海仓库内（repoRoot 白名单）+ 禁 .git/node_modules + 大小限制
     if (name === 'listDir' || name === 'readFile' || name === 'writeFile') {

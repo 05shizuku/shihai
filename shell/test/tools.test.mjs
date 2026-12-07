@@ -399,3 +399,20 @@ test('并发上限钉（评审 M2）：subtaskStore.stats().running >= 6 时 asy
   const r2 = await ok.runTool('sub_task', { goal: '正常派', mode: 'async' })
   assert.equal(r2.ok, true)
 })
+
+
+test('readUrl 钉（维护者批准·她直接读链接信息——不开浏览器）：正常读取/内网拒绝/非 URL 真话', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const tools = createTools({ serviceUrl: 'http://127.0.0.1:1', token: 't', repoRoot: 'E:/大肥鱼/shihai' })
+  const r1 = await tools.runTool('readUrl', { url: 'https://httpbin.org/get' })
+  assert.equal(r1.ok, true, '正常 URL 读取')
+  assert.ok(r1.text.length > 0, '正文非空')
+  const r2 = await tools.runTool('readUrl', { url: 'http://127.0.0.1:1/secret' })
+  assert.equal(r2.ok, false)
+  assert.match(r2.note, /内网|拒绝/, '内网拒绝')
+  const r3 = await tools.runTool('readUrl', { url: 'not a url' })
+  assert.equal(r3.ok, false)
+  assert.match(r3.note, /http/, '非 URL 真话')
+  const names = tools.listTools().map((x) => x.name)
+  assert.ok(names.includes('readUrl'), 'readUrl schema 在场')
+})
