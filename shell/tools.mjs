@@ -243,6 +243,44 @@ const LOCAL_SPECS = [
     },
   },
   {
+    name: 'runCmd',
+    description: '在识海仓库目录里执行一条命令（git / npm / node）。用来跑测试、看 git diff/status、装依赖。超时 60 秒、输出截 32KB。只能在识海仓库目录内运行。不许跑交互式命令。',
+    parameters: {
+      type: 'object',
+      properties: {
+        cmd: { type: 'string', description: '命令行（如 git diff --stat、npm test、node script.mjs）。不要加 cd 前缀——已在仓库根目录。' },
+      },
+      required: ['cmd'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'grepFiles',
+    description: '在识海仓库里搜文件内容（正则匹配，返回匹配行+文件+行号）。找代码、找配置、找 bug 用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        pattern: { type: 'string', description: '正则表达式（JavaScript RegExp 语法）' },
+        glob: { type: 'string', description: '可选：文件名过滤（如 *.mjs、*.html）。不传=搜全部文本文件' },
+      },
+      required: ['pattern'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'appendFile',
+    description: '向文件末尾追加内容（不覆盖——适合日志、进度记录、追加配置）。path 必须在识海仓库内。文件不存在时自动创建。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件绝对路径（必须在识海仓库内）' },
+        content: { type: 'string', description: '追加的内容（写到文件末尾）' },
+      },
+      required: ['path', 'content'],
+      additionalProperties: false,
+    },
+  },
+    {
     name: 'readUrl',
     description: '读取网页/链接的文字内容（抓取 URL → 去 HTML 标签 → 提取正文）。http/https only，不碰内网地址。给链接就能读——不需要开浏览器。',
     parameters: {
@@ -863,7 +901,84 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
    */
   async function runTool(name, args, ctx = {}) {
     log('ARG-DIAG ' + String(name) + ': ' + JSON.stringify(args ?? null).slice(0, 800)) // 2026-12-07 临时诊断：参数丢失实案（task_card 缺 id/subject ×6）——看到真相再拆
+  // 共享守卫（listDir/readFile/writeFile/appendFile 四件共用）
+const guard = (raw) => {
+        const abs = resolve(String(raw ?? ''))
+        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
+        if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
+        if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' } // 小写归一（Windows FS 大小写不敏感，.GIT 曾绕过）
+        return { ok: true, abs }
+      }
     // R11 批 F 二批：本地工具（眼/手）先于九件分发——look/act 不在九件对拍钉里（另立规格）
+    // ═══ 2026-12-07 维护者批准：开发三件套（runCmd/grepFiles/appendFile——她改前端的闭环工具）═══
+    if (name === 'runCmd' || name === 'grepFiles' || name === 'appendFile') {
+      const { execSync } = await import('node:child_process')
+      const REPO = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      if (!REPO) return clampReceipt(name, { ok: false, note: '仓库根未接线（repoRoot 缺）——真话不假装。' })
+      const denyDir = /(^|[\\/])(\.git|node_modules)([\\/]|$)/
+      if (name === 'runCmd') {
+        const cmd = String(args?.cmd ?? '').trim()
+        if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd——要跑什么命令。' })
+        // 只许白名单命令（git/npm/npx/node——她开发需要的全家桶）
+        const exe = cmd.split(/\s+/)[0]
+        if (!['git', 'npm', 'npx', 'node'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node——不许 ' + exe + '（真话）。' })
+        try {
+          const stdout = execSync(cmd, { cwd: REPO, timeout: 60_000, encoding: 'utf8', maxBuffer: 32 * 1024, shell: true })
+          const out = String(stdout).slice(0, 32_000)
+          log('runCmd：' + cmd.slice(0, 80) + '（' + out.length + ' 字输出）')
+          return clampReceipt('runCmd', { ok: true, cmd, output: out, note: '命令输出（32KB 截断）。' })
+        } catch (err) {
+          const out = String(err?.stdout ?? err?.stderr ?? err?.message ?? '').slice(0, 32_000)
+          return clampReceipt('runCmd', { ok: false, cmd, output: out, note: '命令失败（code=' + (err.code ?? '?') + '）：' + String(err?.message ?? err).slice(0, 120) })
+        }
+      }
+      if (name === 'grepFiles') {
+        const pattern = String(args?.pattern ?? '')
+        if (!pattern) return clampReceipt('grepFiles', { ok: false, note: '缺 pattern——要搜什么。' })
+        try {
+          const re = new RegExp(pattern, 'gi')
+          const glob = args?.glob ? new RegExp(String(args.glob).replace(/[\\/]/g, '[\\\\/]').replace(/\./g, '\\.')) : null
+          const pathMod = await import('node:path')
+          const results = []
+          const walk = (dir) => {
+            if (results.length >= 60) return
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (results.length >= 60) return
+              const fp = pathMod.join(dir, e.name)
+              if (e.isDirectory()) { if (!denyDir.test(fp + '/') && !e.name.startsWith('.') && e.name !== 'node_modules') walk(fp); continue }
+              if (glob && !glob.test(e.name)) continue
+              if (/\.(bin|exe|dll|png|jpg|gif|webp|woff|ttf|zip|gz|tar|mp3|mp4|pdf|docx|xlsx|pptx)$/i.test(e.name)) continue
+              try {
+                const content = fs.readFileSync(fp, 'utf8')
+                const fl = content.split('\n')
+                for (let li = 0; li < fl.length && results.length < 60; li++) {
+                  re.lastIndex = 0
+                  if (re.test(fl[li])) results.push({ file: fp.replace(REPO + pathMod.sep, '').replace(/\\/g, '/'), line: li + 1, text: fl[li].trim().slice(0, 200) })
+                }
+              } catch { /* 读不了跳过 */ }
+            }
+          }
+          walk(REPO)
+          return clampReceipt('grepFiles', { ok: true, pattern, count: results.length, results: results.slice(0, 60), note: '搜索结果（' + results.length + ' 条，上限 60）。' })
+        } catch (err) {
+          return clampReceipt('grepFiles', { ok: false, note: '搜索失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+        }
+      }
+      // appendFile
+      const g2 = guard(args?.path)
+      if (!g2.ok) return clampReceipt('appendFile', { ok: false, note: g2.note })
+      const content2 = String(args?.content ?? '')
+      try {
+        const fsMod = await import('node:fs')
+        const before = fsMod.existsSync(g2.abs) ? fsMod.statSync(g2.abs).size : 0
+        if (before + content2.length > 1_000_000) return clampReceipt('appendFile', { ok: false, note: '拒绝：追加后文件 ' + (before + content2.length) + ' 字节超过 1MB 上限。' })
+        fsMod.appendFileSync(g2.abs, content2, 'utf8')
+        log('appendFile：' + g2.abs + '（+' + content2.length + ' 字，总 ' + (before + content2.length) + '）')
+        return clampReceipt('appendFile', { ok: true, path: g2.abs, bytesBefore: before, bytesAdded: Buffer.byteLength(content2, 'utf8'), note: '已追加到文件末尾（不覆盖）。' })
+      } catch (err) {
+        return clampReceipt('appendFile', { ok: false, note: '追加失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
     // ═══ 2026-12-07 维护者批准：readUrl——她直接读链接信息（不开浏览器）═══
     if (name === 'readUrl') {
       const url = String(args?.url ?? '').trim()
@@ -910,14 +1025,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       const deny = /(^|[\\/])(\.git|node_modules|dist|build)([\\/]|$)/
       // 2026-12-07 修（她实测 listDir 三次没成）：REPO 与目标必须同法归一（resolve 统一分隔符 + Windows 小写比较）
       const REPO_N = resolve(String(repoRoot || '')).replace(/[\\/]+$/, '').toLowerCase()
-      const guard = (raw) => {
-        const abs = resolve(String(raw ?? ''))
-        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
-        if (!(absN === REPO_N || absN.startsWith(REPO_N + psep))) return { ok: false, note: '越界：path 必须在识海仓库内（' + String(repoRoot || '') + '）——真话不假装。' }
-        if (deny.test(absN)) return { ok: false, note: '禁区：.git/node_modules/dist/build 不允许读写。' } // 小写归一（Windows FS 大小写不敏感，.GIT 曾绕过）
-        return { ok: true, abs }
-      }
-      if (name === 'listDir') {
+            if (name === 'listDir') {
         const g = guard(args?.path)
         if (!g.ok) return clampReceipt('listDir', { ok: false, note: g.note })
         try {
