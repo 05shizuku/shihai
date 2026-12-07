@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/tools.mjs —— 工具面（R6 批 A，施工稿 §3.2「工具面」行 / §0.7 契约 7-8 / §2.5 #23-24）。
  *
  * 壳工具层 = 12741 客户端：九工具 schema 逐字住在 tools-specs.mjs（程序化抽取副本 + 机械对拍钉）；
@@ -474,6 +474,9 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
   }
   const executes = {
     async remember(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能写她的记忆。这条没写进去，真话不假装。' }
+
       const got = await svcJson(serviceUrl, token, '/remember', {
         method: 'POST',
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },
@@ -496,6 +499,9 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       return receiptOf('recall', got)
     },
     async forget(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能写她的记忆。这条没写进去，真话不假装。' }
+
       const got = await svcJson(serviceUrl, token, '/forget', {
         method: 'POST',
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },
@@ -510,11 +516,16 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       const got = await svcJson(serviceUrl, token, '/emotion_state', { query: { limit: args?.limit } })
       return receiptOf('emotion_state', got)
     },
-    async emotion_tune(args) {
+    async emotion_tune(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, id: '', emotion: '', from: 0, to: 0, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能调她的情绪。真话不假装。' }
       const got = await svcJson(serviceUrl, token, '/emotion_tune', { method: 'POST', body: { ...args } })
       return receiptOf('emotion_tune', got)
     },
     async vikarma(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能写她的记忆。这条没写进去，真话不假装。' }
+
       const got = await svcJson(serviceUrl, token, '/vikarma', {
         method: 'POST',
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },
@@ -522,6 +533,9 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       return receiptOf('vikarma', got)
     },
     async narrate(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能写她的记忆。这条没写进去，真话不假装。' }
+
       const got = await svcJson(serviceUrl, token, '/narrate', {
         method: 'POST',
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },
@@ -529,6 +543,9 @@ export function createTools({ serviceUrl, token, spill = null, toolTimeoutMs = 3
       return receiptOf('narrate', got)
     },
     async transform(args, ctx) {
+      // 批：接入范围闸——work 册只读识海（写面真话拒绝，读面放行）
+      if (ctx?.bookAccess === 'work') return { ok: false, note: '工作会话不写识海（接入范围=work）——只有接入识海的会话（mind）才能写她的记忆。这条没写进去，真话不假装。' }
+
       const got = await svcJson(serviceUrl, token, '/transform', {
         method: 'POST',
         body: { cwd: '', sessionId: ctx?.sessionId ?? '', ...args },

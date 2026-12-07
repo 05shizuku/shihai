@@ -284,7 +284,14 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // M2.5 复审 P1 修正：budget.mjs 读传入对象的**顶层**字段——这里必须传 cfg.budget 段（sanitize 后必在），
   // 传整个 cfg 会让配置整段失效（提额/降额/关闸全部无效，生产恰被默认值掩盖的实案）。
   const budgetGate = createBudget({ cfg: cfg.budget, shellDir, log, now: () => Date.now() })
-  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf, budgetGate })
+  // 批：接入范围闸——work 册只读识海。bookAccessOf 从册架元数据读 access 字段（缺省判定同 web.mjs L903：QQ 册/同伴册=mind，web 册=work）。
+  const bookAccessOf = (sid) => {
+    try {
+      const meta = readBooksMeta(shellDir)
+      return String(meta[String(sid)]?.access ?? (String(sid).startsWith('qq-') || sid === 'web-private-companion' ? 'mind' : 'work'))
+    } catch { return 'mind' }
+  }
+  const loop = createLoop({ sessions, prompt, channel, tools, cfg, log, now: () => Date.now(), channelPref, imageOf, budgetGate, bookAccessOf })
 
   // R11 批 F（维护者「没有运行状态，我都不知道她到底在没在运行」）：循环在跑计数——
   // /web/session 带出 busy 旗，看册的人（尤其 QQ 册只读视图）实时知道她这轮有没有在跑。

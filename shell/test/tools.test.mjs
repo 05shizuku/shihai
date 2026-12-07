@@ -416,3 +416,34 @@ test('readUrl 钉（维护者批准·她直接读链接信息——不开浏览�
   const names = tools.listTools().map((x) => x.name)
   assert.ok(names.includes('readUrl'), 'readUrl schema 在场')
 })
+
+
+test('接入范围闸钉（2026-12-07 维护者问「工作会话可以读取识海的数据，但是不能写入的限制有没有做」）：work 册六个写工具真话拒绝 / mind 册放行走服务面', async () => {
+  const { createTools } = await import('../tools.mjs')
+  const http = await import('node:http')
+  const hits = []
+  const srv = http.createServer((req, res) => {
+    hits.push(req.url)
+    let body = ''
+    req.on('data', (ch) => { body += ch })
+    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ v: 1, ok: true, id: 't1', note: '桩' })) })
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  try {
+    const port = srv.address().port
+    const tools = createTools({ serviceUrl: 'http://127.0.0.1:' + port, token: 't' })
+    for (const tool of ['remember', 'forget', 'emotion_tune', 'vikarma', 'narrate', 'transform']) {
+      const r = await tools.runTool(tool, {}, { bookAccess: 'work' })
+      assert.equal(r.ok, false, tool + ' 在 work 册应拒绝')
+      assert.match(r.note, /工作会话不写识海/, tool + ' 拒绝文案')
+    }
+    assert.equal(hits.length, 0, 'work 册写调用没到服务面（闸在工具层拦住）')
+    const r2 = await tools.runTool('remember', { text: '测试' }, { bookAccess: 'mind' })
+    assert.equal(r2.ok, true, 'mind 册 remember 放行')
+    assert.equal(hits.length, 1, '服务面收到写调用')
+    const r3 = await tools.runTool('remember', { text: '测试' }, {})
+    assert.equal(r3.ok, true, '无 access 上下文默认放行')
+    const r4 = await tools.runTool('recall', { q: '测试' }, { bookAccess: 'work' })
+    assert.equal(r4.ok, true, 'work 册 recall 放行（只读不限）')
+  } finally { try { srv.close() } catch { } }
+})

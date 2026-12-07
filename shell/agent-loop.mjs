@@ -159,7 +159,7 @@ export function rowsToHistory(rows, imageOf = null, maxImages = 2) {
  *   { v:1, kind:'reply', id, at, scene, target, payload:{text}, originRefs:[event.id], priority }
  * 失败：{ v:1, kind:'reply', ok:false, code, payload:{text:固定真话}, ... }（不抛——失败也是回话面）。
  */
-export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null, imageOf = null, budgetGate = null } = {}) {
+export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => {}, now = () => Date.now(), responder = null, channelPref = null, imageOf = null, budgetGate = null, bookAccessOf = null } = {}) {
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
@@ -238,6 +238,8 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       return { v: 1, kind: 'reply', ok: false, code: 'INVALID_EVENT', at: now(), scene: event?.scene ?? '', payload: { text: '' }, originRefs: [], note: bad }
     }
     const sid = sessions.sidFor({ channel: event.channel, scene: event.scene })
+    const bookAccess = bookAccessOf ? String(bookAccessOf(sid) || 'mind') : 'mind'
+    // 批：接入范围闸——work 册只读识海（工具写面真话拒绝）。bookAccessOf 由接线层传（books-meta.json access 字段）。
     // 会话内幂等：同 event.id 的 user 行已在账 = 这轮走过了（崩溃重放不双轮）。
     const pre = sessions.deriveRows(sid)
     if (pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
@@ -333,7 +335,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
         })
         const toolRows = []
         for (const tc of result.toolCalls) {
-          const receipt = await tools.runTool(tc.name, tc.args, { sessionId: sid, audience: asm.audience })
+          const receipt = await tools.runTool(tc.name, tc.args, { sessionId: sid, audience: asm.audience, bookAccess })
           // R11 批 F 二批：工具回执可带 image（look 截屏）→ 行带 image → 下一轮模型上下文携带（她看得见）
           const imgRef = receipt && typeof receipt === 'object' && receipt.image ? String(receipt.image) : null
           const row = sessions.append(sid, {
