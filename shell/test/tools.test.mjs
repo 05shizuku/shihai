@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/test/tools.test.mjs —— 工具面钉（R6 批 A，§0.7 契约 7-8 / §0.8 / #24）：
  * ① schema 机械对拍钉（tools-specs.mjs 逐字副本 ↔ index.js toolSpecs 源区现抽现评，9/9）；
  * ② REJECTS 族逐字钉（OUT_OF_SCOPE_NOTE 从 index.js 源码抽字面量比）；

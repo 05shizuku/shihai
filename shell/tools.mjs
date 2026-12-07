@@ -413,6 +413,33 @@ const EXTENDED_SPECS = [
     },
   },
   {
+    name: 'runCmd',
+    description: '在识海仓库目录执行命令（git/npm/npx/node/tar/powershell）。跑测试、看 git diff、解压 tar/zip。60s 超时、32KB 输出截断。',
+    parameters: {
+      type: 'object',
+      properties: { cmd: { type: 'string', description: '命令行（如 git diff --stat、npm test、tar -xf file.zip -C dir）' } },
+      required: ['cmd'], additionalProperties: false,
+    },
+  },
+  {
+    name: 'grepFiles',
+    description: '在识海仓库搜文件内容（正则匹配，返回 file+line+text，上限 60 条）。',
+    parameters: {
+      type: 'object',
+      properties: { pattern: { type: 'string', description: '正则表达式' }, glob: { type: 'string', description: '可选：文件名过滤（如 *.mjs）' } },
+      required: ['pattern'], additionalProperties: false,
+    },
+  },
+  {
+    name: 'appendFile',
+    description: '向文件末尾追加内容（不覆盖——日志/进度记录用）。repo 白名单 + 1MB 上限。',
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '文件路径（repo 内）' }, content: { type: 'string', description: '追加的内容' } },
+      required: ['path', 'content'], additionalProperties: false,
+    },
+  },
+  {
     name: 'fileInfo',
     description: '获取文件/目录元数据（大小/修改时间/类型/存在性）。',
     parameters: {
@@ -1127,7 +1154,152 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
     try {
       const receipt = await spec.execute(args ?? {}, ctx)
       return clampReceipt(spec.name, receipt)
-    } catch (err) {
+
+    if (name === 'webSearch') {
+      const query = String(args?.query ?? '').trim()
+      if (!query) return clampReceipt('webSearch', { ok: false, note: '缺 query。' })
+      try {
+        const sUrl = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query)
+        const res = await fetch(sUrl, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; Amikar/1.0)' } })
+        const html = await res.text()
+        const results = []
+        const re = /<a[^>]*class="result__a"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g
+        let m2
+        while ((m2 = re.exec(html)) !== null && results.length < 10) {
+          const url = m2[1].replace(/^\/\//, 'https://')
+          const title = m2[2].replace(/<[^>]+>/g, '').trim()
+          const snippet = m2[3].replace(/<[^>]+>/g, '').trim().slice(0, 200)
+          if (title && url) results.push({ title, url, snippet })
+        }
+        return clampReceipt('webSearch', { ok: true, query, count: results.length, results, note: results.length ? '搜索结果 ' + results.length + ' 条。' : '搜索完了没结果（真话）。' })
+      } catch (err) {
+        return clampReceipt('webSearch', { ok: false, note: '搜索失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
+    if (name === 'sendGroup') {
+      const groupId = String(args?.groupId ?? '').trim()
+      const text2 = String(args?.text ?? '').trim()
+      if (!groupId || !text2) return clampReceipt('sendGroup', { ok: false, note: '缺 groupId 或 text。' })
+      if (!onebot || typeof onebot.sendGroupMsg !== 'function') return clampReceipt('sendGroup', { ok: false, note: '桥未接线——群消息发不出（真话）。' })
+      try {
+        await onebot.sendGroupMsg(Number(groupId), text2)
+        return clampReceipt('sendGroup', { ok: true, groupId, note: '已发。' })
+      } catch (err) {
+        return clampReceipt('sendGroup', { ok: false, note: '发群消息失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
+    if (name === 'copyFile' || name === 'moveFile' || name === 'deleteFile' || name === 'fileInfo') {
+      const _pm = await import('node:path')
+      const _fs = await import('node:fs')
+      const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      const deny2 = /(^|[\\/])(\.git|node_modules)([\\/]|$)/
+      const g2 = (raw) => {
+        const abs = _pm.resolve(String(raw ?? ''))
+        const absN = abs.replace(/[\\/]+$/, '').toLowerCase()
+        const RN = _pm.resolve(R2).replace(/[\\/]+$/, '').toLowerCase()
+        if (!(absN === RN || absN.startsWith(RN + _pm.sep))) return { ok: false, note: '越界：path 必须在识海仓库内。' }
+        if (deny2.test(abs)) return { ok: false, note: '禁区：.git/node_modules 不允许操作。' }
+        return { ok: true, abs }
+      }
+      if (name === 'copyFile') {
+        const g1 = g2(args?.from), g3 = g2(args?.to)
+        if (!g1.ok) return clampReceipt('copyFile', { ok: false, note: g1.note })
+        if (!g3.ok) return clampReceipt('copyFile', { ok: false, note: g3.note })
+        try { _fs.copyFileSync(g1.abs, g3.abs); return clampReceipt('copyFile', { ok: true, from: g1.abs, to: g3.abs, note: '已复制。' }) }
+        catch (err) { return clampReceipt('copyFile', { ok: false, note: '复制失败：' + String(err?.message ?? err).slice(0, 160) }) }
+      }
+      if (name === 'moveFile') {
+        const g1 = g2(args?.from), g3 = g2(args?.to)
+        if (!g1.ok) return clampReceipt('moveFile', { ok: false, note: g1.note })
+        if (!g3.ok) return clampReceipt('moveFile', { ok: false, note: g3.note })
+        try { _fs.renameSync(g1.abs, g3.abs); return clampReceipt('moveFile', { ok: true, from: g1.abs, to: g3.abs, note: '已移动。' }) }
+        catch (err) { return clampReceipt('moveFile', { ok: false, note: '移动失败：' + String(err?.message ?? err).slice(0, 160) }) }
+      }
+      if (name === 'deleteFile') {
+        const g = g2(args?.path)
+        if (!g.ok) return clampReceipt('deleteFile', { ok: false, note: g.note })
+        try {
+          const st = _fs.statSync(g.abs)
+          if (st.isDirectory()) { _fs.rmdirSync(g.abs); return clampReceipt('deleteFile', { ok: true, path: g.abs, note: '空目录已删。' }) }
+          _fs.unlinkSync(g.abs)
+          return clampReceipt('deleteFile', { ok: true, path: g.abs, note: '已删（真删不可恢复）。' })
+        } catch (err) { return clampReceipt('deleteFile', { ok: false, note: '删除失败：' + String(err?.message ?? err).slice(0, 160) }) }
+      }
+      if (name === 'fileInfo') {
+        const g = g2(args?.path)
+        if (!g.ok) return clampReceipt('fileInfo', { ok: false, note: g.note })
+        try {
+          const st = _fs.statSync(g.abs)
+          return clampReceipt('fileInfo', { ok: true, path: g.abs, type: st.isDirectory() ? 'directory' : 'file', sizeBytes: st.size, modifiedAt: st.mtimeMs, createdAt: st.birthtimeMs, note: '存在。' })
+        } catch { return clampReceipt('fileInfo', { ok: false, note: '不存在（真话）。' }) }
+      }
+    }
+    if (name === 'runCmd') {
+      const cmd = String(args?.cmd ?? '').trim()
+      if (!cmd) return clampReceipt('runCmd', { ok: false, note: '缺 cmd。' })
+      const exe = cmd.split(/\s+/)[0]
+      if (!['git','npm','npx','node','tar','powershell','pwsh'].includes(exe)) return clampReceipt('runCmd', { ok: false, note: '只许 git/npm/npx/node/tar/powershell/pwsh——不许 ' + exe + '。' })
+      try {
+        const { execSync } = await import('node:child_process')
+        const stdout = execSync(cmd, { cwd: repoRoot, timeout: 60_000, encoding: 'utf8', maxBuffer: 32 * 1024, shell: true })
+        const out = String(stdout).slice(0, 32_000)
+        log('runCmd：' + cmd.slice(0, 80))
+        return clampReceipt('runCmd', { ok: true, cmd, output: out, note: '命令输出（32KB 截断）。' })
+      } catch (err) {
+        const out = String(err?.stdout ?? err?.stderr ?? err?.message ?? '').slice(0, 32_000)
+        return clampReceipt('runCmd', { ok: false, cmd, output: out, note: '命令失败（code=' + (err?.code ?? '?') + '）：' + String(err?.message ?? err).slice(0, 120) })
+      }
+    }
+    if (name === 'grepFiles') {
+      const pattern = String(args?.pattern ?? '')
+      if (!pattern) return clampReceipt('grepFiles', { ok: false, note: '缺 pattern。' })
+      try {
+        const _pm2 = await import('node:path')
+        const _fs2 = await import('node:fs')
+        const R2 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+        const re = new RegExp(pattern, 'gi')
+        const glob = args?.glob ? new RegExp(String(args.glob).replace(/\./g, '\\.')) : null
+        const results = []
+        const walk = (dir) => {
+          if (results.length >= 60) return
+          for (const e of _fs2.readdirSync(dir, { withFileTypes: true })) {
+            if (results.length >= 60) return
+            const fp = _pm2.join(dir, e.name)
+            if (e.isDirectory()) { if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(fp); continue }
+            if (glob && !glob.test(e.name)) continue
+            if (/\.(bin|exe|dll|png|jpg|gif|webp|woff|ttf|zip|gz|tar|mp3|mp4|pdf|docx|xlsx|pptx)$/i.test(e.name)) continue
+            try {
+              const content = _fs2.readFileSync(fp, 'utf8')
+              const fl = content.split('\n')
+              for (let li = 0; li < fl.length && results.length < 60; li++) {
+                re.lastIndex = 0
+                if (re.test(fl[li])) results.push({ file: fp.replace(R2 + _pm2.sep, '').replace(/\\/g, '/'), line: li + 1, text: fl[li].trim().slice(0, 200) })
+              }
+            } catch { }
+          }
+        }
+        walk(R2)
+        return clampReceipt('grepFiles', { ok: true, pattern, count: results.length, results: results.slice(0, 60), note: '搜索结果（' + results.length + ' 条，上限 60）。' })
+      } catch (err) {
+        return clampReceipt('grepFiles', { ok: false, note: '搜索失败（真话）：' + String(err?.message ?? err).slice(0, 160) })
+      }
+    }
+    if (name === 'appendFile') {
+      const _pm3 = await import('node:path')
+      const _fs3 = await import('node:fs')
+      const R3 = repoRoot ? String(repoRoot).replace(/[\\/]+$/, '') : ''
+      const abs3 = _pm3.resolve(String(args?.path ?? ''))
+      const absN3 = abs3.replace(/[\\/]+$/, '').toLowerCase()
+      const RN3 = _pm3.resolve(R3).replace(/[\\/]+$/, '').toLowerCase()
+      if (!(absN3 === RN3 || absN3.startsWith(RN3 + _pm3.sep))) return clampReceipt('appendFile', { ok: false, note: '越界：path 必须在识海仓库内。' })
+      if (/(^|[\\/])(\.git|node_modules)([\\/]|$)/.test(abs3)) return clampReceipt('appendFile', { ok: false, note: '禁区：.git/node_modules 不允许写。' })
+      const content2 = String(args?.content ?? '')
+      const before = _fs3.existsSync(abs3) ? _fs3.statSync(abs3).size : 0
+      if (before + content2.length > 1_000_000) return clampReceipt('appendFile', { ok: false, note: '拒绝：追加后超过 1MB。' })
+      _fs3.appendFileSync(abs3, content2, 'utf8')
+      log('appendFile：' + abs3 + '（+' + content2.length + ' 字）')
+      return clampReceipt('appendFile', { ok: true, path: abs3, bytesAdded: Buffer.byteLength(content2, 'utf8'), note: '已追加。' })
+    }    } catch (err) {
       const fallback = SVC_FALLBACKS[spec.name] ?? (() => ({ ok: false, id: '', note: '' }))
       const aborted = ac.signal.aborted
       return { ...fallback(), note: `${aborted ? `工具调用超时（${toolTimeoutMs}ms）` : '工具执行出错'}：${String(err?.message ?? err).slice(0, 140)}` }
