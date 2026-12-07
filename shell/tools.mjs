@@ -1156,7 +1156,7 @@ if (!onebot?.http) { log('readDoc file_id 路：OneBot HTTP 面没注入（诊�
       if (args?.action === 'update') {
         // 2026-12-06 她实锤修复：模型调 update 时常把 id 传成 taskId/cardId 或漏传——容错别名 +
         // 报错人话（「任务卡不在: undefined」曾让她卡死）。id 缺 = 直接真话告诉她该传什么。
-        const id = String(args?.id ?? args?.taskId ?? args?.cardId ?? '').trim()
+        let id = String(args?.id ?? args?.taskId ?? args?.cardId ?? '').trim()
         if (!id) {
           // 2026-12-07 修（ARG-DIAG 地面真相）：deepseek-flash 在长字符串参数（patch 长文）旁会丢兄弟字段——
           // 她连发 9 次都「缺 id」但每次都自认带了。救援：唯一进行中的卡自动补位（真话注记随行）。
