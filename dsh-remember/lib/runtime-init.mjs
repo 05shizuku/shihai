@@ -185,6 +185,7 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', log 
   // 2026-12-07 修（services 评审 HIGH）：按位数组在 book.intentRaw 裁旧（slice(-copyCap)）后整体错位——
   // 意图读面从此永久返回被裁旧事件、新事件永不进情绪流/recall。改 WeakMap<rawRow, ev|null>：
   // 键随行对象，裁掉的行连同缓存一起被 GC，新行天然未命中。
+  let intentEvCache = new WeakMap() // 【缺这行曾致 intentEvCache is not defined——12741 情绪流/status 全抛，08:53 服务重启即此故】
   function intentAllEvents(now = Date.now()) {
     if (!book) throw new Error('intentAllEvents：createRuntimeInit 没给 book——镜像读面需要账本实例')
     const t0 = performance.now()

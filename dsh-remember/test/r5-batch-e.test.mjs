@@ -338,3 +338,49 @@ test('R1D-05：镜像读面 == 整读旧路（fastRaw=源裸行、intentRaw=归�
     }
   }
 })
+
+
+test('2026-12-07 回归钉：意图镜像裁旧后读面必须返回最新事件（WeakMap 修复——曾按位缓存错位永久返回旧事件；缺声明曾 intentEvCache is not defined 打停 12741 情绪流）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shihai-intent-trim-'))
+  const T0 = Date.parse('2026-01-29T12:00:00.000Z')
+  try {
+    const bookDir = join(dir, 'book')
+    mkdirSync(bookDir, { recursive: true })
+    mkdirSync(join(dir, '.dsh-body'), { recursive: true })
+    mkdirSync(join(dir, '.dsh-qq-bridge'), { recursive: true })
+    const book = createBook({
+      dataDir: bookDir,
+      log: () => {},
+      dshHome: dir,
+      bodyHome: join(dir, '.dsh-body'),
+      rememberTag: 'dsh-remember',
+      bodySourceTag: 'dsh-body',
+    })
+    writeFileSync(join(dir, '.dsh-qq-bridge', 'messages.jsonl'), [
+      { at: T0 - 20_000, chatType: 'private', userId: 'u', nickname: '甲', text: '旧消息一', mid: 'm-old-1' },
+      { at: T0 - 10_000, chatType: 'private', userId: 'u', nickname: '甲', text: '旧消息二', mid: 'm-old-2' },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8')
+    const cfg = () => ({ ...DEFAULTS, enabled: true })
+    const emo = createEmotionCommands({ book, log: () => {}, cfg, now: () => T0, resolveDshHome: () => dir })
+    assert.ok(emo.pullIntent(T0) >= 1, '意图层抄进了')
+    const runtime = createRuntimeInit({ defaults: DEFAULTS, book, configFile: join(bookDir, 'config.json'), log: () => {} })
+    runtime.loadIntentIndex(T0)
+    const before = runtime.intentAllEvents(T0)
+    assert.equal(before.length, 2, '初读两件')
+    // 模拟 append+trim（book.js:497 同构）：三行新事件进镜像 → 裁到只剩最新两行
+    const fresh = [
+      { at: T0 + 10_000, chatType: 'private', userId: 'u', nickname: '甲', text: '新消息一', mid: 'm-new-1' },
+      { at: T0 + 20_000, chatType: 'private', userId: 'u', nickname: '甲', text: '新消息二', mid: 'm-new-2' },
+      { at: T0 + 30_000, chatType: 'private', userId: 'u', nickname: '甲', text: '新消息三', mid: 'm-new-3' },
+    ].map((r) => { const ev = { v: 1, id: r.mid, at: r.at, kind: 'other', channel: 'qq', scene: 'group:trim', from: r.nickname, text: r.text, origin: 'group' }; return ev })
+    for (const ev of fresh) book.intentRaw.push(ev)
+    book.intentRaw = book.intentRaw.slice(-2) // 裁旧（同构 book.js trim）
+    const after = runtime.intentAllEvents(T0)
+    assert.equal(after.length, 2, '裁旧后读面两件（不抛、不空、不返回旧事件）')
+    const texts = after.map((e) => e.text || '')
+    assert.ok(texts.some((x) => x.includes('新消息')), '读面返回的是裁旧后的新事件（按位缓存错位时这里会拿到旧消息）')
+    assert.ok(!texts.some((x) => x.includes('旧消息')), '旧事件不再出现（错位即此断言挂）')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
