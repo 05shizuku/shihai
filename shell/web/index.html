@@ -22,7 +22,7 @@
   .app.pane-closed-right .right-pane{border-left:0}
   .left-pane,.right-pane{transition:width .18s ease, transform .18s ease}
   .app.pane-closed-left .left-pane>*,.app.pane-closed-right .right-pane>*{visibility:hidden}
-  .pane-toggle{position:fixed;top:50%;transform:translateY(-50%);z-index:30;width:18px;height:44px;border:1px solid var(--line);background:#faf9f4;color:#788278;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:0 6px 6px 0;transition:left .18s ease,right .18s ease}
+  .pane-toggle{position:fixed;top:50%;transform:translateY(-50%);z-index:15;width:18px;height:44px;border:1px solid var(--line);background:#faf9f4;color:#788278;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:0 6px 6px 0;transition:left .18s ease,right .18s ease}
   .pane-toggle:hover{background:#f0efe8;color:#3d4a3d}
   #toggleLeft{left:0;border-radius:0 6px 6px 0}
   #toggleRight{right:0;border-radius:6px 0 0 6px}
@@ -41,11 +41,7 @@
   .banner.red{background:#fdecea;color:#8c2f24;border:1px solid #f2c4bf}
   .banner.yellow{background:#fff8e6;color:#7a5a12;border:1px solid #f0e0b0}
   
-/* AMIKAR-POLISH · task-11 第一批 · Amikar 2026-12-07
-   微交互打磨：全部为循环型动画 / 过渡型效果——在 renderChat 全量 innerHTML 重渲架构下安全
-   （不引入任何一次性入场动画，重播无感知）。
-   设计语言：贴合既有纸感系统（米白/深绿/Georgia），只用已有 CSS 变量，不引入新颜色。
-   回滚：从 index.html 里删掉本段即可；原文件备份在 index.html.bak-20261207。 */
+
 
 /* 统一微过渡：按钮、导航、标签页、任务卡、输入框 */
 .btn,.icon-btn,.nav-item,.tab,.task-card,.field input,.field textarea,.field select,.search-input{transition:background .15s ease,border-color .15s ease,box-shadow .15s ease,color .15s ease}
@@ -117,7 +113,135 @@
   .chat-bubble{padding:8px 12px;border-radius:10px;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
   .chat-chips{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
   .chat-chip{font-size:10px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:#5a6a5a}
-  </style>
+  
+
+
+/* 统一微过渡：按钮、导航、标签页、任务卡、输入框 */
+.btn,.icon-btn,.nav-item,.tab,.task-card,.field input,.field textarea,.field select,.search-input{transition:background .15s ease,border-color .15s ease,box-shadow .15s ease,color .15s ease}
+
+/* 按钮按压反馈：轻轻沉一下 */
+.btn:active,.icon-btn:active{transform:translateY(1px)}
+
+/* 聊天气泡 hover 轻浮起 */
+.message .bubble{transition:box-shadow .18s ease}
+.message:hover .bubble{box-shadow:0 2px 10px rgba(35,44,39,.06)}
+
+/* 任务卡 hover 轻浮起（配合既有 selected 态） */
+.task-card{transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.task-card:hover{transform:translateY(-1px)}
+
+/* 滚动条：细、圆、米色，融入纸感底 */
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#d8d9cf;border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#c3c5b8;background-clip:padding-box;border:2px solid transparent}
+::-webkit-scrollbar-track{background:transparent}
+
+/* 健康点：正在回应时呼吸（setHealth 由手术脚本加 .busy class） */
+@keyframes amikarPulse{0%,100%{box-shadow:0 0 0 3px #edf3ed}50%{box-shadow:0 0 0 6px #e2ece2}}
+.health-dot.busy{animation:amikarPulse 1.6s ease-in-out infinite}
+
+/* 「正在回应」文本柔呼吸（renderChat 由手术脚本包 .busy-text） */
+@keyframes amikarFade{0%,100%{opacity:1}50%{opacity:.45}}
+.busy-text{animation:amikarFade 1.8s ease-in-out infinite;color:var(--green);font-weight:650}
+
+/* 减少动效偏好：全部关掉（对偏好静默的用户零打扰） */
+@media (prefers-reduced-motion:reduce){
+  .health-dot.busy,.busy-text{animation:none}
+  .btn:active,.icon-btn:active,.task-card:hover{transform:none}
+  .btn,.icon-btn,.nav-item,.tab,.task-card,.message .bubble{transition:none}
+}
+
+/* —— task-11 第二批 · 消息入场（防重播）+ 工具卡状态 ——
+   msg-enter 只由手术脚本对「新消息」追加 class（按会话分桶 seen 集合），
+   全量重渲不重播：首次渲染静默、已见 id 不播、切走再回不播。 */
+@keyframes amikarMsgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+.message.msg-enter{animation:amikarMsgIn .28s ease-out}
+
+/* 工具卡：左侧状态条 + 圆点标（tool-ok / tool-err 由手术脚本加） */
+.tool-event{display:flex;align-items:center;gap:7px;border-left:3px solid #c9d4c9}
+.tool-event .tool-mark{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:8px;flex-shrink:0;background:#e2ece2;color:#39624d}
+.tool-event.tool-ok{border-left-color:#8fae98}
+.tool-event.tool-err{border-left-color:#c98a80}
+.tool-event.tool-err .tool-mark{background:var(--red2);color:var(--red)}
+
+@media (prefers-reduced-motion:reduce){.message.msg-enter{animation:none}}
+
+/* —— task-11 第四批 · 消息流「正在回应」三点跳动 ——
+   busy 时替代空状态文案出现在消息流尾部；循环动画，重渲安全。 */
+.typing-dots{display:flex;gap:5px;margin:14px auto 0;max-width:780px;padding:0 12px}
+.typing-dots i{width:6px;height:6px;border-radius:50%;background:#a8b8aa;animation:amikarBounce 1.2s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.15s}
+.typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes amikarBounce{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing-dots i{animation:none;opacity:.6}}
+
+
+/* AMIKAR-POLISH · task-11 第一批 · Amikar 2026-12-07
+   微交互打磨：全部为循环型动画 / 过渡型效果——在 renderChat 全量 innerHTML 重渲架构下安全
+   （不引入任何一次性入场动画，重播无感知）。
+   设计语言：贴合既有纸感系统（米白/深绿/Georgia），只用已有 CSS 变量，不引入新颜色。
+   回滚：从 index.html 里删掉本段即可；原文件备份在 index.html.bak-20261207。 */
+
+/* 统一微过渡：按钮、导航、标签页、任务卡、输入框 */
+.btn,.icon-btn,.nav-item,.tab,.task-card,.field input,.field textarea,.field select,.search-input{transition:background .15s ease,border-color .15s ease,box-shadow .15s ease,color .15s ease}
+
+/* 按钮按压反馈：轻轻沉一下 */
+.btn:active,.icon-btn:active{transform:translateY(1px)}
+
+/* 聊天气泡 hover 轻浮起 */
+.message .bubble{transition:box-shadow .18s ease}
+.message:hover .bubble{box-shadow:0 2px 10px rgba(35,44,39,.06)}
+
+/* 任务卡 hover 轻浮起（配合既有 selected 态） */
+.task-card{transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.task-card:hover{transform:translateY(-1px)}
+
+/* 滚动条：细、圆、米色，融入纸感底 */
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#d8d9cf;border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#c3c5b8;background-clip:padding-box;border:2px solid transparent}
+::-webkit-scrollbar-track{background:transparent}
+
+/* 健康点：正在回应时呼吸（setHealth 由手术脚本加 .busy class） */
+@keyframes amikarPulse{0%,100%{box-shadow:0 0 0 3px #edf3ed}50%{box-shadow:0 0 0 6px #e2ece2}}
+.health-dot.busy{animation:amikarPulse 1.6s ease-in-out infinite}
+
+/* 「正在回应」文本柔呼吸（renderChat 由手术脚本包 .busy-text） */
+@keyframes amikarFade{0%,100%{opacity:1}50%{opacity:.45}}
+.busy-text{animation:amikarFade 1.8s ease-in-out infinite;color:var(--green);font-weight:650}
+
+/* 减少动效偏好：全部关掉（对偏好静默的用户零打扰） */
+@media (prefers-reduced-motion:reduce){
+  .health-dot.busy,.busy-text{animation:none}
+  .btn:active,.icon-btn:active,.task-card:hover{transform:none}
+  .btn,.icon-btn,.nav-item,.tab,.task-card,.message .bubble{transition:none}
+}
+
+/* —— task-11 第二批 · 消息入场（防重播）+ 工具卡状态 ——
+   msg-enter 只由手术脚本对「新消息」追加 class（按会话分桶 seen 集合），
+   全量重渲不重播：首次渲染静默、已见 id 不播、切走再回不播。 */
+@keyframes amikarMsgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+.message.msg-enter{animation:amikarMsgIn .28s ease-out}
+
+/* 工具卡：左侧状态条 + 圆点标（tool-ok / tool-err 由手术脚本加） */
+.tool-event{display:flex;align-items:center;gap:7px;border-left:3px solid #c9d4c9}
+.tool-event .tool-mark{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:8px;flex-shrink:0;background:#e2ece2;color:#39624d}
+.tool-event.tool-ok{border-left-color:#8fae98}
+.tool-event.tool-err{border-left-color:#c98a80}
+.tool-event.tool-err .tool-mark{background:var(--red2);color:var(--red)}
+
+@media (prefers-reduced-motion:reduce){.message.msg-enter{animation:none}}
+
+/* —— task-11 第四批 · 消息流「正在回应」三点跳动 ——
+   busy 时替代空状态文案出现在消息流尾部；循环动画，重渲安全。 */
+.typing-dots{display:flex;gap:5px;margin:14px auto 0;max-width:780px;padding:0 12px}
+.typing-dots i{width:6px;height:6px;border-radius:50%;background:#a8b8aa;animation:amikarBounce 1.2s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.15s}
+.typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes amikarBounce{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing-dots i{animation:none;opacity:.6}}
+
+</style>
 </head>
 <body>
 <div class="app">
@@ -164,7 +288,8 @@ function empty(title,desc=''){return `<div class="empty"><div style="font-size:2
 function toast(t){let e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(S.toastTimer);S.toastTimer=setTimeout(()=>e.classList.remove('show'),2500)}
 async function api(path,options={}){let init={...options,headers:{...(options.body&&!(options.body instanceof Blob)?{'Content-Type':'application/json'}:{}),...(options.headers||{})}};let r=await fetch(path,init);let text=await r.text();let d;try{d=text?JSON.parse(text):{}}catch{d={error:text.slice(0,200)}}if(!r.ok||d.ok===false)throw new Error(d.error||`请求失败 HTTP ${r.status}`);return d}
 async function get(path){return api(path)}async function post(path,body){return api(path,{method:'POST',body:JSON.stringify(body)})}
-async function softGet(path,key){try{S.data[key]=await get(path);return S.data[key]}catch(e){S.data[key]={_error:e.message};return S.data[key]}}
+  // 2026-12-07 修（舰队 sub-59 H1+M1）：瞬时故障不再整块清空——保留上次成功数据+附加 _error（页面据此提示，数据不闪没）
+  async function softGet(path,key){try{S.data[key]=await get(path);const prev=S.data[key];if(prev&&prev._error)delete prev._error;return S.data[key]}catch(e){const prev=S.data[key]&&typeof S.data[key]==='object'?S.data[key]:{};prev._error=e.message;S.data[key]=prev;return S.data[key]}}
 function pageMeta(){return PAGES[S.page]||PAGES.home}
 function renderNav(){let g=NAV_GROUPS.map(([title,ids])=>`<div class="nav-group"><div class="nav-group-title">${title}</div>${ids.map(id=>`<button class="nav-item ${S.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${({home:'⌂',chat:'◌',books:'▤',inbox:'↳',tasks:'▦',subtasks:'⑂',team:'♧',activity:'◷',recall:'⌕',memory:'▧',star:'✳',body:'♡',proactive:'✧',rules:'≋',runtime:'◈',channels:'⇄',usage:'◫',settings:'⚙'})[id]}</span>${PAGES[id][0]}${id==='inbox'&&S.data.inbox?`<span class="nav-count">${(S.data.inbox.awaitingClaim||[]).length+(S.data.inbox.withReport||[]).length}</span>`:''}</button>`).join('')}</div>`).join('');$('#navigation').innerHTML=g}
 function setHealth(label,state='ok'){ $('#healthLabel').textContent=label;$('#healthDot').className='health-dot'+(label==='正在回应'?' busy':state==='warn'?' warn':state==='bad'?' bad':'');$('#presenceLabel').textContent=label;}
@@ -242,7 +367,7 @@ function modelSelectHtml(sid) {
   const opts = ['<option value="">跟随全局主力链</option>'].concat(chs.map(x => '<option value="' + esc(x.name) + '" ' + (b.model === x.name ? "selected" : "") + '>' + esc(x.alias || x.name) + '</option>'))
   return '<select id="chatModelSel" class="search-input" style="max-width:180px;font-size:11px;padding:4px 8px">' + opts.join('') + '</select>'
 }
-function renderChat(){let s=S.data.session||{},book=S.books.find(x=>x.sid===S.activeSid)||{},readonly=S.activeSid.startsWith('qq-')||S.activeSid.startsWith('qq-group-');let rows=s.rows||[],lastUserId=[...rows].reverse().find(r=>r.kind==='user'&&r.id)?.id;let seenAll=S._seen||(S._seen={}),firstRender=!seenAll[S.activeSid],seenSet=seenAll[S.activeSid]||(seenAll[S.activeSid]=new Set());let fresh=firstRender?[]:rows.filter(r=>r.id&&!seenSet.has(r.id));fresh.forEach(r=>seenSet.add(r.id));let freshIds=new Set(fresh.map(r=>r.id));let content=rows.map(r=>{if(r.kind==='tool')return `<div class="tool-event ${r.ok?'tool-ok':'tool-err'}"><span class="tool-mark">${r.ok?'✓':'!'}</span>　${esc(r.name||'工具动作')} · ${r.ok?'已完成':'未完成'} ${esc(r.code||'')}</div>`;if(r.kind==='system')return `<div class="system-event">${esc(r.text||r.summary||'系统记录')}</div>`;if((r.kind==='assistant'||r.kind==='user')&&r.text!==undefined)return `<article class="message ${r.kind==='user'?'user':''}${r.id&&freshIds.has(r.id)?' msg-enter':''}"><div class="msg-avatar">${r.kind==='user'?'你':'A'}</div><div class="msg-content"><div class="msg-head">${r.kind==='user'?'你':'Amikar'} · ${stamp(r.at)}${r.kind==='user'&&r.id===lastUserId&&!readonly?` <button class="text-action" data-action="withdraw-message" data-message-id="${esc(r.id)}">撤回最后一条</button>`:''}</div><div class="bubble">${esc(r.text||'')}</div></div></article>`;return ''}).join('');$('#workContent').innerHTML=`<div class="chat-layout"><div class="chat-toolbar"><div><div class="chat-title">${esc(s.title||book.title||'新对话')}</div><div class="chat-meta">${esc(S.activeSid)}　·　${n(s.total||rows.length)} 条记录　${s.busy?'· <span class="busy-text">正在回应</span>':''}　${readonly?'· 外部通道只读':''}</div></div><div class="actions"><select id="chatBookSelect" class="search-input" style="width:205px;padding:7px 8px">${S.books.map(b=>`<option value="${esc(b.sid)}" ${b.sid===S.activeSid?'selected':''}>${esc(b.title||b.sid)} · ${b.access==='mind'?'识海':'工作'}</option>`).join('')}</select>${btn('导出','export-book','small')}${btn('新对话','new-chat','small primary')}</div></div>${s.error?`<div class="notice error">${esc(s.error)}</div>`:''}${s.garbled?`<div class="notice warn">会话尾部有 ${n(s.garbled)} 行乱码，原始记录保留显示，未做静默清理。</div>`:''}${readonly?`<div class="notice warn" style="margin:10px 14px 0">此会话来自 QQ 或外部通道。当前页面只提供回看，不会将回复发送到错误的通道。</div>`:''}<div class="chat-stream" id="chatStream" style="max-height:calc(100vh - 280px);overflow-y:auto">${content||empty('这本会话册还没有消息','写下第一句话，新的会话记录会追加在这里。')}</div>${readonly?'<div class="composer"><div class="composer-hint">外部通道会话只读</div></div>':`<div class="composer"><div id="imageChip" class="tiny muted" style="margin-bottom:7px">${S.composerImage?`已附加 ${esc(S.composerImage)}`:''}</div><textarea id="chatInput" placeholder="写下你想对她说的话……（Enter 发送，Shift + Enter 换行）"></textarea><div class="composer-foot"><div class="row"><button class="btn small" data-action="attach-photo">＋ 图片</button>${modelSelectHtml(S.activeSid)}<span class="composer-hint">${book.access==='work'?'工作会话':'接入识海'}</span></div>${S.loading?btn('停止等待','stop-wait','small terra'):btn('发送 ↗','send-message','small primary')}</div></div>`}</div>`;$('#chatStream').scrollTop=$('#chatStream').scrollHeight}
+function renderChat(){let s=S.data.session||{},book=S.books.find(x=>x.sid===S.activeSid)||{},readonly=S.activeSid.startsWith('qq-')||S.activeSid.startsWith('qq-group-');let rows=s.rows||[],lastUserId=[...rows].reverse().find(r=>r.kind==='user'&&r.id)?.id;let seenAll=S._seen||(S._seen={}),firstRender=!seenAll[S.activeSid],seenSet=seenAll[S.activeSid]||(seenAll[S.activeSid]=new Set());let fresh=firstRender?[]:rows.filter(r=>r.id&&!seenSet.has(r.id));fresh.forEach(r=>seenSet.add(r.id));let freshIds=new Set(fresh.map(r=>r.id));let content=rows.map(r=>{if(r.kind==='tool')return `<div class="tool-event ${r.ok?'tool-ok':'tool-err'}"><span class="tool-mark">${r.ok?'✓':'!'}</span>　${esc(r.name||'工具动作')} · ${r.ok?'已完成':'未完成'} ${esc(r.code||'')}</div>`;if(r.kind==='system')return `<div class="system-event">${esc(r.text||r.summary||'系统记录')}</div>`;if((r.kind==='assistant'||r.kind==='user')&&r.text!==undefined)return `<article class="message ${r.kind==='user'?'user':''}${r.id&&freshIds.has(r.id)?' msg-enter':''}"><div class="msg-avatar">${r.kind==='user'?'你':'A'}</div><div class="msg-content"><div class="msg-head">${r.kind==='user'?'你':'Amikar'} · <span title="${stamp(r.at)}">${timeAgo(r.at)}</span>${r.kind==='user'&&r.id===lastUserId&&!readonly?` <button class="text-action" data-action="withdraw-message" data-message-id="${esc(r.id)}">撤回最后一条</button>`:''}</div><div class="bubble">${esc(r.text||'')}</div></div></article>`;return ''}).join('');$('#workContent').innerHTML=`<div class="chat-layout"><div class="chat-toolbar"><div><div class="chat-title">${esc(s.title||book.title||'新对话')}</div><div class="chat-meta">${esc(S.activeSid)}　·　${n(s.total||rows.length)} 条记录　${s.busy?'· <span class="busy-text">正在回应</span>':''}　${readonly?'· 外部通道只读':''}</div></div><div class="actions"><select id="chatBookSelect" class="search-input" style="width:205px;padding:7px 8px">${S.books.map(b=>`<option value="${esc(b.sid)}" ${b.sid===S.activeSid?'selected':''}>${esc(b.title||b.sid)} · ${b.access==='mind'?'识海':'工作'}</option>`).join('')}</select>${btn('导出','export-book','small')}${btn('新对话','new-chat','small primary')}</div></div>${s.error?`<div class="notice error">${esc(s.error)}</div>`:''}${s.garbled?`<div class="notice warn">会话尾部有 ${n(s.garbled)} 行乱码，原始记录保留显示，未做静默清理。</div>`:''}${readonly?`<div class="notice warn" style="margin:10px 14px 0">此会话来自 QQ 或外部通道。当前页面只提供回看，不会将回复发送到错误的通道。</div>`:''}<div class="chat-stream" id="chatStream" style="max-height:calc(100vh - 280px);overflow-y:auto">${content}${s.busy?'<div class="typing-dots"><i></i><i></i><i></i></div>':(content?'':empty('这本会话册还没有消息','写下第一句话，新的会话记录会追加在这里。'))}</div>${readonly?'<div class="composer"><div class="composer-hint">外部通道会话只读</div></div>':`<div class="composer"><div id="imageChip" class="tiny muted" style="margin-bottom:7px">${S.composerImage?`已附加 ${esc(S.composerImage)}`:''}</div><textarea id="chatInput" placeholder="写下你想对她说的话……（Enter 发送，Shift + Enter 换行）"></textarea><div class="composer-foot"><div class="row"><button class="btn small" data-action="attach-photo">＋ 图片</button>${modelSelectHtml(S.activeSid)}<span class="composer-hint">${book.access==='work'?'工作会话':'接入识海'}</span></div>${S.loading?btn('停止等待','stop-wait','small terra'):btn('发送 ↗','send-message','small primary')}</div></div>`}</div>`;$('#chatStream').scrollTop=$('#chatStream').scrollHeight}
 function renderBooks(){let list=S.books||[],mind=list.filter(x=>x.access==='mind'),work=list.filter(x=>x.access!=='mind');$('#workContent').innerHTML=`${pageHead('CONVERSATION ARCHIVE','会话档案','会话册是对话记录边界。这里负责查找、切换与整理，不把不同来源的会话合并。',btn('新建对话','new-chat','primary'))}<div class="search-row" style="margin-bottom:14px"><input class="search-input" id="bookSearch" placeholder="搜索会话标题、内容或 ID……"><span class="pill">最多显示 50 本</span></div><div class="grid two"><section class="surface pad"><div class="surface-head"><h2>接入识海</h2><small>${mind.length} 本</small></div><div class="book-list">${mind.map(bookRow).join('')||empty('没有识海会话')}</div></section><section class="surface pad"><div class="surface-head"><h2>工作会话</h2><small>${work.length} 本</small></div><div class="book-list">${work.map(bookRow).join('')||empty('没有工作会话')}</div></section></div><div class="notice" style="margin-top:13px">会话档案默认按最近活动排序；搜索由服务端按会话行内容匹配。删除为软删除，若操作将有单独确认。</div>`}
 function bookRow(b){return `<div class="book-item ${S.activeSid===b.sid?'active':''}" data-action="select-book" data-sid="${esc(b.sid)}"><div class="book-symbol">▤</div><div class="grow"><div class="item-title">${esc(b.title||'未命名会话')}</div><div class="item-sub">${n(b.total)} 条 · ${timeAgo(b.lastAt)} ${b.test?'· 测试':''}</div><div class="item-sub mono">${esc(b.sid)}</div></div>${S.activeSid===b.sid?pill('已选中','green'):'<span class="muted">›</span>'}</div><div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn small" data-action="open-book" data-sid="${esc(b.sid)}">进入对话</button><button class="btn small soft" data-action="toggle-book-access" data-sid="${esc(b.sid)}" data-access="${b.access==='mind'?'work':'mind'}">${b.access==='mind'?'设为工作会话':'接入识海'}</button></div>`}
 function renderInbox(){let i=S.data.inbox||{},groups=[['等待认领',i.awaitingClaim||[]],['正在执行',i.inProgress||[]],['有报告待查看',i.withReport||[]]];$('#workContent').innerHTML=`${pageHead('INBOX','待处理','这里按“需要你做什么”分区，但仍然保留任务卡原本的状态与来源。',btn('新建任务','new-task','primary'))}<div class="grid three">${groups.map(([label,arr])=>`<section class="surface pad"><div class="surface-head"><h2>${label}</h2><small>${arr.length} 项</small></div>${arr.map(t=>`<div class="list-row"><i class="list-dot"></i><div class="grow"><div class="item-title">${esc(t.subject)}</div><div class="item-sub">${esc(t.description||t.id||'')} · ${esc(t.id||'')}</div></div><button class="btn small" data-action="task-select" data-id="${esc(t.id)}">查看</button></div>`).join('')||empty('当前没有事项')}</section>`).join('')}</div><div class="notice" style="margin-top:13px">待处理是任务卡视角的汇总。子任务、团队任务有各自的查看页，不在这里伪装成同一种任务。</div>`}
@@ -376,14 +501,14 @@ case'task-usage':{try{let r=await get('/web/task-usage?task='+encodeURIComponent
 case'new-task':closeModal();taskModal();break;case'task-save':await saveTask();break;case'report-save':{let f=$('#reportForm');if(!f.reportValidity())break;let d=Object.fromEntries(new FormData(f));closeModal();await updateTask(d.id,'done',{report:d.report});break}
 case'subtasks-clear':if(confirm('清理已完结的子任务记录？（保留最近 50 条；运行中的不动；usage 账本行不消失）')){try{let r=await post('/web/subtasks/clear',{keep:50});toast('已清 '+r.removed+' 条');await loadPageData('subtasks');render()}catch(e){toast(e.message)}}break;case'new-subtask':closeModal();subtaskModal();break;case'subtask-save':{let f=$('#subtaskForm');if(!f.reportValidity())break;let d=Object.fromEntries(new FormData(f));try{let r=await post('/web/subtask',{goal:d.goal,sid:d.sid||'',readonly:$('#subtaskForm [name=readonly]').checked});closeModal();await navigate('subtasks');toast(r.note||`子任务已派发 ${r.taskId||''}`)}catch(e){toast(e.message)}break}
 case'subtask-select':{let t=(S.data.subtasks?.tasks||[]).find(x=>x.id===id);if(t){S.selectedSubtask=t;render()}break}
-case'team-load':{let f=$('#teamForm'),v=new FormData(f).get('sid');S.teamSid=String(v||'').trim();if(S.teamSid){await softGet('/web/team?sid='+encodeURIComponent(S.teamSid),'team');render()}break}
+case'team-load':{let f=$('#teamForm');if(!f)break;let v=new FormData(f).get('sid');S.teamSid=String(v||'').trim();if(S.teamSid){await softGet('/web/team?sid='+encodeURIComponent(S.teamSid),'team');render()}break}
 case'collab-select':S.selectedCollaborationId=id;render();break;
 case'collab-subtask':{await softGet('/web/subtasks','subtasks');const t=(S.data.subtasks?.tasks||[]).find(x=>x.id===id);if(t){await navigate('subtasks');S.selectedSubtask=t;render()}else toast('没有找到对应子任务记录');break}
 case'collab-heal':{const run=(S.data.collaborations?.runs||[]).find(x=>x.id===id);if(!run)break;if(!confirm('自愈智能体会根据测试/审查报告尝试修改项目文件，最多两轮。建议先确认已有备份与 Git 回滚点。现在启动？'))break;try{const r=await post('/web/collaboration/heal',{runId:id});await loadPageData('team');render();toast(r.note||'自愈任务已派发')}catch(e){toast(e.message)}break}
 case'collab-synthesize':{const run=(S.data.collaborations?.runs||[]).find(x=>x.id===id);if(!run)break;const sid=run.sid||'web-private-companion';await navigate('chat');if(S.books.some(b=>b.sid===sid)){S.activeSid=sid;await loadSession();render()}const input=$('#chatInput');if(input){input.value=collaborationSynthesisPrompt(run);input.focus()}else toast('当前会话只读，无法填入主控汇总请求');break}
 case'collab-recall':{const roles=String(el?.dataset?.roles||'').split(',').filter(Boolean);if(!confirm('召回角色重交结论？（会重新派子任务，这次只收结论文本）'))break;try{const r=await post('/web/collaboration/recall',{runId:id,roles});toast(r.note||'召回已派发');await loadPageData('team');render()}catch(e){toast(e.message)}break}
 case'collab-note':{const form=document.getElementById('collabNoteForm');const text=form?String((new FormData(form).get('collabNoteText'))||'').trim():'';if(!text){toast('先写批注内容');break}try{const r=await post('/web/collaboration/note',{runId:S.selectedCollaborationId||((S.data.collaborations?.runs||[])[0]||{}).id,text});toast(r.note||'批注已入账');await loadPageData('team');render()}catch(e){toast(e.message)}break}
-case'collab-accept':{if(!confirm('确认主控已检查全部角色报告，并确认协作目标已满足？标记后本批次进入已验收状态。'))break;try{const r=await post('/web/collaboration/accept',{runId:id});await loadPageData('team');render();toast(r.note||'协作已验收')}catch(e){toast(e.message)}break}
+case'collab-accept':{if(S.collabBusy){toast('上一次操作还在跑');break}if(!confirm('确认主控已检查全部角色报告，并确认协作目标已满足？标记后本批次进入已验收状态。'))break;S.collabBusy=true;try{const r=await post('/web/collaboration/accept',{runId:id});await loadPageData('team');render();toast(r.note||'协作已验收')}catch(e){toast(e.message)}break}
 
 case'memory-select':{let m=S.memoryResults[Number(el.dataset.index)];if(m){S.selectedMemory=m;renderRightContext()}break}
 case'save-memory':{let text=$('#memoryText')?.value??'';try{await post('/web/memory/files',{text});await softGet('/web/memory/files','memoryFile');render();toast('核心记忆文件已保存')}catch(e){toast(e.message)}break}
@@ -392,22 +517,22 @@ case'rule-toggle':try{await post('/web/os/rules',{id,enabled:el.dataset.enabled=
 case'proactive-pause':try{await post('/web/proactive/pause',{paused:el.dataset.paused==='true'});await loadPageData('proactive');render();toast('主动观察状态已更新')}catch(e){toast(e.message)}break;
 case'new-channel':closeModal();channelModal();break;case'channel-edit':{let c=(S.data.channels?.channels||[]).find(x=>x.name===name);if(c)channelModal(c);break}case'channel-save':{let f=$('#channelForm');if(!f.reportValidity())break;let d=Object.fromEntries(new FormData(f));let c={name:d.name,alias:d.alias,api:d.api,model:d.model,baseURL:d.baseURL,contextWindow:Number(d.contextWindow),maxTokens:Number(d.maxTokens),...(d.credentialRef?{credentialRef:d.credentialRef}:{}),...(d.apiKey?{apiKey:d.apiKey}:{}),keyPool:String(d.keyPool||'').split(',').map(x=>x.trim()).filter(Boolean)};try{let r=await post('/web/channels',{channel:c,renameFrom:d.renameFrom});if(r.ok===false)throw new Error(r.error||'通道没有保存');closeModal();await loadPageData('channels');render();toast(r.note||'通道已保存')}catch(e){toast(e.message)}break}
 case'channel-test':try{let r=await post('/web/channels/test',{name});await loadPageData('channels');render();toast(r.ok ? ('连接测试通过 · ' + n(r.latencyMs) + 'ms' + (r.cached ? '（10 分钟缓存）' : '')) : (r.truth || r.error || '测试未通过'))}catch(e){toast(e.message)}break;case'channel-primary':if(confirm(`将 ${name} 设为主力通道？`))try{await post('/web/channels/primary',{name});await loadPageData('channels');render();toast('主力通道已切换')}catch(e){toast(e.message)}break;case'channel-delete':if(confirm(`删除通道 ${name}？请确认仍有可用的其他通道。`))try{await post('/web/channels/delete',{name});await loadPageData('channels');render();toast('通道已删除')}catch(e){toast(e.message)}break;case'credential-edit':credentialModal(name);break;case'channel-models':{try{let r=await post('/web/channels/models',{name});if(!r.ok)throw new Error(r.error||'模型列表不可用');let models=r.models||[];showModal(`${esc(name)} · 模型列表`,models.length?models.map(m=>`<button class="list-row clickable" style="width:100%;text-align:left;border:0;background:transparent" data-action="channel-use-model" data-name="${esc(name)}" data-model="${esc(m.id||m.name||m)}"><div class="grow"><div class="item-title">${esc(m.id||m.name||m)}</div><div class="item-sub">点选后会先按服务端规则测试，再写入当前通道。</div></div><span>使用 ›</span></button>`).join(''):'<div class="empty">服务商没有返回模型。</div>')}catch(e){toast(e.message)}break}case'channel-key-test':try{let r=await post('/web/channels/test',{name,keyPoolIndex:Number(btn?.dataset?.idx??-1)});await loadPageData('channels');render();toast(r.ok ? ('该 key 通过 · ' + n(r.latencyMs) + 'ms') : (r.truth || r.error || '该 key 测试未通过'))}catch(e){toast(e.message)}break;case'channel-use-model':{try{let r=await post('/web/channels',{channel:{name,model:el.dataset.model}});if(r.ok===false)throw new Error(r.error||'模型切换失败');closeModal();await loadPageData('channels');render();toast(r.note||'模型已更新')}catch(e){toast(e.message)}break}case'channel-balance':{try{let r=await post('/web/channels/balance',{name});let link=S.data.channels?.dsLinks?.topup;showModal(`${esc(name)} · 账户余额`,`<div class="metric"><strong>${esc(r.available===false?'暂不可用':`${r.totalBalance??'—'} ${r.currency||''}`)}</strong><span>账户总余额</span></div><div class="key-value"><span>赠送余额</span><span>${esc(r.grantedBalance??'—')}</span></div><div class="key-value"><span>充值余额</span><span>${esc(r.toppedUpBalance??'—')}</span></div>${r.error?`<div class="notice warn">${esc(r.error)}</div>`:''}${link?`<a class="btn small primary" href="${esc(link)}" target="_blank" rel="noopener">前往充值</a>`:''}`)}catch(e){toast(e.message)}break}case'credential-save':{let f=$('#credentialForm');if(!f.reportValidity())break;let d=Object.fromEntries(new FormData(f));try{await post('/web/credentials',d);closeModal();await loadPageData('channels');render();toast('凭证已更新')}catch(e){toast(e.message)}break}
-case'usage-range':S.usageRange=el.dataset.range;await loadPageData('usage');render();break;case'settings-save':{let f=$('#settingsForm');let d=new FormData(f);let body={budget:{enabled:$('#settingsForm [name=enabled]').checked,dailyEnabled:$('#settingsForm [name=dailyEnabled]').checked,maxTurnTokens:Number(d.get('maxTurnTokens')),dailyTokenLimit:Number(d.get('dailyTokenLimit')),warnPct:Number(d.get('warnPct'))},exec:{toolTimeoutMs:Number(d.get('toolTimeoutMs')),toolReceiptMaxBytes:Number(d.get('toolReceiptMaxBytes'))}};try{await post('/web/settings',body);await loadPageData('settings');render();toast('执行设置已保存并热生效')}catch(e){toast(e.message)}break}
+case'usage-range':S.usageRange=el.dataset.range;await loadPageData('usage');render();break;case'settings-save':{let f=$('#settingsForm');if(!f)break;let d=new FormData(f);let body={budget:{enabled:$('#settingsForm [name=enabled]').checked,dailyEnabled:$('#settingsForm [name=dailyEnabled]').checked,maxTurnTokens:Number(d.get('maxTurnTokens')),dailyTokenLimit:Number(d.get('dailyTokenLimit')),warnPct:Number(d.get('warnPct'))},exec:{toolTimeoutMs:Number(d.get('toolTimeoutMs')),toolReceiptMaxBytes:Number(d.get('toolReceiptMaxBytes'))}};try{await post('/web/settings',body);await loadPageData('settings');render();toast('执行设置已保存并热生效')}catch(e){toast(e.message)}break}
 case'send-message':await sendChat();break;case'stop-wait':S.sendController?.abort();toast('正在停止等待；服务端处理可能仍在继续。');break;case'attach-photo':$('#photoFile').click();break;case'open-star':window.open('/web/star','_blank','noopener');break;case'create-menu':createMenu();break;
-case'search-open-book':if(sid){closeModal();await navigate('chat');S.activeSid=sid;await loadSession();render()}break;case'search-open-task':if(id){closeModal();await navigate('tasks');S.selectedTask=(S.data.tasks?.tasks||[]).find(x=>x.id===id)||null;render()}break;case'search-open-memory':{let m=S.searchMemoryIndex?.[Number(el.dataset.index)];if(m){closeModal();S.memoryResults=[m];S.selectedMemory=m;await navigate('recall');S.memoryResults=[m];S.selectedMemory=m;render()}break}
+case'search-open-book':if(sid){closeModal();S.activeSid=sid;await navigate('chat');await loadSession();render()}break;case'search-open-task':if(id){closeModal();await navigate('tasks');S.selectedTask=(S.data.tasks?.tasks||[]).find(x=>x.id===id)||null;render()}break;case'search-open-memory':{let m=S.searchMemoryIndex?.[Number(el.dataset.index)];if(m){closeModal();S.memoryResults=[m];S.selectedMemory=m;await navigate('recall');S.memoryResults=[m];S.selectedMemory=m;render()}break}
 }}
 function searchBooksInput(q){clearTimeout(S.bookSearchTimer);S.bookSearchTimer=setTimeout(async()=>{try{let d=await get('/web/books?q='+encodeURIComponent(q));S.books=d.books||[];if(S.page==='books'){render();requestAnimationFrame(()=>{const _bs=document.getElementById('bookSearch');if(_bs){_bs.focus();_bs.value=q;const _l=q.length;_bs.setSelectionRange(_l,_l)}})}}catch(e){toast(e.message)}},280)}
 function initEvents(){
  document.addEventListener('click',async ev=>{let p=ev.target.closest('[data-page]');if(p){await navigate(p.dataset.page);return}let a=ev.target.closest('[data-action]');if(a){ev.preventDefault();await handleAction(a.dataset.action,a)}});
  document.addEventListener('submit',async ev=>{let f=ev.target;if(f.id==='collabNoteForm'){ev.preventDefault();await handleAction('collab-note',f)}else if(f.id==='collabForm'){ev.preventDefault();await startCollaboration(f)}else if(f.id==='teamForm'){ev.preventDefault();let d=new FormData(f);S.teamSid=String(d.get('sid')||'').trim();if(S.teamSid){await softGet('/web/team?sid='+encodeURIComponent(S.teamSid),'team');render()}else toast('需要实际 Lead session ID')}else if(f.id==='recallForm'){ev.preventDefault();await searchRecall(new FormData(f).get('q'))}else if(f.id==='taskForm'||f.id==='subtaskForm'||f.id==='ruleForm'||f.id==='channelForm'||f.id==='credentialForm'||f.id==='reportForm'||f.id==='settingsForm'){ev.preventDefault()}});
  document.addEventListener('change',async ev=>{if(ev.target.id==='chatBookSelect'){await changeBook(ev.target.value)}if(ev.target.id==='photoFile'){await attachPhoto()}});
- document.addEventListener('input',ev=>{if(ev.target.id==='bookSearch')searchBooksInput(ev.target.value);if(ev.target.id==='collabGoal')S.collabDraft=ev.target.value;});
+ document.addEventListener('input',ev=>{if(ev.target.id==='bookSearch')searchBooksInput(ev.target.value);if(ev.target.id==='collabGoal')S.collabDraft=ev.target.value;if(ev.target.id==='chatInput'){ev.target.style.height='auto';ev.target.style.height=Math.min(ev.target.scrollHeight,140)+'px'}});
   document.addEventListener('change',ev=>{if(ev.target.id==='chatModelSel'){const v=ev.target.value;post('/web/books/model',{sid:S.activeSid,model:v}).then(()=>toast(v?('本册模型 → '+v):'已恢复跟随全局主力链')).catch(e=>toast(e.message))}});
  $('#globalSearch').addEventListener('keydown',async ev=>{if(ev.key==='Enter'){ev.preventDefault();await globalSearch(ev.target.value)}});
  document.addEventListener('keydown',async ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();$('#globalSearch').focus();$('#globalSearch').select()}if(ev.key==='Escape')closeModal();if(ev.target.id==='chatInput'&&ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();await sendChat()}});
  $('#modalBackdrop').addEventListener('click',ev=>{if(ev.target.id==='modalBackdrop')closeModal()});
 }
-async function boot(){initEvents();renderChrome();await navigate('home');setInterval(async()=>{if(document.hidden)return;try{let f=await get('/web/family');S.data.family=f;let s=await get('/web/session?sid='+encodeURIComponent(S.activeSid)+'&tail=10');if(S.page==='home'){S.data.session=s;render()}if(S.page==='team'&&!document.activeElement?.closest('#collabForm')){await Promise.all([softGet('/web/collaborations','collaborations'),softGet('/web/subtasks','subtasks')]);render()}let fam=f.family||{};setHealth(s.busy?'正在回应':fam.supervisorDown?'监督器心跳过期':'运行数据已读取',fam.supervisorDown?'warn':'ok')}catch(e){setHealth('状态暂不可读取','warn')}},15000)}
+async function boot(){initEvents();renderChrome();await navigate('home');let _pollInFlight=false;document.addEventListener('visibilitychange',()=>{if(!document.hidden)_pollInFlight=false});setInterval(async()=>{if(document.hidden||_pollInFlight)return;_pollInFlight=true;try{let f=await get('/web/family');S.data.family=f;if(S.page==='team'){await Promise.all([softGet('/web/collaborations','collaborations'),softGet('/web/budget','budget')])}let s=await get('/web/session?sid='+encodeURIComponent(S.activeSid)+'&tail=10');if(S.page==='home'){S.data.session=s;render()}if(S.page==='team'&&!document.activeElement?.closest('#collabForm')){await Promise.all([softGet('/web/collaborations','collaborations'),softGet('/web/subtasks','subtasks')]);render()}let fam=f.family||{};setHealth(s.busy?'正在回应':fam.supervisorDown?'监督器心跳过期':'运行数据已读取',fam.supervisorDown?'warn':'ok')}catch(e){setHealth('状态暂不可读取','warn')}},15000)}
 boot().catch(e=>{console.error(e);$('#workContent').innerHTML=`<div class="notice error">启动失败：${esc(e.message)}</div>`;setHealth('连接失败','bad')});
 
   // 侧栏折叠（维护者 12-07 批准：借鉴 DSH 可收起设计）
