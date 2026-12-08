@@ -1132,7 +1132,7 @@ test('R11 桥状态只读页钉（§2.5）：服务不在 → 502 固定人话�
   const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
   atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
   atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
-  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${deadPort}` })
+  const shell = await startShell({ home, port: 0, echo: false, bridgeHome: '', serviceUrl: `http://127.0.0.1:${deadPort}` })
   try {
     const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
     const g = await request(shell.port, 'GET', '/web/bridge', { headers: { cookie } })
@@ -1190,7 +1190,7 @@ test('R11R-09 补钉族②：桥 503 原样转交——假上游 503 + 人话 bo
   const { atomicWriteJson } = await import('../../dsh-remember/lib/store.js')
   atomicWriteJson(join(shellDir, 'config.json'), { v: 1, ...testShellConfig({}) }, 0o600)
   atomicWriteJson(join(shellDir, 'credentials.json'), { v: 1, channels: { 'deepseek-account': { token: 'TEST_TOKEN_E2E' } } }, 0o600)
-  const shell = await startShell({ home, port: 0, echo: false, serviceUrl: `http://127.0.0.1:${upstream.address().port}` })
+  const shell = await startShell({ home, port: 0, echo: false, bridgeHome: '', serviceUrl: `http://127.0.0.1:${upstream.address().port}` })
   try {
     const cookie = cookieOf(await login(shell.port, webTokenOf(shellDir)))
     const g = await request(shell.port, 'GET', '/web/bridge', { headers: { cookie } })
