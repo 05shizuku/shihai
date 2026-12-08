@@ -1536,6 +1536,24 @@ function ensureGroupNames(gids) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
       return true
+    }    if (method === 'POST' && path === '/web/collaboration/model') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      const rawM = await readBody(req)
+      let bodyM = null
+      try { bodyM = rawM ? JSON.parse(rawM) : null } catch { bodyM = null }
+      try {
+        const role = String(bodyM?.roleId ?? '')
+        const model = String(bodyM?.model ?? '')
+        // 写 agent-roles 的运行时对象
+        const { setRoleModel } = await import('./agent-roles.mjs')
+        setRoleModel(role, model)
+        // 同时更新当前批次的 agents（如果在跑）
+        collaborationOps.setRoleModel(role, model)
+        sendJson(res, 200, { ok: true, roleId: role, model, note: '角色模型已保存。' })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
     }    if (method === 'POST' && path === '/web/collaboration/archive') {
       if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
       const rawA = await readBody(req)

@@ -68,6 +68,10 @@ export function createCollaborationStore(file, log = () => {}, now = () => Date.
       save()
       return copy(run)
     },
+    setRoleModel(roleId, model) {
+      const run = Object.values(data.runs).find((r) => r.agents?.[roleId])
+      if (run) { run.agents[roleId].model = String(model ?? '').trim(); save() }
+    },
     update(id, patch = {}, eventInfo = null) {
       const run = data.runs[String(id ?? '')]
       if (!run) throw new Error(`协作批次不存在：${String(id ?? '').slice(0, 40)}`)
