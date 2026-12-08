@@ -407,7 +407,7 @@ async function handleCollabModel(sel) {
 }
 function collabRoleCard(role,agent){const icons={lead:'◎',research:'⌕',execute:'⌘',test:'✓',review:'◇',heal:'↻'};const status=agent?.status||'未加入';const taskIds=(agent?.taskIds||[agent?.taskId]).filter(Boolean);return `<article class="agent-card ${status==='running'?'is-running':''}"><div class="agent-card-top"><span class="agent-avatar">${icons[role]||'•'}</span><span class="agent-state ${collabStatusClass(status)}">${esc(collabStatusLabel(status))}</span></div><strong>${esc(({lead:'主控',research:'调研',execute:'执行',test:'测试',review:'审查',heal:'自愈'})[role]||role)}</strong>
   <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">
-  <select class="search-input collab-model-sel" style="width:110px;font-size:10px;padding:2px 4px" data-collab-channel="${esc(agent?.model||'')}" onchange="collabChannelChange(this)">
+  <select class="search-input collab-model-sel" style="width:110px;font-size:10px;padding:2px 4px" data-role="' + esc(role) + '" data-collab-channel="${esc(agent?.model||'')}" onchange="handleCollabModel(this)">
     <option value="">跟随全局</option>
     ${(S.data.channels?.channels??[]).map(c=>`<option value="${esc(c.name)}" ${c.name===(agent?.channel||agent?.model||"")?"selected":""}>${esc(c.alias||c.name)}</option>`).join("")}
   </select>

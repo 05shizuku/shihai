@@ -1544,12 +1544,18 @@ function ensureGroupNames(gids) {
       try {
         const role = String(bodyM?.roleId ?? '')
         const model = String(bodyM?.model ?? '')
-        // 写 agent-roles 的运行时对象
-        const { setRoleModel } = await import('./agent-roles.mjs')
-        setRoleModel(role, model)
-        // 同时更新当前批次的 agents（如果在跑）
-        collaborationOps.setRoleModel(role, model)
-        sendJson(res, 200, { ok: true, roleId: role, model, note: '角色模型已保存。' })
+        if (!role) throw new Error('roleId 缺。')
+        // 写 role-models.json（运行时配置，不碰 frozen AGENT_ROLES）
+        const rmFile = join(shellDir, 'role-models.json')
+        let rmData = {}
+        try { rmData = JSON.parse(readFileSync(rmFile, 'utf8')) } catch { }
+        rmData[role] = model
+        atomicWriteJson(rmFile, rmData, 0o600)
+        // 同步更新当前运行中批次的 agents
+        for (const run of (collaborationStore?.list?.() ?? [])) {
+          if (run.agents?.[role]) { run.agents[role].model = model }
+        }
+        sendJson(res, 200, { ok: true, roleId: role, model, note: '角色模型已保存（role-models.json）。' })
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
