@@ -53,3 +53,12 @@
 .tool-event.tool-err .tool-mark{background:var(--red2);color:var(--red)}
 
 @media (prefers-reduced-motion:reduce){.message.msg-enter{animation:none}}
+
+/* —— task-11 第四批 · 消息流「正在回应」三点跳动 ——
+   busy 时替代空状态文案出现在消息流尾部；循环动画，重渲安全。 */
+.typing-dots{display:flex;gap:5px;margin:14px auto 0;max-width:780px;padding:0 12px}
+.typing-dots i{width:6px;height:6px;border-radius:50%;background:#a8b8aa;animation:amikarBounce 1.2s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.15s}
+.typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes amikarBounce{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing-dots i{animation:none;opacity:.6}}
