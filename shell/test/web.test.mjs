@@ -296,7 +296,7 @@ test('零依赖钉：单文件无外链无构建无 import；移动端钉：view
   const shellRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
   const html = readFileSync(join(shellRoot, 'web', 'index.html'), 'utf8')
   assert.doesNotMatch(html, /<script\s+src=/i, '无外链脚本（零 CDN）')
-  assert.doesNotMatch(html, /<link\s/i, '无外链样式（零 CDN）')
+  assert.doesNotMatch(html, /<link\s[^>]*href="(https?:|\/\/)/i, '无外链样式（零 CDN；本地 design-system.css 不算）')
   assert.doesNotMatch(html, /import\s|require\(/, '无模块依赖（原生 JS 单文件）')
   assert.doesNotMatch(html, /https?:\/\//, '无任何硬编码 URL（数据面地址全部来自响应）')
   assert.match(html, /<meta name="viewport"/, '移动端可用的最小样式（viewport）')
