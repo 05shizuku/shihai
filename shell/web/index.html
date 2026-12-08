@@ -406,10 +406,15 @@ async function handleCollabModel(sel) {
   } catch(e) { toast(e.message) }
 }
 function collabRoleCard(role,agent){const icons={lead:'◎',research:'⌕',execute:'⌘',test:'✓',review:'◇',heal:'↻'};const status=agent?.status||'未加入';const taskIds=(agent?.taskIds||[agent?.taskId]).filter(Boolean);return `<article class="agent-card ${status==='running'?'is-running':''}"><div class="agent-card-top"><span class="agent-avatar">${icons[role]||'•'}</span><span class="agent-state ${collabStatusClass(status)}">${esc(collabStatusLabel(status))}</span></div><strong>${esc(({lead:'主控',research:'调研',execute:'执行',test:'测试',review:'审查',heal:'自愈'})[role]||role)}</strong>
-  <select class="search-input collab-model-sel" style="width:140px;font-size:11px;padding:3px 6px;margin:4px 0" data-role="' + esc(role) + '" onchange="handleCollabModel(this)">
-    <option value="">跟随全局主力链</option>
-    ${(S.data.channels?.channels??[]).map(c=>`<option value="${esc(c.name)}" ${c.name===(agent?.model||"")?"selected":""}>${esc(c.alias||c.name)}</option>`).join("")}
-  </select><small>${esc(({lead:'规划 · 派发 · 汇总',research:'独立只读调研',execute:'受控项目修改',test:'独立验证',review:'独立冷审核',heal:'人工触发 · 最多两轮'})[role]||'')}</small>${taskIds.length?`<button class="text-action" data-action="collab-subtask" data-id="${esc(taskIds[taskIds.length-1])}">查看执行记录</button>`:''}${agent?.error?`<p class="agent-error">${esc(agent.error)}</p>`:''}</article>`}
+  <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">
+  <select class="search-input collab-model-sel" style="width:110px;font-size:10px;padding:2px 4px" data-collab-channel="${esc(agent?.model||'')}" onchange="collabChannelChange(this)">
+    <option value="">跟随全局</option>
+    ${(S.data.channels?.channels??[]).map(c=>`<option value="${esc(c.name)}" ${c.name===(agent?.channel||agent?.model||"")?"selected":""}>${esc(c.alias||c.name)}</option>`).join("")}
+  </select>
+  <select class="search-input collab-model-id-sel" style="width:130px;font-size:10px;padding:2px 4px" data-role="${esc(role)}" onchange="collabModelSave(this)">
+    <option value="">模型 ID</option>
+  </select>
+</div><small>${esc(({lead:'规划 · 派发 · 汇总',research:'独立只读调研',execute:'受控项目修改',test:'独立验证',review:'独立冷审核',heal:'人工触发 · 最多两轮'})[role]||'')}</small>${taskIds.length?`<button class="text-action" data-action="collab-subtask" data-id="${esc(taskIds[taskIds.length-1])}">查看执行记录</button>`:''}${agent?.error?`<p class="agent-error">${esc(agent.error)}</p>`:''}</article>`}
   // ═══ 团队对话可视化（维护者 20:40 截图样式）：把批次跑成一场群聊——每条事件/报告=一条角色消息 ═══
   function collabChatFlow(run) {
     const roleMeta = {
