@@ -1,0 +1,152 @@
+/* ═══ 识海 Design System v2（借鉴 DSH design-platform.css 语义层）═══
+   架构：tokens → aliases → components → utilities
+   色板：暖绿底色保留（Amikar 人格），冷灰结构色从 DSH 引入 */
+
+:root {
+  /* ===== Tier 1: Primitives（原子值——不改） ===== */
+  --n-00: #ffffff;
+  --n-50: #fafbfc;
+  --n-100: #f4f6f8;
+  --n-200: #edf0f3;
+  --n-300: #e4e8ec;
+  --n-400: #d3d8de;
+  --n-500: #a8b2bc;
+  --n-600: #8a94a0;
+  --n-700: #5a6472;
+  --n-800: #3d4650;
+  --n-900: #2a323c;
+  --n-1000: #1a1f28;
+
+  --green-50: #f0f7f0;
+  --green-100: #dcf0dc;
+  --green-500: #4a9e6e;
+  --green-700: #2d7a4f;
+  --green-900: #1a4a2f;
+
+  --blue-50: #f0f5ff;
+  --blue-500: #4176e6;
+  --blue-700: #2b5cc4;
+
+  --warm-50: #faf9f4;
+  --warm-100: #f4f2ea;
+  --warm-200: #ebe8dd;
+
+  /* ===== Tier 2: Semantic Aliases（语义别名——组件只用这些） ===== */
+  --bg-base: var(--warm-50);
+  --bg-surface: var(--n-00);
+  --bg-surface-2: var(--n-50);
+  --bg-surface-3: var(--n-100);
+  --bg-hover: var(--n-100);
+  --bg-active: var(--n-200);
+  --bg-selected: var(--blue-50);
+  --bg-mask: rgba(0,0,0,.24);
+
+  --text-primary: var(--n-1000);
+  --text-secondary: var(--n-700);
+  --text-tertiary: var(--n-600);
+  --text-caption: var(--n-500);
+  --text-inverse: var(--n-00);
+  --text-link: var(--blue-500);
+
+  --border-subtle: rgba(0,0,0,.04);
+  --border-default: rgba(0,0,0,.08);
+  --border-strong: rgba(0,0,0,.12);
+  --border-focus: var(--blue-500);
+
+  --accent-primary: var(--green-700);
+  --accent-primary-bg: var(--green-50);
+  --accent-secondary: var(--blue-500);
+
+  /* ===== Tier 3: Tokens（DSH 六档圆角/字体/间距/阴影） ===== */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-panel: 28px;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  --font-xxs: 11px;
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-md: 14px;
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --font-2xl: 22px;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.05);
+  --shadow-md: 0 3px 8px rgba(0,0,0,.08);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,.12);
+
+  --transition-fast: .12s ease;
+  --transition-normal: .18s ease;
+  --transition-slow: .3s ease;
+
+  /* ===== 兼容层：旧变量名 → 新 token（渐进迁移） ===== */
+  --bg: var(--bg-base);
+  --surface: var(--bg-surface);
+  --surface2: var(--bg-surface-2);
+  --surface3: var(--bg-surface-3);
+  --ink: var(--text-primary);
+  --ink2: var(--text-secondary);
+  --muted: var(--text-tertiary);
+  --line: var(--border-default);
+  --line2: var(--border-strong);
+  --green: var(--accent-primary);
+  --green2: var(--accent-primary-bg);
+  --r: var(--radius-lg);
+  --r2: var(--radius-md);
+}
+
+/* ===== 全局过渡（所有交互元素默认过渡） ===== */
+button, input, select, textarea, a {
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+/* ===== Surface 卡片升级 ===== */
+.surface {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-normal), border-color var(--transition-normal);
+}
+.surface:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-default);
+}
+
+/* ===== 按钮体系 ===== */
+.btn {
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  transition: all var(--transition-fast);
+}
+.btn:hover {
+  box-shadow: var(--shadow-sm);
+}
+.btn.primary {
+  background: var(--accent-primary);
+  color: var(--text-inverse);
+}
+.btn.primary:hover {
+  background: var(--green-900);
+}
+
+/* ===== 滚动条美化 ===== */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--n-300); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--n-400); }
+
+/* ===== 焦点环 ===== */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
