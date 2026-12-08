@@ -102,8 +102,8 @@ export function createSupervisor({
       const r = st.get(spec.name)
       if (stopping || !r || r.child !== child) return
       log(`监督器：${spec.name} spawn error（真话）：${String(err?.message ?? err).slice(0, 160)}——按快退记账走重启管道。`)
-      st.set(spec.name, { ...r, child: null })
-      child.emit('exit', 1) // 复用 exit 管道（风暴记账/退避/熔断全继承——同步抛错路径绕过熔断的缺口一并堵上）
+      child.emit('exit', 1) // 2026-12-08 修（sub-73 高1）：先 emit（r.child 仍=旧 child，守卫通过→重启管道全跑）再置 null——次序反了曾让守卫短路
+      st.set(spec.name, { ...r, child: null }) // 复用 exit 管道（风暴记账/退避/熔断全继承——同步抛错路径绕过熔断的缺口一并堵上）
     })
     child.on('exit', (code) => {
       const r = st.get(spec.name)

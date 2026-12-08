@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/agent-loop.mjs —— 对话循环（R6 批 A，施工稿 §3.2「对话循环」行 / §2.1 #1-4）。
  *
  * **确定性状态机**（收话→组装→调模型→工具循环→回话→落账；无随机、无时钟依赖的状态迁移）：
@@ -163,6 +163,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
+    const seenEventIds = new Map() // sub-70 H1：压缩遮蔽兜底
   const threshold = cfg.compaction.thresholdRatio
   const keepTail = cfg.compaction.keepTail
 
@@ -208,7 +209,8 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
       .filter(Boolean)
       .join('\n')
     if (budgetGate) { const pf = budgetGate.preflight(now()); if (!pf.ok) throw new ChannelError(pf.truth, pf.code, { channel: 'budget' }); } // 压缩也烧 token——同闸
-    const sum = await channel.call({ system: SUMMARY_PROMPT, history: [{ role: 'user', content: transcript }], tools: [] })
+  const transcriptCapped = transcript.length > 200_000 ? transcript.slice(-200_000) : transcript
+    const sum = await channel.call({ system: SUMMARY_PROMPT, history: [{ role: 'user', content: transcriptCapped }], tools: [] })
     if (budgetGate) budgetGate.record(sum.usage?.input ?? 0, sum.usage?.output ?? 0, now())
     sessions.markFold(sid, { summary: sum.text, coversAt: covered[covered.length - 1]?.at ?? 0, keepTail })
     // M2.5 复审①：压缩消耗落 usage.jsonl（note=summary）——否则重启回放低估当日用量，与「usage.jsonl 当日真源」声明不一致
@@ -222,14 +224,14 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
   // 先落账」的历史交错（12-03 22:36-22:41 后台轮交错的实证）。键 = channel:scene（sid 的合成输入）。
   const sidQueues = new Map()
   function handleEvent(event) {
-    const key = `${event?.channel ?? ''}:${event?.scene ?? ''}`
+    const key = sessions.sidFor({ channel: event.channel, scene: event.scene }) // 2026-12-08 修（sub-70 H2）：FIFO 键与账本同源
     const prev = sidQueues.get(key) ?? Promise.resolve()
     const run = prev.catch(() => {}).then(() => handleEventInner(event))
     const queued = run.catch(() => {}) // 队列不被单轮失败卡死
     sidQueues.set(key, queued)
     // R11 批 F（二轮审计·队列清理）：结算后清键——仅当 Map 里仍是自己（防误删后来排入的任务）
-    queued.finally(() => { if (sidQueues.get(key) === queued) sidQueues.delete(key) })
-    return run
+
+  return run
   }
 
   async function handleEventInner(event) {
@@ -242,7 +244,7 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     // 批：接入范围闸——work 册只读识海（工具写面真话拒绝）。bookAccessOf 由接线层传（books-meta.json access 字段）。
     // 会话内幂等：同 event.id 的 user 行已在账 = 这轮走过了（崩溃重放不双轮）。
     const pre = sessions.deriveRows(sid)
-    if (pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
+    if ((seenEventIds.get(sid) ?? new Set()).has(String(event.id ?? '')) || pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
       return { v: 1, kind: 'reply', ok: false, code: 'DUPLICATE_EVENT', at: now(), scene: event.scene, payload: { text: '' }, originRefs: [event.id], note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
     }
     // ---- R6 壳批 E 断供闸（十四⑥规则应答器）：旗标/竿在 → 不走模型 ----

@@ -149,6 +149,8 @@ async function callMessages({ ch, cred, system, history, tools, signal, fetchImp
     })
   } catch (err) {
     if (signal?.aborted) return { ok: false, code: 'TIMEOUT', truth: '模型响应超时——H1 修：曾误标 ABORTED（重试/切key/切通道对超时全失效）' }
+      // 2026-12-08 修（sub-71 A1）：上层取消 ≠ 超时——返回 ABORTED（IGNORE_CODES 成员，不切通道不烧 key）
+      if (input?.signal?.aborted) return { ok: false, code: 'ABORTED', truth: '上层取消了这次调用（不是超时）——不切通道不烧 key。' }
     return { ok: false, code: signal?.aborted ? 'TIMEOUT' : 'TRANSPORT', truth: String(err?.message ?? err).slice(0, 140) }
   }
   const text = await res.text().catch(() => '')
