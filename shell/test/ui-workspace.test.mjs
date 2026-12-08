@@ -84,7 +84,7 @@ test('红线语义钉：团队零 DSH 写 + 用量诚实（近似/无 taskId 不
 
 test('零依赖钉：无外链 script/link + 零硬编码 URL + 零密钥形态 + 零测试真值', () => {
   assert.doesNotMatch(html, /<script\s+src=/i, '无外链脚本（零依赖）')
-  assert.doesNotMatch(html, /<link\s/i, '无外链样式')
+  assert.doesNotMatch(html, /<link\s[^>]*href="(https?:|\/\/)/i, '无外链样式（本地 design-system.css 不算外链）')
   assert.doesNotMatch(html, /https?:\/\//, '零硬编码 URL（数据面地址全部来自响应）')
   assert.doesNotMatch(html, /sk-[a-zA-Z0-9]{8,}/, '零密钥形态')
   assert.doesNotMatch(html, /TEST_KEY|TEST_TOKEN|TEST_SVC_TOKEN/, '页面源码零测试真值')
