@@ -59,7 +59,15 @@ export function createCollaborationStore(file, log = () => {}, now = () => Date.
       return copy(run)
     },
     get(id) { const run = data.runs[String(id ?? '')]; return run ? copy(run) : null },
-    list() { return Object.values(data.runs).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map(copy) },
+    list({ includeArchived = false } = {}) { return Object.values(data.runs).filter((r) => includeArchived || !r.archived).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map(copy) },
+    archive(id) {
+      const run = data.runs[String(id ?? '')]
+      if (!run) throw new Error(`协作批次不存在：${String(id ?? '').slice(0, 40)}`)
+      run.archived = true
+      run.updatedAt = now()
+      save()
+      return copy(run)
+    },
     update(id, patch = {}, eventInfo = null) {
       const run = data.runs[String(id ?? '')]
       if (!run) throw new Error(`协作批次不存在：${String(id ?? '').slice(0, 40)}`)

@@ -1536,6 +1536,18 @@ function ensureGroupNames(gids) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }
       return true
+    }    if (method === 'POST' && path === '/web/collaboration/archive') {
+      if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
+      const rawA = await readBody(req)
+      let bodyA = null
+      try { bodyA = rawA ? JSON.parse(rawA) : null } catch { bodyA = null }
+      try {
+        const outA = collaborationOps.archive({ runId: bodyA?.runId })
+        sendJson(res, 200, { ok: true, runId: outA.id, archived: true, note: '已归档（数据仍在 collaborations.json）。' })
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
+      }
+      return true
     }    if (method === 'POST' && path === '/web/collaboration/note') {
       if (!authed(req)) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); return true }
       const raw2 = await readBody(req)
