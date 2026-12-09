@@ -441,9 +441,13 @@ export function apply(ctx, baseConfig = {}) {
   // 照片库（v0.7.0）：只存明确交给我的图。目录在 homeDir 底下，隔离不过就不存。
   const photosDir = join(homeDir, 'photos')
   const photosOk = cfg.photoStoreEnabled !== false && scoped(photosDir)
-// R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
-const filesDir = join(homeDir, 'files')
-const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
+  // R12（直链 57 分钟 TTL）：文件预取的家与旗标——收到文件当下落盘（照片同款纪律）
+  // 2026-12-10 崩溃修复①：filesDir/filesOk 原先只声明在 apply() 作用域，使用却在
+  // createBridge 里且未入参 —— 群/私聊消息一带文件就 ReferenceError，并以
+  // unhandledRejection 杀死 DSH Host（12-09 七连崩根因，git 9f27aad 引入）。
+  // 现随 createBridge 参数注入（1073 行签名 / 507 行调用点），缩进一并归位。
+  const filesDir = join(homeDir, 'files')
+  const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
   // R12（媒体保留策略）：时间保留 + 体量上限双闸——启动扫一遍 + 每 6 小时一拍。
   // cfg.mediaRetentionDays=0 = 永不清理（逃生门）；上限照片 500MB/文件 1GB（超了从最老删）。
   const RETENTION_DAYS = Math.max(0, Number(cfg.mediaRetentionDays ?? 45))
@@ -504,7 +508,7 @@ const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
   log(`隔离：deny=${cfg.denyRoots.join(',') || '无'} allow=${cfg.allowRoots.join(',') || '无'} target=${cfg.targetRoot || '未收窄'}`)
 
   const livenessBox = { current: null } // onebot 建好后回填（心跳 beat 比它先定义，2026-11-16）
-  bridge = createBridge({ cfg, log, sessionController, livenessBox, seenRecently, homeDir, pendingFile: scoped(join(homeDir, 'pending.json')) ? join(homeDir, 'pending.json') : null, messageLog, photosDir, photosOk, stickerDir, stickersOk })
+  bridge = createBridge({ cfg, log, sessionController, livenessBox, seenRecently, homeDir, pendingFile: scoped(join(homeDir, 'pending.json')) ? join(homeDir, 'pending.json') : null, messageLog, photosDir, photosOk, filesDir, filesOk, stickerDir, stickersOk })
 
   // 会话这头的口子：挂在 ctx.effect 里 —— 宿主卸载/重载插件时跑 teardown。
   // 别学旧版把清理挂在 apply 返回值上：宿主不看返回值，挂那儿就是僵尸（2026-11-04 实测）。
@@ -1070,7 +1074,7 @@ function atomicWriteJson(file, obj) {
   renameSync(tmp, file)
 }
 
-export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, stickerDir = null, stickersOk = false, looksDir = null }) {
+export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, filesDir = null, filesOk = false, stickerDir = null, stickersOk = false, looksDir = null }) {
   const prefix = String(cfg.promptPrefix ?? '【QQ】')
   // 表情库索引（v0.8.0）：启动时读一次 manifest.jsonl；库变了可以 reloadStickers() 重读。
   let stickerIndex = stickersOk ? loadStickers(stickerDir, { log }) : { byName: new Map(), list: [] }
@@ -1472,11 +1476,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     wsToken: cfg.wsToken,
     log,
     onEvent: (ev) => {
-      try {
-        handleOnebotEvent(ev)
-      } catch (err) {
+      // 2026-12-10 崩溃修复②：handleOnebotEvent 是 async —— 同步 try/catch 接不住
+      // promise rejection（12-09 七次「fatal load failure: filesOk is not defined」
+      // 全走的这条路：rejection 无人接 → 宿主 installFailLoud → exit(1)）。
+      // 改 .catch 兜底：桥内今后任何 async 故障都降级为一条日志，不再杀整个 DSH Host。
+      handleOnebotEvent(ev).catch((err) => {
         log(`处理 QQ 事件出错：${err?.message ?? err}`)
-      }
+      })
     },
     onOpen: () => {
       const gap = Date.now() - lastEventAt
