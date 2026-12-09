@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { makeSeenFile } from '../index.js'
+import { EventEmitter } from 'node:events'
+import { apply, makeSeenFile } from '../index.js'
 import {
   PendingReplies,
   assistantText,
@@ -547,13 +548,83 @@ test('applyConfigPatch：httpToken/wsToken 收任意字符串（trim），sessio
   assert.equal(r.overrides.promptPrefix, '【QQ】')
 })
 
-test('VALIDATORS 白名单 20 键，一个不多（批 A4：groupFlow 进白名单）', () => {
+test('VALIDATORS 白名单 30 键，一个不多（0.10.3：照片/媒体保留/唤醒词/transport 系列进白名单）', () => {
   assert.deepEqual(Object.keys(VALIDATORS).sort(), [
     'allowGroups', 'allowRoots', 'allowUsers', 'denyRoots', 'enabled',
-    'groupFlow', 'httpToken', 'messageLogEnabled', 'messageLogMaxLines', 'onebotHttp',
-    'onebotWs', 'pokeBack', 'promptPrefix', 'replyMaxChars', 'selfUin',
-    'sessionId', 'staleSeconds', 'stickerEnabled', 'targetRoot', 'wsToken',
+    'fileStoreEnabled', 'groupFlow', 'httpToken', 'mediaRetentionDays', 'messageLogEnabled',
+    'messageLogMaxLines', 'onebotHttp', 'onebotWs', 'photoMaxBytes', 'photoMaxPerMessage',
+    'photoStoreEnabled', 'pokeBack', 'promptPrefix', 'replyMaxChars', 'selfUin',
+    'sessionId', 'shellUrl', 'staleSeconds', 'stickerEnabled', 'syncTimeoutMs',
+    'targetRoot', 'transport', 'wakeCooldownMinutes', 'wakeWords', 'wsToken',
   ])
+})
+
+test('applyConfigPatch：0.10.3 新进白名单的键收下、越界钳制、坏值拒', () => {
+  const r = applyConfigPatch({ overrides: {}, patch: {
+    photoStoreEnabled: false, photoMaxBytes: 4096, photoMaxPerMessage: 2,
+    fileStoreEnabled: false, mediaRetentionDays: 7,
+    wakeWords: ['小明', 'Amikar'], wakeCooldownMinutes: 5,
+    transport: 'shell', shellUrl: 'http://127.0.0.1:12742', syncTimeoutMs: 60000,
+  } })
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.rejected, [])
+  assert.equal(r.overrides.photoStoreEnabled, false)
+  assert.equal(r.overrides.photoMaxBytes, 4096)
+  assert.equal(r.overrides.mediaRetentionDays, 7)
+  assert.deepEqual(r.overrides.wakeWords, ['小明', 'Amikar'])
+  assert.equal(r.overrides.wakeCooldownMinutes, 5)
+  assert.equal(r.overrides.transport, 'shell')
+
+  const bad = applyConfigPatch({ overrides: {}, patch: {
+    transport: 'wx', photoMaxPerMessage: 99, mediaRetentionDays: -1, shellUrl: 'ftp://x', wakeWords: '不是数组',
+  } })
+  assert.equal(bad.ok, false)
+  const reasons = Object.fromEntries(bad.rejected.map((x) => [x.key, x.reason]))
+  assert.match(reasons.transport, /dsh \| shell/)
+  assert.match(reasons.shellUrl, /http/)
+  assert.match(reasons.wakeWords, /数组|列表/)
+  assert.equal(bad.overrides.photoMaxPerMessage, 20, '越界按上限钳')
+  assert.equal(bad.overrides.mediaRetentionDays, 0, '负值按下限 0 钳（永不清理是合法逃生门）')
+})
+
+test('POST /config：客户端中途断开要回 499，不许把 handler 永挂（0.10.3 审查修）', async () => {
+  const routes = new Map()
+  const temp = mkdtempSync(join(tmpdir(), 'qqb-route-'))
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = temp
+  const effects = []
+  try {
+    const ctx = {
+      logger: { info: () => {}, warn: () => {} },
+      get: (k) => {
+        if (k === 'webServer') return { register: (r) => (routes.set(r.path, r.handler), () => {}) }
+        if (k === 'connection') return { requestRejection: () => null }
+        return null
+      },
+      effect: (fn) => { const d = fn(); if (typeof d === 'function') effects.push(d); return d },
+      on: () => () => {},
+      sessionController: null,
+      sessions: null,
+      sessionQuery: null,
+    }
+    const bridge = apply(ctx, { allowUsers: [] }) // 白名单空 = 待机；路由在待机判定之前就挂上了
+    const handler = routes.get('/dsh-qq-bridge/config')
+    assert.ok(handler, '/config 路由没挂上')
+    const req = new EventEmitter()
+    req.method = 'POST'
+    req.resume = () => {}
+    req.removeAllListeners = EventEmitter.prototype.removeAllListeners.bind(req)
+    const res = { code: 0, body: '', writableEnded: false, writeHead(c) { this.code = c }, end(b) { this.body = b ?? ''; this.writableEnded = true } }
+    queueMicrotask(() => req.emit('close')) // 一个字都没到就断了
+    await handler(req, res) // 修前这里永挂
+    assert.equal(res.code, 499, `断开要回 499（实际 ${res.code}）`)
+    if (typeof bridge?.dispose === 'function') bridge.dispose()
+  } finally {
+    for (const d of effects.splice(0)) { try { d() } catch { /* ignore */ } }
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+    try { rmSync(temp, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
 })
 
 /* ---------- 群 @ 递话带上下文（v0.6.0） ---------- */

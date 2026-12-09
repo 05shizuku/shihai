@@ -287,7 +287,12 @@ export function splitBubbles(text, { maxBubbles = 8 } = {}) {
 export function groupReplyText(texts, { maxBubbles = 8 } = {}) {
   const list = Array.isArray(texts) ? texts : []
   for (let i = list.length - 1; i >= 0; i--) {
-    const bubbles = splitBubbles(list[i], { maxBubbles })
+    // 2026-12-09 修（换壳适配）：glm 系把思考与正文内联在同一段 text（不拆
+    // reasoning 块），段落轻松超过 8 个 —— splitBubbles 的 cap 会把尾巴用空格
+    // 并成一个大气泡，@ 回复被粘在段中间，「@ 开头」永远找不到（π/复活赛两条
+    // 连丢，bridge.log 三次「这轮没有点名」）。找 @ 气泡这一步不封顶；找到后
+    // 从那条起整段带上，发送量照旧由 deliver 的拆泡与 clampReply 管住。
+    const bubbles = splitBubbles(list[i], { maxBubbles: 999 })
     const at = bubbles.findIndex((b) => looksGroupAddressed(b))
     if (at >= 0) return bubbles.slice(at).join('\n\n')
   }
@@ -315,7 +320,9 @@ export function privateReplyText(texts, { maxBubbles = 8 } = {}) {
   const list = Array.isArray(texts) ? texts : []
   const keep = []
   for (const item of list) {
-    const bubbles = splitBubbles(item, { maxBubbles })
+    // 2026-12-09 修：与 groupReplyText 同病同修——cap 合并尾会把 @ 群答复粘在
+    // 段中间，findIndex 落空后整段（含群答复）错归私聊，串台改道的另一半。
+    const bubbles = splitBubbles(item, { maxBubbles: 999 })
     const at = bubbles.findIndex((b) => looksGroupAddressed(b))
     keep.push(...(at >= 0 ? bubbles.slice(0, at) : bubbles))
   }

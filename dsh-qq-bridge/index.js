@@ -456,10 +456,30 @@ const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
   mediaSweepOnce()
   const sweepTimer = setInterval(mediaSweepOnce, 6 * 3600_000)
   if (typeof sweepTimer.unref === 'function') sweepTimer.unref()
+  // 0.10.3 审查修：清扫定时器原先没人收——插件卸载/热重载一次就漏一个（旧闭包抱着
+  // 旧目录每 6 小时扫一遍）。挂进 ctx.effect，teardown 时跟别的清理一起走。
+  try {
+    ctx.effect(() => () => {
+      clearInterval(sweepTimer)
+    }, 'dsh-qq-bridge: media sweep timer')
+  } catch {
+    /* 宿主不给 effect 就退回原状（unref 过，不拦进程退出） */
+  }
   // 表情库（v0.8.0）：她分享的表情包。目录在 homeDir 底下，隔离不过就当没有。
   const stickerDir = join(homeDir, 'stickers')
   const stickersOk = cfg.stickerEnabled !== false && scoped(stickerDir)
   let bridge = null
+
+  // R12 热修（2026-12-09 迁机实锤）：这两个闭包变量必须挂在 registerRoutes() 之前——
+  // 下面的待机判定（enabled=false / 白名单空）会提前 return，原来的声明位置在 return
+  // 之后永远不执行，/status 闭包一碰 listCache 就 TDZ，设置页整页「连不上」。
+  // 待机时页面也要能看（看到「待机」和原因），闭包变量就得先活下来。
+  let diagDone = false // 会话标题链路的一次性诊断开关（和 /status 路由同层，别放 createBridge 里——2026-11-15 作用域教训）
+  /* 会话/工作区清单缓存（2026-11-29 热修）：/status 每拍都 sessionController.list +
+   * 逐个冷会话 readSession（解压会话日志头）——会话一多就是秒级，client 的 8 秒闸都
+   * 过不了，设置页状态灯成片「状态响应慢」。清单只是设置页的勾选数据，滞后 8 秒
+   * 无害；缓存后 /status 只剩轻量的桥状态快照，毫秒级回。 */
+  let listCache = { at: 0, ready: false, sessions: [], workspaces: [] }
 
   // 设置页的数据接口（对齐 dsh-body：GET /status、GET|POST /config）。
   // 挂在待机判定之前 —— 待机时页面也要能看（看到「待机」和原因）。
@@ -570,23 +590,46 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
     res.end(JSON.stringify(obj, null, 2))
   }
 
-  /** 读请求体：收 Buffer 再一次性解码，汉字不会被 chunk 切断成替换符 */
+  /** 读请求体：收 Buffer 再一次性解码，汉字不会被 chunk 切断成替换符。
+   *  0.10.3 审查修：① 客户端中途断开原来没人接——promise 永不落定，guarded 里的
+   *  await 永挂、请求泄漏；现在 close 兜底回 499。② 超限不再 destroy()（浏览器那边
+   *  只会看到一句 Failed to fetch）——排空剩余数据，回一个干净的 413。 */
   function readBody(req, maxBytes = 1_000_000) {
     return new Promise((resolve, reject) => {
       const chunks = []
       let size = 0
+      let done = false
+      const fail = (err) => {
+        if (done) return
+        done = true
+        try { req.removeAllListeners('data') } catch { /* ignore */ }
+        try { req.resume() } catch { /* ignore */ }
+        reject(err)
+      }
       req.on('data', (c) => {
+        if (done) return
         const b = Buffer.isBuffer(c) ? c : Buffer.from(c)
         size += b.length
         if (size > maxBytes) {
-          req.destroy()
-          reject(new Error('body too large'))
+          const err = new Error(`请求体超过 ${maxBytes} 字节`)
+          err.statusCode = 413
+          fail(err)
           return
         }
         chunks.push(b)
       })
-      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-      req.on('error', reject)
+      req.on('end', () => {
+        if (done) return
+        done = true
+        resolve(Buffer.concat(chunks).toString('utf8'))
+      })
+      req.on('error', (err) => fail(err))
+      req.on('close', () => {
+        if (done) return
+        const err = new Error('客户端提前断开')
+        err.statusCode = 499
+        fail(err)
+      })
     })
   }
 
@@ -652,12 +695,8 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
     }
   }
 
-  let diagDone = false // 会话标题链路的一次性诊断开关（和 /status 路由同层，别放 createBridge 里——2026-11-15 作用域教训）
-  /* 会话/工作区清单缓存（2026-11-29 热修）：/status 每拍都 sessionController.list +
-   * 逐个冷会话 readSession（解压会话日志头）——会话一多就是秒级，client 的 8 秒闸都
-   * 过不了，设置页状态灯成片「状态响应慢」。清单只是设置页的勾选数据，滞后 8 秒
-   * 无害；缓存后 /status 只剩轻量的桥状态快照，毫秒级回。 */
-  let listCache = { at: 0, ready: false, sessions: [], workspaces: [] }
+  //（diagDone / listCache 已上移到 registerRoutes() 调用点之前——2026-12-09 迁机 TDZ 修：
+  //  待机判定提前 return 会跳过这里的 let，/status 闭包一碰 listCache 就是 TDZ，设置页整页「连不上」）
 
   function registerRoutes() {
     const webServer = safeGet('webServer')
@@ -849,7 +888,14 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
           try {
             atomicWriteJson(join(homeDir, 'config.json'), result.overrides)
             fileCfg = result.overrides
-            log(`设置页改了配置：${result.accepted.join('、')}（热重载/重启后生效）`)
+            // R13 热修（2026-12-09 迁机实锤「配置页面调整无效」）：运行中的桥抓着启动时这份
+            // cfg 对象，fileCfg 换新它看不见——sessionId 是「用时现读」的键，可以安全热生效。
+            // 连接类键（onebotHttp/ws/token/selfUin）不热改：running client 还是旧连接，热改=页面撒谎。
+            if (patch.sessionId !== undefined) {
+              cfg.sessionId = result.overrides.sessionId ?? ''
+              log(`sessionId 热生效：${cfg.sessionId || '(跟随最近活跃会话)'}`)
+            }
+            log(`设置页改了配置：${result.accepted.join('、')}（sessionId 立即生效；其余键热重载/重启后生效）`)
           } catch (err) {
             const e = new Error(`写 config.json 失败：${err?.message ?? err}`)
             e.statusCode = 500
@@ -860,7 +906,7 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
           ok: result.ok,
           accepted: result.accepted,
           rejected: result.rejected,
-          note: '改动已写进 config.json；热重载/重启后生效',
+          note: '改动已写进 config.json；sessionId 立即生效，其余键热重载/重启后生效',
           effective: redactCfg(cfg),
           overrides: redactCfg(result.overrides),
         })

@@ -41,6 +41,14 @@ export class OnebotClient {
 
   connect() {
     if (this.closed || !this.wsUrl) return
+    // 0.10.3 审查补：engines 要 Node ≥22（原生 WebSocket 从这代才有）——但模块被
+    // 手拷进老宿主时没人拦，这里 ReferenceError 进 catch，重连循环每拍喊一遍
+    // 「WS 连不上」。环境不满足就一句真话说清，不再空转。
+    if (typeof WebSocket === 'undefined') {
+      this.log('当前运行时没有原生 WebSocket（桥需要 Node ≥22）——收不了 QQ 事件，停止重连；请升级运行时')
+      this.closed = true
+      return
+    }
     try {
       const url = this.wsToken ? `${this.wsUrl}?access_token=${encodeURIComponent(this.wsToken)}` : this.wsUrl
       const ws = new WebSocket(url)

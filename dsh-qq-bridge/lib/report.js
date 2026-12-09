@@ -52,6 +52,28 @@ export const VALIDATORS = {
   // 以前白名单不认这个键，设置页改了也存不住）
   groupFlow: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
 
+  // 0.10.3 审查补：DEFAULTS/README 承诺可配、但设置页白名单一直不认的键——
+  // POST 过来全被「白名单外的键」拒掉，只能手改 config.json。补齐校验器
+  //（改完仍是热重载/重启后生效，跟别的键一个口径）：
+  photoStoreEnabled: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
+  fileStoreEnabled: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
+  photoMaxBytes: intBetween(0, 64 * 1024 * 1024, 8 * 1024 * 1024),
+  photoMaxPerMessage: intBetween(0, 20, 4),
+  mediaRetentionDays: intBetween(0, 3650, 45),
+  wakeWords: listVal,
+  wakeCooldownMinutes: intBetween(0, 1440, 10),
+  transport: (v) => {
+    const s = String(v ?? '').trim()
+    if (s && !['dsh', 'shell'].includes(s)) return { reason: '只认 dsh | shell（留空 = dsh）' }
+    return { value: s }
+  },
+  shellUrl: (v) => {
+    const s = String(v ?? '').trim()
+    if (s && !/^https?:\/\//.test(s)) return { reason: '要 http(s):// 开头的地址（留空 = 壳缺省 127.0.0.1:12742）' }
+    return { value: s }
+  },
+  syncTimeoutMs: intBetween(1000, 600000, 120000),
+
   targetRoot: (v) => ({ value: String(v ?? '').trim() }),
   allowRoots: listVal,
   denyRoots: listVal,
