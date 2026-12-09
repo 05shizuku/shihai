@@ -92,6 +92,14 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------- 配置表单
+    /** 相对时间（侧门出口/心跳的新鲜度用，v0.10.2）。 */
+    function agoText(ts) {
+      const s = Math.max(0, Date.now() - Number(ts ?? 0))
+      if (s < 60000) return `${Math.round(s / 1000)} 秒前`
+      if (s < 3600000) return `${Math.round(s / 60000)} 分钟前`
+      return `${Math.round(s / 3600000)} 小时前`
+    }
+
     /** 多行文本读成数组（换行 / 逗号 / 分号都算分隔，对齐 dsh-remember）。 */
     function splitLines(v) {
       return String(v ?? '')
@@ -303,13 +311,22 @@ window.__ModuleLoader__.load({
       }
 
       // 首屏健康卡：一句人话说清桥的现状
+      const hb = status.heartbeat ?? null
+      const sd = status.sideDoor ?? null
       const healthCard = card('桥现在怎么样',
         h('p', { style: { ...C.sub, fontSize: 14.5, color: 'var(--dsw-alias-label-primary)' } },
           status.running
-            ? '● 在跑：白名单有人，消息在递'
+            ? `● 在跑：白名单有人，WS ${hb ? (hb.ws ? '连着' : '断着（重连中）') : '—'}，消息在递`
             : '○ 待机——白名单还空着（下面第 3 步填上就活）'),
         h('p', { style: C.sub },
           `等回的挂起 ${status.pendingSize ?? 0} 条 · 消息流 ${ml.enabled ? `${ml.stats.length} 册` : '关着'} · 家在 ${status.homeDir ?? '—'}`),
+        // v0.10.2：群回话的两条硬规矩写进页面——点名闸与出口归属（都是真丢过话的地方）
+        h('p', { style: C.meta },
+          '群回话规矩：正文第一个气泡 @ 对方，桥才放行（点名闸）——没点名整段作废；侧门发过话后 120 秒内同一会话的正文认领会跳过（一轮一出口），出口归属看下面的观测台。'),
+        sd?.at
+          ? h('p', { style: C.meta },
+              `侧门出口：${agoText(sd.at)}被用过（${sd.target ?? '—'}${sd.sid ? ` · ${String(sd.sid).slice(0, 13)}…` : ' · 旧格式无归属'}）`)
+          : null,
       )
 
       // 四步向导：地址 → token → 谁能说话 → 测试 + 保存
@@ -343,11 +360,19 @@ window.__ModuleLoader__.load({
         kv([
           ['插件', h('span', { style: C.mono }, `dsh-qq-bridge ${status.plugin?.version ?? ''}`)],
           ['状态', status.running ? '在跑（白名单有人，WS 连着）' : '待机（enabled=false 或白名单空）'],
+          ['OneBot WS', hb
+            ? (hb.ws ? `连着（心跳 ${agoText(hb.at)}）` : `断着（重连中，心跳 ${agoText(hb.at)}）`)
+            : '无心跳文件'],
+          ['桥活了多久', hb ? `${Math.round((hb.uptimeMs ?? 0) / 60000)} 分钟（v${hb.version ?? '?'}）` : '—'],
           ['等回的挂起', `${status.pendingSize ?? 0} 条（${status.staleSeconds ?? 300} 秒没回话就算过期）`],
           ['消息流', ml.enabled
             ? `${ml.stats.length} 册，共 ${ml.stats.reduce((n, x) => n + (x.lines || 0), 0)} 行（一个群/一个人一册）`
             : '关着（messageLogEnabled=false）'],
         ]),
+        sd
+          ? h('div', { style: { ...C.mono, fontSize: 11.5, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'pre-wrap' } },
+              `侧门出口最近一次：${new Date(Number(sd.at)).toLocaleString()} · ${sd.target ?? '—'} · 归属 ${sd.sid ? String(sd.sid).slice(0, 13) + '…' : '旧格式（无 sid，不拦任何会话）'}\n指纹：${String(sd.text ?? '').slice(0, 60)}`)
+          : null,
         ml.stats.length
           ? h('div', { style: { ...C.mono, fontSize: 11.5, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'pre-wrap' } },
               ml.stats.map((x) => `${x.lines} 行  ${x.file}`).join('\n'))

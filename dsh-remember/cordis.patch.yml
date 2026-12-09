@@ -2,5 +2,5 @@
     - id: dsh-remember
       name: 'dsh-remember'
       config:
-        mode: 'service'
-        serviceUrl: 'http://127.0.0.1:12741'
+        mode: 'inline'
+        dataDir: 'E:\大肥鱼\数据\home\.dsh-remember'

@@ -633,6 +633,9 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
       homeDir,
       dshHome,
       pendingSize: bridge ? bridge.pendingSize : 0,
+      // v0.10.2：侧门出口占用 + 心跳——设置页看得见「谁刚用过群出口」「WS 断没断」
+      sideDoor: readJson(join(homeDir, 'tool-sent.json'), null),
+      heartbeat: readJson(join(homeDir, 'heartbeat.json'), null),
       messageLog: messageLog
         ? { enabled: true, stats: messageLog.stats() }
         : { enabled: false, stats: [] },
@@ -1048,7 +1051,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 刹车（规格硬编码）：窗长 8 分钟写死、窗内不逐条唤醒、缓存上限 20 条、
   // 总开关 cfg.groupFlow 默认关。
   const groupFlowEnabled = cfg.groupFlow === true
-  const GROUP_WINDOW_MS = 1 * 60 * 1000   // R12：8→3→1 分钟（维护者拍板——1 分钟收音即递，实时感优先）
+  const GROUP_WINDOW_MS = 6 * 60 * 1000   // R12：8→3→1→6 分钟（维护者 2026-12-08 拍板——重装后改 6 分钟一窗，降噪省 token）
   const GROUP_FLOW_CACHE_MAX = 20
   // R6 顺延（R3A-005，2026-11-30）：失败留证只留最新 10 份 —— dumpFailedFlow 落证时顺手清扫
   // （按文件名里的毫秒时间戳排序，超出删除，清扫数进日志）。prompt 长期失败时留证文件随失败
@@ -1908,7 +1911,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const mark = JSON.parse(readFileSync(markPath, 'utf8'))
         const fresh = Date.now() - Number(mark.at ?? 0) < 120 * 1000
         const target = toGroup ? "group:" + groupId : "private:" + userId
-        if (fresh && mark.target === target) {
+        // v0.10.2 会话归属（2026-12-09 串台实锤）：mark 带了 sid（_grp.mjs 从 DSH_SESSION_ID
+        // 读）时只拦同会话的重复——测试会话/主 GUI 会话的侧门发送不再占这个会话的 120 秒
+        // 出口窗，带 @ 的正牌回话不被挤掉。mark 没带 sid（旧脚本写的）→ 放行：宁冒「自己
+        // 侧门+正文」双发的小风险，不受跨会话抢出口的大风险（规避法照旧：一轮一出口都走侧门）。
+        const markSid = String(mark.sid ?? '')
+        const sameSession = Boolean(markSid) && markSid === String(targetSid ?? '')
+        if (fresh && sameSession && mark.target === target) {
           // R10A-04（P2）留证：被吞轮补一行零正文账——「静默吞且零留证」收口（审计只有目标形状
           // 与时间窗，不记内容，§0.6 家族）。账写不进不挡吞轮——日志已有一行真话。
           try {
