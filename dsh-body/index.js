@@ -43,6 +43,16 @@ import {
 import { applyConfigPatch, tailLines } from './lib/report.js'
 import { appendEvent, countEvents, makeEvent, readEvents, renderFastSection } from './lib/fast.js'
 import {
+  dayKeyFromMs,
+  daySeedOf,
+  mergeV2Cfg,
+  migrateStateV1toV2,
+  tick as tickV2Core,
+} from './lib/body-v2.mjs'
+import { mergeEventsByTime, readSproutEvents, resolveV2Switch } from './lib/v2-events.mjs'
+import { planLocalEvents } from './lib/v2-wiring.mjs'
+import { rowsFromUtterances } from './lib/v2-vocab.mjs'
+import {
   atomicWriteJson,
   claimInstance,
   instanceStillOwner,
@@ -404,6 +414,15 @@ export function apply(ctx, baseConfig = {}) {
     const { cfg, stateFile, moodFile, statusFile } = paths()
     let st = load(stateFile)
 
+    // ── 身体 v2 部署日（设计稿 §11 部署日接线批；v2-events.mjs「备妥」形状的执行面）──
+    // 开关 cfg.v2.enabled（resolveV2Switch 单一事实源）：开着走 v2 核（五驱力/性格层
+    // 逐日漂移/事件记忆库/状态生长句），关着 v1 全路径照跑（C0-11 生产闸：一键回 v1，
+    // 出问题先关闸再修，不回滚代码）。
+    if (resolveV2Switch(cfg)) {
+      st = tickV2Path(cfg, st, now, { stateFile, moodFile, statusFile })
+      return st
+    }
+
     // 快层：先记下这一轮之前的样子，做完再看哪些事真的发生了（同一件事只记一次）
     const msOf = (v) => {
       const n = Number(v)
@@ -524,25 +543,99 @@ export function apply(ctx, baseConfig = {}) {
 
     atomicWriteJson(stateFile, st)
     // 给人看的读数（不进提示词，只是方便你自己查）
+    writeStatusFile(cfg, statusFile, st, now)
+    return st
+  }
+
+  /**
+   * 身体 v2 单拍（部署日接线批）：核统一结算五驱力，壳只管 IO 与本地事件发射。
+   * 形状逐条对齐 v2-events.mjs 头注释的「部署日接线形状（备妥）」——本函数就是它的执行面。
+   * 任何一步炸了都往 lastTickError 走（runTick 兜着），绝不阻断她写字。
+   */
+  function tickV2Path(cfg, st, now, files) {
+    const { stateFile, moodFile, statusFile } = files
+    const tzMin = -new Date(now).getTimezoneOffset()
+
+    // ① 形状：现役 v1 state → v2（一次性迁移，读数零跳变——M-2 钉；v:2 标记位判形状）
+    if (Number(st?.v) !== 2) {
+      const daySeed = daySeedOf(dayKeyFromMs(now, tzMin) || '', 0)
+      st = migrateStateV1toV2(st, now, daySeed)
+      log('身体 v2：状态已从 v1 迁移（五驱力换轴，读数零跳变）')
+    }
+
+    // ② v1 行游标保鲜：v2 期间用字节游标读 sprout 流，v1 的行游标同步推进到最新——
+    //    关闸回 v1 时 v1 游标就是新鲜位（v2 期间积累的行不重放，幻影情绪防）。
+    //    blocked 时不动游标（v1 自己的校准旗逻辑接管）。
+    const v1Cursor = readMoodEvents(moodFile, Number(st.moodEventsConsumed) || 0)
+    if (!v1Cursor.blocked) st.moodEventsConsumed = v1Cursor.nextIndex
+
+    // ③ sprout 流：remember 染色笔记的字节游标增量读（R1C-03/R1A-03 纪律在 v2-events.mjs）
+    const cfg2 = mergeV2Cfg(cfg)
+    const got = readSproutEvents(moodFile, st.v2MoodCursor, {
+      nowMs: now,
+      levelGate: cfg2.shocks?.tense?.levelGate,
+    })
+    st.v2MoodCursor = got.cursor
+    if (got.blocked) log('身体 v2：mood 流读不动，挂校准旗（不重放历史，恢复后从新尾续读）')
+    if (got.reset) log('身体 v2：mood 流被截断/重写，本拍从头重读')
+
+    // ④ 本地事件（壳侧现算：活动/加饭/三餐/错过）与 sprout 流按时序合并喂核
+    const balance = readBalance(cfg.balanceFile, dshHome)
+    const plan = planLocalEvents(st, {
+      nowMs: now,
+      balance,
+      topUpEnabled: cfg.topUpEnabled !== false,
+      meals: cfg.meals,
+      tiers: cfg.tiers,
+      missedGraceMinutes: cfg.missedGraceMinutes,
+      tzOffsetMinutes: tzMin,
+      hostActiveAtMs: lastActiveStamp > 0 ? lastActiveStamp : 0,
+    })
+    st = { ...st, ...plan.patch }
+    for (const line of plan.logs) log(line)
+
+    // ⑤ 核单拍：状态全部由核结算（壳不碰驱动轴）
+    const r = tickV2Core(st, {
+      nowMs: now,
+      events: mergeEventsByTime([got.events, plan.events]),
+      cfg: cfg2,
+      tzOffsetMinutes: tzMin,
+    })
+    st = r.state
+
+    // ⑥ 状态生长句/事件句 → body-events.jsonl（append-only；v1 fast.js 原样，
+    //    kind='state' 不扩 v1 FAST_KINDS——remember 侧未知 kind→'other' 不折情绪，C0-5）
+    const { eventsFile } = paths()
+    for (const row of rowsFromUtterances(r.utterances)) {
+      if (!appendEvent(eventsFile, row)) log(`快层事件写不进去：${row.kind}`)
+      else log(`快层：${row.kind} · ${row.text}`)
+    }
+
+    atomicWriteJson(stateFile, st)
+    writeStatusFile(cfg, statusFile, st, now, balance)
+    return st
+  }
+
+  /** 给人看的读数（不进提示词，只是方便你自己查）——v1/v2 两路共用（v2 state 字段兼容面在案） */
+  function writeStatusFile(cfg, statusFile, st, now, balanceHint) {
     atomicWriteJson(statusFile, {
       updatedAt: new Date(now).toISOString(),
-      hunger: round(st.hunger),
-      energy: round(st.energy),
-      mood: round(st.mood),
-      anger: round(st.anger),
-      sadness: round(st.sadness),
-      lastMeal: st.lastMeal,
-      missed: st.missed,
-      lastMoodEvent: st.lastMoodEvent,
-      lastTopUp: st.lastTopUp,
-      lastSeenBalance: st.lastSeenBalance,
-      balance: readBalance(cfg.balanceFile, dshHome),
+      hunger: round(st?.hunger),
+      energy: round(st?.energy),
+      mood: round(st?.mood),
+      anger: round(st?.anger),
+      sadness: round(st?.sadness),
+      lastMeal: st?.lastMeal,
+      missed: st?.missed,
+      lastMoodEvent: st?.lastMoodEvent,
+      lastTopUp: st?.lastTopUp,
+      lastSeenBalance: st?.lastSeenBalance,
+      balance: balanceHint != null ? balanceHint : readBalance(cfg.balanceFile, dshHome),
       targets: (() => {
         const t = getTargets()
         return { applyToAll: getCfg().applyToAll, root: t.root, ids: t.ids }
       })(),
     })
-    return st
   }
 
   function round(v) {

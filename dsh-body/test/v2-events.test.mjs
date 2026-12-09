@@ -262,14 +262,32 @@ test('E-8 接线开关：cfg.v2.enabled 默认 false；缺省/坏形一律 off�
   assert.equal(mergeV2Cfg(v1Like).enabled, undefined, '未配置时出口无 enabled 键（缺省即 off）')
 })
 
-test('E-9 静态零接线：index.js（v1 tick 主路径）零 v2 模块引用——off=全链零行为变化的结构性证明', () => {
+test('E-9 部署日接线钉：分叉守卫在场 + v2 调用全圈在 tickV2Path 内（off=v1 主路径零行为变化）', () => {
   const raw = readFileSync(join(here, '..', 'index.js'), 'utf8')
-  for (const name of ['v2-events', 'v2-vocab', 'body-v2', "lib/body-v2.mjs", 'resolveV2Switch', 'readSproutEvents', 'rowsFromUtterances', 'renderFastLines']) {
-    assert.ok(!raw.includes(name), `index.js 不得引用 ${name}（v1 照跑；接线=部署日随开关翻）`)
+  // ① 守卫在场：cfg.v2.enabled（resolveV2Switch）分叉守在 tick 主路径开头——
+  //    关闸（off）时 v1 全路径照跑（C0-11 生产闸：一键回 v1，不回滚代码）。
+  assert.ok(raw.includes('resolveV2Switch(cfg)'), 'tick 主路径的分叉守卫在场')
+  assert.ok(/if \(resolveV2Switch\(cfg\)\) \{[\s\S]*?tickV2Path\(cfg, st, now/.test(raw), 'off 先行：v2 分支由开关把门')
+  // ② v2 执行面全部圈在 tickV2Path 函数体内：核 tick/桥接/词汇出口的调用点行号
+  //    都落在「function tickV2Path」与下一个顶层 function 之间——v1 路径零触碰。
+  const lines = raw.split(/\r?\n/)
+  const callers = ['tickV2Core(', 'planLocalEvents(', 'readSproutEvents(', 'rowsFromUtterances(', 'mergeEventsByTime(', 'migrateStateV1toV2(', 'mergeV2Cfg(']
+  const start = lines.findIndex((l) => l.includes('function tickV2Path'))
+  assert.ok(start >= 0, 'tickV2Path 在场（部署日接线形状的执行面）')
+  let end = -1
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^  function |^  \/\*\*/.test(lines[i])) { end = i; break }
   }
-  // 现役插件入口面零变化：v2 桥接层只被测试与（未来的）部署日接线 import
+  assert.ok(end > start, 'tickV2Path 有界（下一个函数之前）')
+  for (const name of callers) {
+    const inside = lines.some((l, i) => i > start && i < end && l.includes(name))
+    const outside = lines.some((l, i) => (i <= start || i >= end) && l.includes(name) && !l.trim().startsWith('*') && !l.trim().startsWith('//'))
+    assert.ok(inside, `${name} 在 tickV2Path 内调用（接线面）`)
+    assert.ok(!outside, `${name} 不在 v1 主路径出现（off=零行为变化的结构性证明）`)
+  }
+  // ③ 现役插件入口面零变化：包导出不新增 v2 子路径（E-8 保留原判）
   const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'))
-  assert.ok(!JSON.stringify(pkg.exports).includes('v2-events'), '包导出面不新增 v2 子路径（零行为变化）')
+  assert.ok(!JSON.stringify(pkg.exports).includes('v2-events'), '包导出面不新增 v2 子路径')
 })
 
 // ───────────────────────── E-10 on=事件进核（端到端） ─────────────────────────

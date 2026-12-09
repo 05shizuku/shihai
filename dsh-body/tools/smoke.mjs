@@ -237,5 +237,79 @@ await configRoute.handler(fakeReq('POST', JSON.stringify({ sleep: { start: '99:9
 if (bad.status !== 400) throw new Error(`坏配置应该被拒，结果 ${bad.status}`)
 
 dispose?.()
-console.log('OK：注入、落盘、吃饭、设置页接口都正常')
+
+// ---- 身体 v2 部署日冒烟：cfg.v2.enabled 翻牌 → 核接线端到端（设计稿 §11 部署日接线批）----
+// 验四件事：state 一次性迁移成 v2 形状（v:2）；五驱力落盘；饭点 meal 事件进核后
+// 状态生长句/事件句真写进 body-events（kind='meal'）；身体段照挂且零阿拉伯数字。
+{
+  const v2Dir = join(tmpdir(), 'dsh-body-smoke-v2')
+  rmSync(v2Dir, { recursive: true, force: true })
+  mkdirSync(v2Dir, { recursive: true })
+  const v2Balance = join(v2Dir, 'usage.json')
+  writeFileSync(v2Balance, JSON.stringify({ lastBalance: 6.5 }), 'utf8')
+  const v2Sections = []
+  const ctx2 = {
+    logger: { info: (m) => console.log('  v2 log>', m) },
+    effect(fn, label) {
+      const disposer = fn()
+      return () => disposer?.()
+    },
+    on(event, fn) {
+      handlers[event] = fn
+      return () => delete handlers[event]
+    },
+    get(key) {
+      if (key === 'webServer') return { register() { return () => {} } }
+      if (key === 'connection') return { requestRejection: () => null }
+      return null
+    },
+  }
+  const dispose2 = mod.apply(ctx2, {
+    dataDir: v2Dir,
+    balanceFile: v2Balance,
+    stateFile: join(v2Dir, 'state.json'),
+    moodFile: join(v2Dir, 'mood-events.jsonl'),
+    fishHome: join(v2Dir, 'fish-home'),
+    targetRoot: join(v2Dir, 'home'),
+    meals: [{ id: 'smoke', label: '试饭', at: hhmm, windowMinutes: 90 }],
+    v2: { enabled: true },
+  })
+  handlers['agent/created']?.({
+    agent: {
+      session: { header: { id: 'session-smoke-v2', cwd: join(v2Dir, 'home') } },
+      ctx: {
+        systemPrompt: { section(s) { v2Sections.push(s); return () => v2Sections.pop() } },
+        effect(fn) {},
+      },
+    },
+  })
+  const stV2 = JSON.parse(readFileSync(join(v2Dir, 'state.json'), 'utf8'))
+  console.log('--- v2 state ---', {
+    v: stV2.v,
+    hunger: stV2.hunger,
+    energy: stV2.energy,
+    mood: stV2.mood,
+    lastMeal: stV2.lastMeal?.label,
+  })
+  if (Number(stV2.v) !== 2) throw new Error(`v2 翻牌后 state 不是 v2 形状：v=${stV2.v}`)
+  for (const k of ['hunger', 'energy', 'mood', 'anger', 'sadness']) {
+    if (!Number.isFinite(stV2[k])) throw new Error(`v2 state 缺五驱力字段：${k}`)
+  }
+  const v2EventsFile = join(v2Dir, 'body-events.jsonl')
+  const v2Events = readFileSync(v2EventsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  console.log('--- v2 快层事件 ---\n' + v2EventsFile.replace(/^/, '').length + ' 行\n' + v2Events.map((e) => `${e.kind} · ${e.text}`).join('\n'))
+  if (!v2Events.length) throw new Error('v2 路径首拍事件流为空')
+  if (!v2Events.some((e) => e.kind === 'meal')) throw new Error('v2 路径到饭点没记 meal 句')
+  for (const e of v2Events) {
+    if (/[0-9]/.test(String(e.text ?? ''))) throw new Error(`v2 事件句出现阿拉伯数字：${e.text}`)
+    if (e.source !== 'dsh-body') throw new Error(`v2 事件来源不对：${e.source}`)
+  }
+  const v2Text = v2Sections[0]?.text?.() ?? ''
+  if (!v2Text.includes('<dsh-body>')) throw new Error('v2 路径身体段没挂上')
+  if (/[0-9]/.test(v2Text)) throw new Error('v2 注入文本里出现了阿拉伯数字')
+  dispose2?.()
+  rmSync(v2Dir, { recursive: true, force: true })
+}
+
+console.log('OK：注入、落盘、吃饭、设置页接口、v2 接线端到端都正常')
 rmSync(dataDir, { recursive: true, force: true })
