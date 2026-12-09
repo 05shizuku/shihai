@@ -444,15 +444,14 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 
 | 工具 | 干什么 |
 | --- | --- |
-| `remember` | 记一条：`text` 必填，`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问） |
+| `remember` | 记一条：`text` 必填，`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问）；`source`（v0.33.0 · 分层记忆来源）：`user` 用户原话／`tool` 工具验证／`review` 自己复盘／`infer` 从残片推断（缝合）——原话和验证过的可信度高于推断，不填 = 未标（出口不占字） |
 | `recall` | 翻账本：`query`（几个词）、`limit`（默认 5，**每一路的上限**，不指定 `kind` 时账本/快层/意图层各翻这么多，最多 3 倍）、`kind`、`include_sealed`、`group`（只翻意图层里某个场：群号，或 `'private'` 只翻私聊）、`full`（要原文全文，默认每条截到 `recallItemMax` 字） |
 | `forget` | `fade` 分量减半 / `seal` 按住（`until` 到点自松／`cond` 等一条翻篇自松／都不给 = 手动按住）/ `restore` 松开（三种按法一把全清） |
 | `memory_list` | 账本现在什么样：几条、最重的是哪些、现在好奇的是哪些、哪些习惯上了快通路、最近写了什么 |
 | `emotion_state` | 看我心里此刻攒出来的那些情绪：按各自的半衰期淡下去的笔记（只是上次的笔记，不是现在必须摆出的样子） |
 | `emotion_tune` | 改一种情绪的系数（权重／半衰期）：只往 `DSH 安装目录/.dsh\.dsh-remember\emotion.jsonl` 追加一行（从多少改到多少、为什么），原话只增不改；半衰期也只对往后的事件生效（事件行写死当时的值，不追溯重算） |
-| 
-arrate | 思量（定案 A，2026-11-18）：以第一人称写一段「我怎么看最近的自己」，落成思量条。refs 只收种子（r_ 开头）——事件不是种子，要引用先 remember 成种子。逐条相续不覆盖；答四问挂【思量】段，没答翻得到 |
-| | ikarma | 记一笔违熏：种子说「会做得不一样」（will_do）但实际没做到。只往 `vikarma.jsonl` 追加一行（seedId + echoId 双键、expected 自动取 will_do、reason 三选一），**不进复现轴** —— 它量的是校正质量，扣现行倾向就把逻辑搞反了。recall 翻到时行尾提醒（30 天内） |
+| `narrate` | 思量（定案 A，2026-11-18）：以第一人称写一段「我怎么看最近的自己」，落成思量条。refs 只收种子（r_ 开头）——事件不是种子，要引用先 remember 成种子。逐条相续不覆盖；答四问挂【思量】段，没答翻得到 |
+| `vikarma` | 记一笔违熏：种子说「会做得不一样」（will_do）但实际没做到。只往 `vikarma.jsonl` 追加一行（seedId + echoId 双键、expected 自动取 will_do、reason 三选一），**不进复现轴** —— 它量的是校正质量，扣现行倾向就把逻辑搞反了。recall 翻到时行尾提醒（30 天内） |
 
 `memory_list` 里现在多一段「现在好奇的：」，每条是
 `· <主题>：<我想知道什么>（惦记 N 次）`，下面跟一句

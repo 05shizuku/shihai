@@ -404,6 +404,13 @@ function toolSpecs(executes) {
         description:
           'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）。默认 fact。',
       },
+      source: {
+        type: 'string',
+        required: false,
+        enum: ['user', 'tool', 'review', 'infer'],
+        description:
+          '这条从哪来（分层记忆 2026-12-09：条条带来源，出口会亮「来源·…」）：user 用户亲口说／tool 工具验证过／review 自己复盘掂出来的／infer 从残片推的（缝合）。不填=未标。原话、验证的条翻出来时可信度高于推断——写的时候顺手标一句，以后翻起来不用自己猜。',
+      },
       slot: {
         type: 'string',
         required: false,
@@ -2392,6 +2399,18 @@ export function apply(ctx, baseConfig = {}) {
       )
     }
     add('dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), () => currentSection(Date.now(), agent))
+    // 说话的分寸段（2026-12-09 定案，配合分层记忆设计）：账本负责「记得准」，
+    // 这一段负责「说的时候不装」——分级／缝合／冲突三条硬规矩，只三行，每轮随账本送到开头。
+    // 放最后（order = 账本段 + 1）：先看记得什么，再对齐怎么说。
+    if (cfg.rulesNoteEnabled !== false) {
+      const rulesNote = [
+        '【说话的分寸】',
+        '· 分级：确认过的直接说；推断标「多半／据…推」；翻不到的，说没有，不补细节。',
+        '· 缝合：几条残记录拼出的经过，标「据…重建」，不当事实说。',
+        '· 冲突：账本和用户最新说法撞上，当场问清以哪个为准，不悄悄统一口径。',
+      ].join('\n')
+      add('dsh-remember:note', clamp(cfg.sectionOrder, 1000, 9999) + 1, () => rulesNote)
+    }
     if (!offs.length) return false
     attached.set(agent, offs)
     liveOffs.add(offs)

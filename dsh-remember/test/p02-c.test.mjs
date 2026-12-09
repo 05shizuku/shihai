@@ -3,7 +3,8 @@
  * 施工稿 docs/权限门-P02-施工稿.md §0 契约 8-9 / §2.3 挡下精确语义全文 / §三批 P②-C 行 / §四红线）。
  *
  * 六族钉（验收清单逐条，对应 ADR-0011「挡下事件四类枚举」追加节）：
- *   1. 范围闸钉（四类之①）：构造范围外会话——八段全空（范围外零段注册 + 范围内八段在挂作对照）；
+ *   1. 范围闸钉（四类之①）：构造范围外会话——九段全空（范围外零段注册 + 范围内九段在挂作对照；
+ *      2026-12-09 起「九段」= 八账段 + 说话的分寸段 dsh-remember:note，分寸段同受范围闸管辖）；
  *      九工具全部回 OUT_OF_SCOPE_NOTE 同文案（REJECTS 形状表六工具 + 兜底形状三工具逐类断言，
  *      缺必填会被宿主校验层当坏结果——形状合规也是契约）。
  *   2. denyRoots 三层钉（四类之②）：restrict 挂 deny 九名 + guard 固定话逐字 + execute 第三层
@@ -46,7 +47,7 @@ const DENY_GUARD_NOTE = '这本账不在这条会话的目录里（设置页里�
 const SERVICE_YIELD_503 = '单例闸：账本已由别的实例接管，本服务让位（§0.7 不许同 dataDir 同跑）。'
 
 const NINE = ['remember', 'recall', 'forget', 'memory_list', 'emotion_state', 'emotion_tune', 'vikarma', 'narrate', 'transform']
-/** 八段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的「八段」按渲染器全数计）。 */
+/** 九段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1）。 */
 const SECTION_NAMES = [
   'dsh-remember:self',
   'dsh-remember:narration',
@@ -56,6 +57,7 @@ const SECTION_NAMES = [
   'dsh-remember:stream',
   'dsh-remember:emotion',
   'dsh-remember',
+  'dsh-remember:note',
 ]
 
 // ---------------------------------------------------------------- rig（dual-mode.e2e.test.mjs 同款假宿主）
@@ -144,14 +146,14 @@ function makeHarness(dataDir, extraCfg = {}) {
 
 // ---------------------------------------------------------------- 钉 1：范围闸（四类之①）
 
-test('挡下钉①：范围外会话八段全空 + 九工具全部回 OUT_OF_SCOPE_NOTE 同文案（形状表+兜底逐类）', async () => {
+test('挡下钉①：范围外会话九段全空 + 九工具全部回 OUT_OF_SCOPE_NOTE 同文案（形状表+兜底逐类）', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'p02c-scope-'))
   const dataDir = join(dir, 'book-home')
   mkdirSync(dataDir, { recursive: true })
   try {
     const h = makeHarness(dataDir, { targetRoot: join(dir, 'house'), emotionSectionEnabled: true })
 
-    // 范围内对照：照常记账、八段全在挂——证明范围外的「空」是真被挡，不是插件没挂段
+    // 范围内对照：照常记账、九段全在挂——证明范围外的「空」是真被挡，不是插件没挂段
     const inscopeSections = []
     const me = h.makeAgent('session-in', join(dir, 'house'), inscopeSections)
     const got = await h.tools.get('remember').execute(
@@ -162,15 +164,15 @@ test('挡下钉①：范围外会话八段全空 + 九工具全部回 OUT_OF_SCO
     assert.deepEqual(
       inscopeSections.map((s) => s.name),
       SECTION_NAMES,
-      '范围内八段全在挂（对照面）',
+      '范围内九段全在挂（对照面，含说话的分寸段）',
     )
     const mainSpec = inscopeSections.find((s) => s.name === 'dsh-remember')
     assert.ok(mainSpec.text().includes('范围钉用的一条账'), '范围内主池段有货')
 
-    // 被挡会话：八段全不挂（零注册）
+    // 被挡会话：九段全不挂（零注册——分寸段也在挂载闸之内，范围外一个都不出现）
     const outsiderSections = []
     const outsider = h.makeAgent('session-out', join(dir, '别处'), outsiderSections)
-    assert.equal(outsiderSections.length, 0, '被挡会话八段全不挂（零注册）')
+    assert.equal(outsiderSections.length, 0, '被挡会话九段全不挂（零注册）')
     assert.equal(outsider.ctx.__restrictions.length, 1, '范围外会话在自己那层被 restrict 一次')
     assert.equal(outsider.ctx.__guards.length, 1, '范围外会话在自己那层挂了 guard')
 
@@ -244,7 +246,7 @@ test('挡下钉②：denyRoots 三层（restrict/guard/execute）+ 认不出目�
     // 隔离会话：三层全落
     const outsiderSections = []
     const outsider = h.makeAgent('session-out', join(dir, '禁区', '里屋'), outsiderSections)
-    assert.equal(outsiderSections.length, 0, '隔离会话八段全不挂')
+    assert.equal(outsiderSections.length, 0, '隔离会话九段全不挂')
     assert.equal(outsider.ctx.__restrictions.length, 1, '第一层 restrict：agent 自己那层 deny 一次')
     assert.deepEqual(
       (outsider.ctx.__restrictions[0]?.deny ?? []).join(','),
@@ -374,7 +376,7 @@ test('挡下钉⑤⑥：service 模式同钉（范围外九工具同文案+段�
     // ⑤ 范围外：九工具同文案 + 段零挂（inline 与 service 共享注册壳——R4 复审结论的钉）
     const outsiderSections = []
     const outsider = h.makeAgent('session-out', join(home, '别处'), outsiderSections)
-    assert.equal(outsiderSections.length, 0, 'service 模式：被挡会话八段全不挂')
+    assert.equal(outsiderSections.length, 0, 'service 模式：被挡会话九段全不挂')
     for (const name of NINE) {
       const r = await h.tools.get(name).execute({}, { agent: outsider })
       assert.equal(r.ok, false, `service 模式 ${name} 拒绝`)

@@ -28,6 +28,18 @@ export const KIND_LABEL = {
 }
 
 /**
+ * 来源标签（2026-12-09，与维护者的分层记忆设计对齐）：
+ * 条条带来源，出口亮出来——原话和验证过的东西可信度高于推断（缝合）。
+ * 空值 = 未标（旧条都走这条），不占字。
+ */
+export const SOURCE_LABEL = {
+  user: '原话',
+  tool: '验证',
+  review: '复盘',
+  infer: '推断',
+}
+
+/**
  * 习惯层：某个情境里我会照着做的事。
  *
  * 双通路的意思：同一条记忆只走一条路的话，要么每次都靠「竞争」抢位置，
@@ -330,6 +342,12 @@ export function makeNode(input = {}, now = Date.now()) {
     transformedAt: Number(src.transformedAt) || 0,
     text,
     kind: normKind(src.kind),
+    /**
+     * 来源（2026-12-09，与维护者的分层记忆设计对齐）：这条话从哪来——
+     * user 用户原话／tool 工具验证／review 复盘掂出来的／infer 从残片推的（缝合）。
+     * 空 = 未标（旧条全走这条）。展示侧只在有值时亮「来源·…」，不占未标条的字。
+     */
+    source: cleanText(src.source, 16),
     /** 只有 kind='self' 有意义：这条自我陈述占哪个槽位 */
     slot: normKind(src.kind) === 'self' ? normSlot(src.slot) : '',
     /**
@@ -543,6 +561,8 @@ export function renderLine(node, now, { byId } = {}) {
   }
   // 转识成智（定案 D）：原种子被转化后行尾指路——不删、翻得到、有方向
   if (node.transformed && node.transformedBy) extra.push(`已转化 → ${node.transformedBy}`)
+  // 来源（2026-12-09）：有标才亮。先给依据、再给分量——读的人不用猜这句话是听来的还是拼出来的
+  if (node.source) extra.push(`来源·${SOURCE_LABEL[node.source] ?? node.source}`)
   if (when) extra.push(when)
   extra.push(`分量 ${clampWeight(node.weight).toFixed(1)}`)
   return `· ${bits.join('')}（${extra.join(' · ')}）`

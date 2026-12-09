@@ -510,6 +510,8 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         audience: currentAudience(t),
         // 深观层（识海路线图七）：这条要不要写进「只想留给自己」的那一层（写下那一刻定死）
         private: args?.private === true,
+        // 来源（2026-12-09）：user 用户原话／tool 工具验证／review 复盘／infer 推断（缝合）——出口亮「来源·…」
+        source: args?.source,
         weight: args?.weight,
         changes: args?.changes,
         conflicts: args?.conflicts,
