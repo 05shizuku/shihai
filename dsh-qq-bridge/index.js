@@ -53,6 +53,10 @@ import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, writeHeartbeat } from './lib/hear
 
 export const name = 'dsh-qq-bridge'
 
+/** 唤醒词递话的前缀（与 1894 行的 wakePrefix 同源）：回声处理必须双前缀都认，
+ *  不然唤醒词轮的挂起不认主、echo 旗不立、回话资格不入队——三连丢（2026-12-09/10）。 */
+const WAKE_PROMPT_PREFIX = '【QQ·唤醒词】'
+
 /** 只硬依赖会话服务：收发的路都在它身上。 */
 export const inject = ['sessionController', 'sessions', 'sessionQuery']
 
@@ -552,7 +556,7 @@ export function apply(ctx, baseConfig = {}) {
         const arr = readJson(pendingFile, null)
         // 存档两种形状：数组（早期）/ {savedAt, items}（现在）
         const list = Array.isArray(arr) ? arr : Array.isArray(arr?.items) ? arr.items : []
-writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
+writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: pending.primedWaitingCount(), ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
       } catch (err) {
@@ -1891,7 +1895,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       if (!sid) return
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
       // @ 那句没说清目的，会话那边自己拿 OneBot HTTP get_group_msg_history 拉（README「群话带上下文」节）。
-      const wakePrefix = wakeHit && !atMeHit ? '【QQ·唤醒词】' : prefix
+      const wakePrefix = wakeHit && !atMeHit ? WAKE_PROMPT_PREFIX : prefix
       const line = formatGroupPrompt({ prefix: wakePrefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? '')) }) + mediaLines(mediaG, String(midG ?? '')) + photoLines(savedG) + (wakeHit && !atMeHit ? '\n\n（唤醒词命中——没@你。读完上下文后自己判断要不要说话：值得就正常回复；不值得就只回「（沉默）」两个字，我不会把它发出去。沉默不是失礼，是分寸。）' : '')
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——群 @ 递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样（挂起带 meta chatType/groupId，回话才知道发回哪个群）；
@@ -2090,19 +2094,28 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       }
       if (!sid) return
       const text = type === 'user/message' ? userText(data.message ?? data) : ''
+      // [v0.11.1 唤醒词前缀修复 2026-12-10] 唤醒词递话开头是【QQ·唤醒词】，
+      // 旧检查只认【QQ】——导致唤醒词轮三连败：挂起不认主、echo 旗不立、
+      // 回话资格不入队（2026-12-09/10 连丢四条唤醒词回话的根因）。
+      // 放宽到双前缀是安全的：sawPrompt 仍只认 isVerified（rpcId 精认/原文全等），
+      // GUI 打字冒名的旧防线（2026-11-28 审核修复）不动。
+      // [v0.11.1] 认出是双前缀之一后，把「匹配到的那一个」传给 bindTurn——
+      // replyLooksBound 按 includes(前缀) 匹配，传错前缀会让递话认不上。
+      const matchedPrefix = text.startsWith(prefix) ? prefix : (text.startsWith(WAKE_PROMPT_PREFIX) ? WAKE_PROMPT_PREFIX : null)
+      const oursPrefix = matchedPrefix !== null
       if (!targetSid) {
         // 目标还没认下：只认我们自己的话（前缀对得上），别的一律不看
-        if (type === 'user/message' && text.startsWith(prefix)) targetSid = sid
+        if (type === 'user/message' && oursPrefix) targetSid = sid
         else return
       }
       if (sid !== targetSid) return
 
       if (type === 'user/message') {
-        if (text.startsWith(prefix)) {
+        if (oursPrefix) {
           const turn = Number.isFinite(data.turn) ? data.turn : null
           // 宿主把我们 prompt 的 requestId 回显成 source.rpcId（app.asar :364116）—— 精确认主
           const rpcId = String(data.source?.rpcId ?? data.message?.source?.rpcId ?? '')
-          const bound = pending.bindTurn(prefix, text, turn, Date.now(), rpcId)
+          const bound = pending.bindTurn(matchedPrefix ?? prefix, text, turn, Date.now(), rpcId)
           // 发送闸的证据只认「证实是我们的」（2026-11-28 审核修复）：rpcId 精认或原文全等。
           // 以前前缀开头就立旗（sawPrompt=true）——GUI 打字以【QQ】开头就能借闸：兜底认领
           // 把挂起吃到自己的转上、turn/end 放行，GUI 正文原样发进她的私聊（端到端复现过，
