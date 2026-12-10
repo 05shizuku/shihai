@@ -11,8 +11,9 @@
  * 零依赖：只用 node 内置模块；图片段的形状直接借 lib/photos.js（不另写一套）。
  */
 import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { toSegments } from './photos.js'
+import { isUnder } from './scope.js'
 
 /** 回话里的 [表情:名字] 标记。2026-11-07 真事：我把半角冒号打成了全角「：」，
  * 标记没被认出来、原样发了出去 —— 中文输入法下全角冒号是常态，两种都认；
@@ -87,8 +88,11 @@ export function loadStickers(dir, opts = {}) {
       continue
     }
     const path = join(dirPath, file)
-    const norm = (p) => resolve(String(p ?? '')).replace(/[\\/]+$/, '').toLowerCase()
-    if (!norm(path).startsWith(norm(dirPath))) {
+    // 2026-12-10 全量审核修：库外判定改用 lib/scope.js 的 isUnder（带分隔符边界的
+    // 前缀检查，win32 大小写归一）——原裸 startsWith 无分隔符，'E:\\x\\sticker' 会
+    // 放行 'E:\\x\\stickers-evil\\…'（当前 file 已禁路径符所以实际不可达，
+    // 但口径与 scopeOk 统一，防将来改坏）。
+    if (!isUnder(path, dirPath)) {
       log(`表情库：manifest 里的「${name}」指到库外了 —— 跳过`)
       continue
     }

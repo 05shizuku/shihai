@@ -642,6 +642,40 @@ export class PendingReplies {
   }
 
   /**
+   * [v0.11.1 换壳兜底 2026-12-10] 按会话类型领「最近认下、还没人领」的挂起。
+   * 病根：会话中途底层模型切换（deepseek ↔ glm）会把认领链打断——递话在旧壳
+   * 认下（primedAt 有值），回话轮却是新壳开的，owedReplies/turnPendingMap 都
+   * 没跟上 → turn/end 报「回话没接上」，话静默丢（2026-12-09/10 连丢四条）。
+   * 窗口卡 15 分钟（群）/3 分钟（私聊）：只领刚刚认下的那条，绝不翻旧账——
+   * 2026-11-05 盲取真事照守。调用方（index.js）先验正文形状（群要 @ 点名气泡、
+   * 私聊要无群答复），这里只管按新鲜度挑。
+   */
+  takeLatestPrimedOf(chatType, now = Date.now(), withinMs = 5 * 60 * 1000) {
+    const win = Math.max(1000, Math.floor(Number(withinMs) || 5 * 60 * 1000))
+    let bestKey = null
+    let bestAt = -Infinity
+    for (const [key, p] of this.map) {
+      if (p.turn !== null) continue
+      const stamp = Number.isFinite(p.boundAt) ? p.boundAt : p.primedAt
+      if (!Number.isFinite(stamp)) continue
+      if (now - stamp > win) continue
+      if (this._expired(p, now)) continue
+      const ct = p.meta && p.meta.chatType === chatType ? chatType : (chatType === 'private' && !p.meta?.chatType ? 'private' : null)
+      if (ct !== chatType) continue
+      if (stamp > bestAt) {
+        bestAt = stamp
+        bestKey = key
+      }
+    }
+    if (bestKey === null) return null
+    const p = this.map.get(bestKey)
+    this.map.delete(bestKey)
+    this._changed()
+    p.key = bestKey
+    return p
+  }
+
+  /**
    * v0.9.1 串台改道用：队里「等着回」的群挂起（没被任何转认下、没 prime 过、
    * 没过期）恰有一条才取走 —— 两条以上分不清该发哪个群，宁可不取（让群答复
    * 留在日志里等侧门补），不瞎挑。2026-11-11 判词事故的另一半修复。

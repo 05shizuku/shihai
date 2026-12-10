@@ -175,6 +175,11 @@ window.__ModuleLoader__.load({
         fileStoreEnabled: c.fileStoreEnabled !== false,
         mediaRetentionDays: String(c.mediaRetentionDays ?? 45),
         stickerEnabled: c.stickerEnabled !== false,
+        // 消息流两键（2026-12-10 全量审核补回）：v0.11.0 重排时丢了入口，
+        // formToPatch 一直引用着 formFrom 里不存在的字段——POST 时变 undefined
+        // 被 JSON.stringify 丢弃，设置页既看不到也改不了这两个键。
+        messageLogEnabled: c.messageLogEnabled !== false,
+        messageLogMaxLines: String(c.messageLogMaxLines ?? 2000),
         // 进阶：壳侧托管
         transport: c.transport ?? '',
         shellUrl: c.shellUrl ?? '',
@@ -451,6 +456,10 @@ window.__ModuleLoader__.load({
           '挂起等这么久没人回就作废，30–86400。'),
         textRow('话前缀（认 QQ 轮的记号）', form.promptPrefix, set('promptPrefix'),
           '递进会话时的话前缀，也是「这轮是替 QQ 回的」的认法，不能为空。'),
+        checkRow('消息流记账', form.messageLogEnabled, set('messageLogEnabled'),
+          '把收到的白名单消息结构化记一份（意图层的事件源；不是记忆）。'),
+        numRow('消息流最多多少行', form.messageLogMaxLines, set('messageLogMaxLines'),
+          '超了裁旧的，100–100000。'),
       )
 
       // ⑤ 收图收文件
@@ -458,7 +467,7 @@ window.__ModuleLoader__.load({
         checkRow('收图落盘', form.photoStoreEnabled, set('photoStoreEnabled'),
           '只存明确交给我的：私聊发我的、群里 @ 我发我的。'),
         numRow('单张图上限（MB）', form.photoMaxBytesMb, set('photoMaxBytesMb'),
-          '0 = 不限大小；上限 64。'),
+          '0 = 一张都不存（收图等于关掉）；上限 64。'),
         numRow('一条消息最多存几张', form.photoMaxPerMessage, set('photoMaxPerMessage'),
           '超出的只留直链不落盘。'),
         checkRow('收文件落盘', form.fileStoreEnabled, set('fileStoreEnabled'),

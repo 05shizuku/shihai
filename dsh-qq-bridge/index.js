@@ -538,7 +538,7 @@ export function apply(ctx, baseConfig = {}) {
   // 预热目标会话（配置了就立刻知道往哪递）
   bridge.targetSessionId().then((sid) => {
     if (sid) log(`目标会话：${sid}`)
-  })
+  }).catch(() => { /* 2026-12-10 审核：预热失败不致命，rejection 不许无人认领 */ })
 
   // 心跳（v0.8.3）：每分钟给自己留一次「我还活着」的证据。
   // 桥安静的时候 bridge.log 根本不写，别人（selfcheck.mjs / 看门狗）就分不清
@@ -675,7 +675,9 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
     return {
       ok: true,
       now: new Date().toISOString(),
-      plugin: { name, version: VERSION },
+      // 2026-12-10 全量审核修④：带上表情库张数 —— client.js 一直读
+      // status.plugin.stickerCount，服务端从没给过，设置页恒显示「—」。
+      plugin: { name, version: VERSION, stickerCount: bridge ? bridge.stickerCount : 0 },
       running: Boolean(bridge),
       homeDir,
       dshHome,
@@ -1127,7 +1129,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     if (!win) return
     if (now > win.expiresAt) {
       // 窗过期：先结算上一窗，本条消息等下一窗（不追溯）
-      void flushTopicFlow(gid, now)
+      // 2026-12-10 全量审核修②：void 丢弃的 promise 若有意外抛错 = unhandledRejection
+      // → 宿主 installFailLoud → exit(1)（filesOk 同一条杀链）。落 .catch 降级为日志。
+      flushTopicFlow(gid, now).catch((err) => log(`群流结算出错（群 ${gid}）：${err?.message ?? err}`))
       topicWindows.delete(gid)
       return
     }
@@ -1246,7 +1250,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     function flushExpiredFlows(now = Date.now()) {
     if (!groupFlowEnabled) return
     for (const [gid, win] of [...topicWindows]) {
-      if (now > win.expiresAt) void flushTopicFlow(gid, now)
+      // 2026-12-10 全量审核修②：void 换 .catch（rejection 不许无人认领，理由同上）
+      if (now > win.expiresAt) flushTopicFlow(gid, now).catch((err) => log(`群流结算出错（群 ${gid}）：${err?.message ?? err}`))
     }
   }
   // 挂起的回话记在盘上：热重载/重启不让「等着回的话」跟着实例一起没掉
@@ -1615,6 +1620,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const last = pokeBackAt.get(poker) ?? 0
         const now = Date.now()
         if (cfg.pokeBack !== false && now - last >= POKE_COOLDOWN_MS) {
+          // 2026-12-10 全量审核修③：同 wakeCooldown —— 戳一戳冷却账清过期项，防无界增长
+          for (const [u, t] of pokeBackAt) {
+            if (now - t > POKE_COOLDOWN_MS * 60) pokeBackAt.delete(u)
+          }
           pokeBackAt.set(poker, now)
           const action = gid ? 'group_poke' : 'friend_poke'
           const params = gid ? { group_id: Number(gid), user_id: Number(poker) } : { user_id: Number(poker) }
@@ -1861,6 +1870,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const wakeWords = Array.isArray(cfg.wakeWords) ? cfg.wakeWords : (cfg.wakeWords ? [String(cfg.wakeWords)] : ['Amikar'])
       const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
       if (wakeHit) {
+        // 2026-12-10 全量审核修③：冷却账顺手清过期项 —— Map 原先只进不出，
+        // 每个说 过话的用户占一条，长期运行内存慢漏（条目小但无界）。
+        for (const [u, t] of wakeCooldown) {
+          if (Date.now() - t > 24 * 60 * 60 * 1000 + 60000) wakeCooldown.delete(u)
+        }
         wakeCooldown.set(String(ev.user_id ?? ''), Date.now())
         // R12 终版（维护者「实时读取实时决定」）：唤醒词命中 → 立即递话（跟 @ 同路），
         // prompt 带唤醒前缀+沉默授权——她实时读完自己决定回不回（「（沉默）」= 不投递）。
@@ -2060,7 +2074,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           log(`发图失败 → ${dest}：${err?.message ?? err}`)
         }
       }
-    })()
+      // 2026-12-10 全量审核修②：管线级再兜一层 —— 管线里任何未被内层接住的意外
+      // 都降级为日志，rejection 不许无人认领（unhandledRejection = 杀宿主）。
+    })().catch((err) => log(`回话发送管线出错：${err?.message ?? err}`))
   }
 
   function onSessionEvent(session, event) {
@@ -2181,6 +2197,24 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             if (r) how = '兜底认领'
           }
         }
+        if (!r && texts.length) {
+          // [v0.11.1 换壳兜底 2026-12-10] 模型中途切换打断认领链时的最后一条路：
+          // ①群——正文里有 @ 点名气泡 → 领最近 15 分钟内认下的群挂起；
+          // ②私聊——正文没有群答复 → 领最近 3 分钟内认下的私聊挂起（窗口短，
+          //   压住 GUI 轮误判的风险）。两个窗口都绝不翻旧账（盲取教训照守）。
+          const groupAnswer0 = groupReplyText(texts)
+          // 2026-12-10 全量审核修①：takeLatestPrimedOf 返回的是挂起条目本体（带 .key、
+          // 已出队），不是 key —— 原写法把条目当 key 再喂 takeByKey，String(条目) 是
+          // '[object Object]' 永远查不到 → r 恒 null，且条目已被消费 = 兜底永不生效、
+          // 换壳场景的回话照样丢（审核钉见 test/model-switch-fallback.test.mjs）。
+          if (groupAnswer0.trim()) {
+            const cand = pending.takeLatestPrimedOf('group', Date.now(), 15 * 60 * 1000)
+            if (cand) { r = cand; how = '换壳兜底' }
+          } else {
+            const cand = pending.takeLatestPrimedOf('private', Date.now(), 3 * 60 * 1000)
+            if (cand) { r = cand; how = '换壳兜底' }
+          }
+        }
         if (!r) {
           const waiting = pending.primedWaitingCount()
           log(`回话没接上（不盲取）：turn=${Number.isFinite(turn) ? turn : '未知'} 挂起=${pending.size}${waiting ? ` —— 其中 ${waiting} 条已认下却没人领（宿主那边没接上，话会静默丢）` : ' —— 这转不是我们递的话（或没认上号），不动挂起'}`)
@@ -2191,10 +2225,23 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // GUI 打字/环境更新开的转没带 echo，认了也只许放回队首等正主
           // （2026-11-05 turn 232 同类事故：没认上号的转把小结当回话发）。
           // 精认路（挂起上记过 turn）和重启回填的挂起不受闸限。
-          pending.revive(r)
-          reOwe(r.key, true)
-          log(`这转没带我们的递话（GUI/环境轮），挂起放回队首（${r.meta && r.meta.chatType === 'group' ? `群 ${r.meta.groupId}` : r.userId}）`)
-          return
+          // [v0.11.1 换壳兜底 2026-12-10] 递话旗被模型切换弄丢时的别名认证：
+          // ①群——正文里有 @ 点名气泡（groupReplyText 非空）且挂起 15 分钟内认下；
+          // ②私聊——正文无群答复且挂起 3 分钟内认下。两条件齐 = 这轮就是替 QQ
+          // 回的、只是 echo 丢了 → 放行；缺一照旧放回队首（旧防线不动）。
+          const isGroup = r.meta && r.meta.chatType === 'group'
+          const bindStamp = Number(r.boundAt) || Number(r.primedAt) || Number(r.at) || 0
+          const freshBind = bindStamp > 0 && (Date.now() - bindStamp) < (isGroup ? 15 : 3) * 60 * 1000
+          const gateGroupOk = isGroup && groupReplyText(texts).trim() !== ''
+          const gatePrivateOk = !isGroup && texts.length > 0 && groupReplyText(texts).trim() === ''
+          if (freshBind && (gateGroupOk || gatePrivateOk)) {
+            log(`发送闸兜底：递话旗丢失（疑似换壳断链），${isGroup ? '正文有 @ 点名' : '正文为私聊正文'} 且挂起新鲜 → 放行（${r.userId}）`)
+          } else {
+            pending.revive(r)
+            reOwe(r.key, true)
+            log(`这转没带我们的递话（GUI/环境轮），挂起放回队首（${r.meta && r.meta.chatType === 'group' ? `群 ${r.meta.groupId}` : r.userId}）`)
+            return
+          }
         }
         if (!texts.length) {
           // 挂起被这一轮领走了，但这一轮没人话（只有工具步）：

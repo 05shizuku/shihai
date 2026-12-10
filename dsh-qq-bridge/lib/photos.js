@@ -19,6 +19,10 @@ export const PHOTO_MAX_BYTES = 8 * 1024 * 1024
 export const PHOTO_MAX_PER_MESSAGE = 4
 /** 转 base64 兜底时的上限 —— 再大就别试了，协议端自己会噎。 */
 export const PHOTO_MAX_BASE64_BYTES = 12 * 1024 * 1024
+/** 单个媒体直链的下载超时（2026-12-10 全量审核补）：挂死的直链原先能把整条
+ *  消息的处理永久卡住（seen 已先记 = 该消息被消费却永远不递）。60s 对 50MB
+ *  文件足够宽，超时按失败记账（{ok:false, error}），处理照常走完。 */
+export const DOWNLOAD_TIMEOUT_MS = 60 * 1000
 
 const EXT_BY_TYPE = {
   'image/jpeg': '.jpg',
@@ -79,10 +83,13 @@ export function inlineBase64Segments(segments, maxBytes = PHOTO_MAX_BASE64_BYTES
   })
 }
 
-/** 扩展名：先看 content-type，再看链接里的后缀，都没有就当 jpg。 */
+/** 扩展名：先看文件名后缀，再看 content-type，再看链接里的后缀，都没有就当 jpg。
+ *  2026-12-10 全量审核修：name 分支原样返回不带点（'pdf'），其他分支带点（'.jpg'）
+ *  —— 契约分裂让 safePhotoName 把 'pdf' 当 '.jpg'，downloadFiles 落盘成
+ *  xxx.pdf.jpg 双后缀。统一为「永远带点」。 */
 export function photoExt(url, contentType = '', fromName = '') {
   const nm = /\.(\w{2,5})$/.exec(String(fromName ?? '').trim())
-  if (nm) return nm[1].toLowerCase()
+  if (nm) return '.' + nm[1].toLowerCase()
   const ct = String(contentType).split(';')[0].trim().toLowerCase()
   if (EXT_BY_TYPE[ct]) return EXT_BY_TYPE[ct]
   const m = String(url).match(/\.(jpe?g|png|gif|webp|bmp)(?:$|[?#&])/i)
@@ -131,7 +138,8 @@ export async function downloadPhotos(images, opts = {}) {
     fetchImpl = globalThis.fetch,
     maxBytes = PHOTO_MAX_BYTES,
     maxCount = PHOTO_MAX_PER_MESSAGE,
-    prefix = 'photo'
+    prefix = 'photo',
+    timeoutMs = DOWNLOAD_TIMEOUT_MS
   } = opts
   const out = []
   const list = (Array.isArray(images) ? images : []).slice(0, Math.max(0, maxCount))
@@ -152,7 +160,8 @@ export async function downloadPhotos(images, opts = {}) {
       continue
     }
     try {
-      const res = await fetchImpl(url)
+      // 2026-12-10 全量审核补：下载带硬超时 —— 挂死的直链不许把整条消息卡死
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
       if (!res || res.ok === false) {
         out.push({ url, ok: false, error: `HTTP ${res?.status ?? '?'}` })
         continue
@@ -190,7 +199,8 @@ export async function downloadFiles(files, opts = {}) {
     dir,
     fetchImpl = globalThis.fetch,
     maxBytes = 50 * 1024 * 1024,
-    prefix = 'file'
+    prefix = 'file',
+    timeoutMs = DOWNLOAD_TIMEOUT_MS
   } = opts
   const out = []
   const list = (Array.isArray(files) ? files : []).slice(0, 10)
@@ -212,7 +222,8 @@ export async function downloadFiles(files, opts = {}) {
       continue
     }
     try {
-      const res = await fetchImpl(url)
+      // 2026-12-10 全量审核补：同 downloadPhotos —— 下载带硬超时
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
       if (!res || res.ok === false) {
         out.push({ name, ok: false, error: `HTTP ${res?.status ?? '?'}` })
         continue
