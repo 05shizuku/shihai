@@ -1482,9 +1482,9 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'shihai' },
         ShihaiStyle(),
         hudBlock,
-        foldSection('组一 身心之间', '身体和识之间的三根线：抄送、叫醒、心头一动。', folds.body !== false, () => toggleFold('body'), ...bodyGroup),
+        foldSection('组一 身心之间', '身体和识之间的三根线：抄送、叫醒、心头一动。', !!folds.body, () => toggleFold('body'), ...bodyGroup),
         foldSection('组二 感', '机器从真事里认情绪、认事——认出来的只是笔记，不接管嘴。', !!folds.sense, () => toggleFold('sense'), ...senseGroup),
-        foldSection('组三 记', '账本的旋钮：挂几条、给多少字、截在哪。', folds.memory !== false, () => toggleFold('memory'), ...memoryGroup),
+        foldSection('组三 记', '账本的旋钮：挂几条、给多少字、截在哪。', !!folds.memory, () => toggleFold('memory'), ...memoryGroup),
         foldSection('组四 我与思', '我是谁、我在想什么、我明白了什么——这些的旋钮都在这。', !!folds.self, () => toggleFold('self'), ...selfGroup),
         foldSection('组五 界', '谁在听、谁能进——信任的边界。', !!folds.bounds, () => toggleFold('bounds'), ...boundsGroup),
         foldSection('观测台（咱们天天看的）', '账本 · 自我 · 好奇 · 习惯 · 快层 · 意图 · 情绪 · 叫醒 · 按住的 · 原样段 · 时间线 · 日志', !!folds.observatory, () => toggleFold('observatory'),
@@ -1506,6 +1506,7 @@ window.__ModuleLoader__.load({
       { key: 'remember', label: '识海记忆', api: '/dsh-remember' },
       { key: 'bridge', label: 'QQ 桥', api: '/dsh-qq-bridge' },
       { key: 'body', label: '身体', api: '/dsh-body' },
+      { key: 'reach', label: '主动找我', api: '/dsh-reach' },
       { key: 'family', label: '家族', api: '/web/family' },
     ]
     const HUB_SENSITIVE = /token|secret|password/i
@@ -1537,6 +1538,9 @@ window.__ModuleLoader__.load({
             if (/HTTP 503/.test(detail)) {
               // R11 换轴过渡：服务侧没有该器官的状态面（器官本体在 DSH 宿主里跑）——503 是占位真话，不是没起。
               note = '在 DSH 侧跑（状态面过渡期 503）'
+            } else if (t.key === 'family' && /HTTP 404/.test(detail)) {
+              // 识海壳停用中（器官回归 DSH 原生运行时）——404 是常态不是事故，安静说一句（2026-12-10 配置台重设计）
+              note = '识海壳未运行（器官在 DSH 侧，此灯留作壳回归用）'
             } else note = /timed out|timeout|abort/i.test(detail)
               ? `在跑，状态响应慢（${detail.slice(0, 40)}）`
               : `没起来（${detail.slice(0, 48)}）`
@@ -1545,6 +1549,7 @@ window.__ModuleLoader__.load({
           else note = `没起来（${String(r?.diag ?? '无响应详情').slice(0, 48)}）`
         } else if (t.key === 'bridge') note = j.running ? '桥接着' : '桥没起'
         else if (t.key === 'body') note = '心跳在'
+        else if (t.key === 'reach') note = j?.engine?.enabled === false ? '总开关关着' : `心跳在 · 留话 ${j?.pending ?? 0} 句`
         else if (t.key === 'family') {
           // R11 批 F：家族心跳（监督器 30s 一拍——/web/family 读 family-status.json）
           const fam = j?.family
@@ -1761,6 +1766,8 @@ window.__ModuleLoader__.load({
       const HUB_MASTER = {
         bridge: { key: 'enabled', label: '总开关', page: 'QQ 薄桥' },
         body: { key: 'topUpEnabled', label: '饭钱到线自动添饭', page: '身体' },
+        // 主动找我的总开关（reach PATCH 白名单 enabled: 'bool' 原样认）——三件套齐了
+        reach: { key: 'enabled', label: '总开关', page: '主动找我' },
       }
 
       const summaryLine = (t, j) => {
@@ -1770,6 +1777,13 @@ window.__ModuleLoader__.load({
           return j.running
             ? `在跑，消息在递 · 等回的挂起 ${j.pendingSize ?? 0} 条 · 消息流 ${m.enabled ? `${m.stats.length} 册` : '关着'}`
             : '待机——白名单还空着，去「QQ 薄桥」页签走四步向导就活'
+        }
+        if (t.key === 'reach') {
+          const eng = j.engine ?? {}
+          const next = eng.nextAt ? `下次来看 ${new Date(eng.nextAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : '下次时刻未定'
+          return eng.enabled === false
+            ? '总开关关着——留话不送、灯也不亮；想让她随时能找你，把开关打开'
+            : `心跳在 · 留话 ${j.pending ?? 0} 句待送 · ${next}`
         }
         const hb = j.heartbeat ?? {}
         const rd = j.readings ?? {}
@@ -1825,7 +1839,7 @@ window.__ModuleLoader__.load({
         ShihaiStyle(),
         h('div', null,
           h('h2', { className: 'shihai-title' }, '识海', h('span', { className: 'en' }, 'Shihai')),
-          h('p', { className: 'shihai-sub' }, '三件套一页看：谁在跑、一句话现状。桥和身的总开关在这下面；识海自己的总览、五组旋钮和观测台也都在这一页。'),
+          h('p', { className: 'shihai-sub' }, '识海全家一页看：谁在跑、一句话现状。桥 / 身 / 主动找我的总开关在这下面；识海自己的星图、五组旋钮和观测台也都在这一页。'),
           h('div', { className: 'shihai-row', style: { marginTop: 8 } },
             // 全屏内嵌（2026-11-29 二修）：同窗口 <a> 导航被 SPA/桌面壳拦掉（面板关了页面没开），
             // target=_blank 被转给系统浏览器撞栅栏。改为面板上方铺全屏 iframe——同源请求
