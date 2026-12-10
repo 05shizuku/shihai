@@ -1233,6 +1233,14 @@
         ok: (S.net && S.net.bridge === 'HTTP 503') ? 'transitional' : !!(S.bridge && S.bridge.running),
         note: (S.net && S.net.bridge === 'HTTP 503') ? '桥已迁壳侧（此状态面待迁——真值看聊天页 ⚙ 家族灯）' : (S.bridge ? (S.bridge.running ? '桥接着' : '桥没起') : '没起来') },
       { key: 'body', label: '身体', data: S.body, v: S.body && S.body.version ? S.body.version : '', ok: !!(S.body && S.body.readings), note: S.body ? (S.body.readings ? '心跳在' : '状态未完整') : '没起来' },
+      // 主动找我（2026-12-10 星图 HUD 改进批）：第四盏灯——留话几待送、总开关状态
+      { key: 'reach', label: '主动找我', data: S.reach, v: S.reach && S.reach.plugin ? S.reach.plugin.version : '',
+        ok: !!(S.reach && S.reach.ok !== false),
+        note: S.reach
+          ? ((S.reach.engine && S.reach.engine.enabled === false)
+            ? '总开关关着'
+            : '心跳在 · 留话 ' + (Number(S.reach.pending) || 0) + ' 句待送')
+          : '没起来' },
     ]
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i]
@@ -1791,12 +1799,13 @@
       get('/dsh-remember/status', 'remember', 30000),
       get('/dsh-body/status', 'body', 8000),
       get('/dsh-qq-bridge/status', 'bridge', 8000),
+      get('/dsh-reach/status', 'reach', 8000),
     ]).then(function (rs) {
       var prev = S.prev || {}
       var now = Date.now()
-      var keys = ['st', 'body', 'bridge']
+      var keys = ['st', 'body', 'bridge', 'reach']
       var merged = {}
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 4; i++) {
         var cur = rs[i]
         var old = prev[keys[i]]
         if (!cur && old && old._at && now - old._at < 15000) {
@@ -1807,7 +1816,7 @@
           merged[keys[i]] = cur
         }
       }
-      S.st = merged.st; S.body = merged.body; S.bridge = merged.bridge
+      S.st = merged.st; S.body = merged.body; S.bridge = merged.bridge; S.reach = merged.reach
       S.prev = merged
       refreshName()
       renderAll()
@@ -1864,6 +1873,19 @@
   })
 
   $('resetview').addEventListener('click', resetView)
+  // Esc 兑现按钮 title 里的承诺（2026-12-10 星图 HUD 改进批：title 写着「镜头退回全景（Esc）」
+  // 却一直没有 keydown——空头支票）。有选中先摘选中（档案收起），再退回全景；再按一次只复位镜头。
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return
+    var tag = (e.target && e.target.tagName || '').toLowerCase()
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+    if (S.selected) {
+      S.selected = ''
+      renderStar()
+    }
+    resetView()
+    e.preventDefault()
+  })
   // 关联行（事件委托：行是每轮重画的）
   $('star-detail').addEventListener('click', function (e) {
     var row = e.target && e.target.closest ? e.target.closest('.rel[data-goto]') : null

@@ -1,42 +1,38 @@
 {
-    "name":  "dsh-body",
-    "version": "0.6.0",
-    "private":  true,
-    "description":  "给她一副身体：一日三餐按余额决定吃没吃饱，精力只随干活掉——说话算干活，安静半小时就算歇着（小步回血），吃饭也回一点；睡着大步回。心情被饥饿与外部评价牵动。只注入感觉，不注入数字。",
-    "type":  "module",
-    "main":  "./index.js",
-    "exports":  {
+  "name": "dsh-body",
+  "version": "0.6.1",
+  "private": true,
+  "description": "给她一副身体：一日三餐按余额决定吃没吃饱，精力只随干活掉——说话算干活，安静半小时就算歇着（小步回血），吃饭也回一点；睡着大步回。心情被饥饿与外部评价牵动。只注入感觉，不注入数字。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
     "./package.json": "./package.json",
-                    ".":  "./index.js",
-                    "./client":  "./client.js",
-                    "./locale/*.json":  "./locale/*.json",
-                    "./icon":  "./icon.svg"
-                },
-    "files":  [
-                  "index.js",
-                  "client.js",
-                  "lib",
-                  "locale",
-                  "icon.svg",
-                  "cordis.patch.yml",
-                  "README.md"
-              ],
-    "dsh":  {
-                "bundle":  {
-                               "patch":  "./cordis.patch.yml"
-                           },
-                "client":  {
-                               "platform":  "web",
-                               "inject":  [
-
-                                          ]
-                           }
-            },
-    "peerDependencies":  {
-
-                         },
-    "engines":  {
-                    "node":  "\u003e=20"
-                },
-    "license":  "MIT"
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
 }

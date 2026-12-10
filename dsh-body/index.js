@@ -949,6 +949,35 @@ export function apply(ctx, baseConfig = {}) {
         maxChars: Number(cfg.fastMaxChars ?? 300),
         text: currentFastText(null),
       },
+      // R9 身体观察面板数据节（v2 开着才吐）：星图 HUD 的 v2 区（今日曲线/身体的话/喂食/
+      // 机制三灯/诊断）等的就是这一节——识海壳 body-host 停用后这份数据面断供，
+      // ui.html 的 v2 区一直空着（2026-12-10 星图 HUD 改进批：字段与 body-v2.mjs state
+      // 一一直映，R9 合同形状原样，不做二次加工）。
+      v2: Number(st?.v) === 2
+        ? {
+          v: st.v,
+          seq: st.seq,
+          atMs: st.atMs,
+          dayKey: st.dayKey,
+          histH: st.histH,
+          histE: st.histE,
+          histM: st.histM,
+          histA: st.histA,
+          histS: st.histS,
+          moodV: st.moodV,
+          echoPos: st.echoPos,
+          echoNeg: st.echoNeg,
+          pendingA: st.pendingA,
+          pendingS: st.pendingS,
+          dayMoodEventSum: st.dayMoodEventSum,
+          recentTexts: st.recentTexts,
+          stateEmitCountToday: st.stateEmitCountToday,
+          mealsEaten: st.mealsEaten,
+          missed: { countToday: st.missedCountToday ?? 0, lastAtMs: st.lastMissedAtMs ?? null },
+          topUp: { last: st.lastTopUp, count: st.topUpCount ?? 0 },
+          lastMeal: st.lastMeal ?? null,
+        }
+        : null,
       config: { effective: cfg, v2: mergeV2Cfg(cfg), overrides: loadOverrides(dataDir) },
       targets: { applyToAll: Boolean(cfg.applyToAll), root: tg.root || '', ids: tg.ids },
       workspaces: listWorkspaces(),
