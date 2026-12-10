@@ -949,7 +949,7 @@ export function apply(ctx, baseConfig = {}) {
         maxChars: Number(cfg.fastMaxChars ?? 300),
         text: currentFastText(null),
       },
-      config: { effective: cfg, overrides: loadOverrides(dataDir) },
+      config: { effective: cfg, v2: mergeV2Cfg(cfg), overrides: loadOverrides(dataDir) },
       targets: { applyToAll: Boolean(cfg.applyToAll), root: tg.root || '', ids: tg.ids },
       workspaces: listWorkspaces(),
       paths: {

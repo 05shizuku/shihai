@@ -248,6 +248,7 @@ dispose?.()
   const v2Balance = join(v2Dir, 'usage.json')
   writeFileSync(v2Balance, JSON.stringify({ lastBalance: 6.5 }), 'utf8')
   const v2Sections = []
+  const v2Routes = []
   const ctx2 = {
     logger: { info: (m) => console.log('  v2 log>', m) },
     effect(fn, label) {
@@ -259,7 +260,9 @@ dispose?.()
       return () => delete handlers[event]
     },
     get(key) {
-      if (key === 'webServer') return { register() { return () => {} } }
+      if (key === 'webServer') {
+        return { register(ex) { v2Routes.push(ex); return () => {} } }
+      }
       if (key === 'connection') return { requestRejection: () => null }
       return null
     },
@@ -307,6 +310,44 @@ dispose?.()
   const v2Text = v2Sections[0]?.text?.() ?? ''
   if (!v2Text.includes('<dsh-body>')) throw new Error('v2 路径身体段没挂上')
   if (/[0-9]/.test(v2Text)) throw new Error('v2 注入文本里出现了阿拉伯数字')
+  // ---- v2 配置 PATCH 面：设置页改 v2 参数 → 深合并落盘 → /status 吐核内生效参数 ----
+  const v2ConfigRoute = v2Routes.find((r) => r.path === '/dsh-body/config')
+  const v2StatusRoute = v2Routes.find((r) => r.path === '/dsh-body/status')
+  if (!v2ConfigRoute || !v2StatusRoute) throw new Error(`v2 设置页接口没挂上：${v2Routes.map((r) => r.path).join(',') || '(空)'}`)
+  function v2Res() {
+    return { writeHead(code) { this.status = code }, end(body) { this.body = body; return body } }
+  }
+  function v2Req(method, body) {
+    const listeners = {}
+    const req = { method, on(ev, fn) { (listeners[ev] ||= []).push(fn); return req }, destroy() {} }
+    queueMicrotask(() => {
+      if (body != null) for (const fn of listeners.data ?? []) fn(Buffer.from(body, 'utf8'))
+      for (const fn of listeners.end ?? []) fn()
+    })
+    return req
+  }
+  const patchRes = v2Res()
+  await v2ConfigRoute.handler(v2Req('POST', JSON.stringify({ v2: { hunger: { theta: '0.9', sigma: '' }, mood: { kappa: 0.2 }, foo: { bar: 1 } } })), patchRes)
+  const patchOut = JSON.parse(patchRes.body ?? '{}')
+  if (patchRes.status !== 400) throw new Error(`v2 PATCH 有拒绝键应整体 400，结果 ${patchRes.status}`)
+  const v2Accepted = (patchOut.accepted ?? []).filter((k) => String(k).startsWith('v2.'))
+  const v2RejectedKeys = (patchOut.rejected ?? []).map((x) => x.key)
+  if (!v2Accepted.includes('v2.hunger.theta') || !v2Accepted.includes('v2.mood.kappa')) throw new Error(`合法 v2 键没收下：${v2Accepted.join(',')}`)
+  if (!v2RejectedKeys.includes('v2.hunger.sigma') || !v2RejectedKeys.includes('v2.foo.bar')) throw new Error(`坏键没拒：${v2RejectedKeys.join(',')}`)
+  const cleanPatchRes = v2Res()
+  await v2ConfigRoute.handler(v2Req('POST', JSON.stringify({ v2: { hunger: { theta: '0.9' } } })), cleanPatchRes)
+  if (cleanPatchRes.status !== 200) throw new Error(`干净 v2 PATCH 应 200，结果 ${cleanPatchRes.status}：${cleanPatchRes.body}`)
+  const savedCfg = JSON.parse(readFileSync(join(v2Dir, 'config.json'), 'utf8'))
+  if (savedCfg.v2?.hunger?.theta !== 0.9) throw new Error(`v2 参数没写进 config.json：${JSON.stringify(savedCfg.v2 ?? {})}`)
+  if (savedCfg.v2?.mood?.kappa !== undefined) throw new Error('没改过的键不该落盘（只发改动面）')
+  const stRes = v2Res()
+  await v2StatusRoute.handler(v2Req('GET'), stRes)
+  const stOut = JSON.parse(stRes.body ?? '{}')
+  const v2Eff = stOut.config?.v2 ?? {}
+  if (v2Eff.hunger?.theta !== 0.9) throw new Error('/status 没吐核内生效参数面（config.v2）')
+  if (v2Eff.hunger?.sigma === undefined) throw new Error('/status 的参数面不完整（缺 DEFAULTS_V2 默认）')
+  if (v2Eff.enabled !== true) throw new Error('/status 参数面没带 v2 开关')
+  console.log('v2 配置面：PATCH 深合并 ✓ / 只发改动键 ✓ / status 吐生效参数 ✓')
   dispose2?.()
   rmSync(v2Dir, { recursive: true, force: true })
 }

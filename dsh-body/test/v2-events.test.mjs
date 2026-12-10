@@ -268,10 +268,12 @@ test('E-9 部署日接线钉：分叉守卫在场 + v2 调用全圈在 tickV2Pat
   //    关闸（off）时 v1 全路径照跑（C0-11 生产闸：一键回 v1，不回滚代码）。
   assert.ok(raw.includes('resolveV2Switch(cfg)'), 'tick 主路径的分叉守卫在场')
   assert.ok(/if \(resolveV2Switch\(cfg\)\) \{[\s\S]*?tickV2Path\(cfg, st, now/.test(raw), 'off 先行：v2 分支由开关把门')
-  // ② v2 执行面全部圈在 tickV2Path 函数体内：核 tick/桥接/词汇出口的调用点行号
+  // ② v2 执行面全部圈在 tickV2Path 函数体内：核 tick/桥接/词汇出口/迁移的调用点行号
   //    都落在「function tickV2Path」与下一个顶层 function 之间——v1 路径零触碰。
+  //    （mergeV2Cfg 不在清单：buildStatus 里的读面调用是给设置页吐核内生效参数用的，
+  //     不推进核、不改状态——2026-12-10 配置台重设计审核补。）
   const lines = raw.split(/\r?\n/)
-  const callers = ['tickV2Core(', 'planLocalEvents(', 'readSproutEvents(', 'rowsFromUtterances(', 'mergeEventsByTime(', 'migrateStateV1toV2(', 'mergeV2Cfg(']
+  const callers = ['tickV2Core(', 'planLocalEvents(', 'readSproutEvents(', 'rowsFromUtterances(', 'mergeEventsByTime(', 'migrateStateV1toV2(']
   const start = lines.findIndex((l) => l.includes('function tickV2Path'))
   assert.ok(start >= 0, 'tickV2Path 在场（部署日接线形状的执行面）')
   let end = -1
