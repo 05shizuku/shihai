@@ -131,6 +131,9 @@ export function fastSummary(events, { weighed = new Set() } = {}) {
   return { total: list.length, pending, byKind }
 }
 
+/** 困窗（2026-12-10 裁量）：energy<25 越线后一个半钟内身体仍在「困」；复核=观测身体缘命中/误命中分布（plan 2B.1）。 */
+export const STANDING_ENERGY_WINDOW_MS = 90 * 60 * 1000
+
 /**
  * 身→识（定案 C，2026-11-18）：从快层事件推导身体的「此刻状态」，
  * 折成契合路的话题词追加进 ctx.events —— 让身体现状参与 topic 匹配，
@@ -139,7 +142,11 @@ export function fastSummary(events, { weighed = new Set() } = {}) {
  * 推导规则：
  *   饿/饱：missed 晚于最近一次 meal/topup → 饿；反之 → 刚吃过
  *   心里不平静：30 分钟窗内有 mood 事件
- *   threshold 不入饿向（「到线」没钉进 detail.kind，v1 先不猜）
+ *   困（2026-12-10 扩容，识海.txt「困的时候，与休息、放弃、深夜相关的种子更容易现行」；
+ *   philosophy.md 余债表 #2）：最近 threshold 事件 detail.what === 'energy'
+ *   （energy<25 越线发一次：v1 在 dsh-body/index.js 发，v2 在核 body-v2.mjs 发，
+ *   两侧行形状统一带 detail.what）→ 90 分钟窗内身体仍在「困」的状态。
+ *   hunger 越线（detail.what==='hunger'）不入困向——饿有自己那族。
  *
  * @returns {Array<{text: string, at: number, kind: string}>} 追加进 ctx.events 的状态词
  */
@@ -149,7 +156,9 @@ export function deriveStandingBodyStates(fastEvents, now = Date.now()) {
   let lastMealAt = 0
   let lastMissedAt = 0
   let hasRecentMood = false
+  let lastEnergyThresholdAt = 0
   const MOOD_WINDOW_MS = 30 * 60 * 1000
+  const ENERGY_WINDOW_MS = STANDING_ENERGY_WINDOW_MS
   for (const ev of events) {
     const at = Number(ev?.at) || 0
     if (ev.kind === 'meal' || ev.kind === 'topup') {
@@ -158,6 +167,8 @@ export function deriveStandingBodyStates(fastEvents, now = Date.now()) {
       if (at > lastMissedAt) lastMissedAt = at
     } else if (ev.kind === 'mood' && now - at >= 0 && now - at < MOOD_WINDOW_MS) {
       hasRecentMood = true
+    } else if (ev.kind === 'threshold' && String(ev?.detail?.what ?? '') === 'energy') {
+      if (at > lastEnergyThresholdAt) lastEnergyThresholdAt = at
     }
   }
   if (lastMissedAt > lastMealAt && lastMissedAt > 0) {
@@ -167,6 +178,9 @@ export function deriveStandingBodyStates(fastEvents, now = Date.now()) {
   }
   if (hasRecentMood) {
     out.push({ text: '心里不平静', at: now, kind: 'derived' })
+  }
+  if (lastEnergyThresholdAt > 0 && now - lastEnergyThresholdAt >= 0 && now - lastEnergyThresholdAt < ENERGY_WINDOW_MS) {
+    out.push({ text: '困得睁不开眼', at: lastEnergyThresholdAt, kind: 'derived' })
   }
   return out
 }

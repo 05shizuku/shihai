@@ -13,6 +13,8 @@ import { join } from 'node:path'
 
 import {
   FAST_KINDS,
+  deriveStandingBodyStates,
+  STANDING_ENERGY_WINDOW_MS,
   fastEventId,
   fastKindLabel,
   fastRelTime,
@@ -202,4 +204,28 @@ test('readJsonLinesFrom：文件没了 → 不存在；被截短 → 从头重�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('deriveStandingBodyStates 困族：threshold/energy 越线后 90 分钟窗内出「困得睁不开眼」（2026-12-10，plan 2B.1）', () => {
+  const ev = (over = {}) => ({ id: 'f_t', at: NOW - 5 * MIN, kind: 'threshold', text: '困得撑不住了', source: 'dsh-body', detail: { what: 'energy' }, ...over })
+  // 窗内 → 出困词
+  const sleepy = deriveStandingBodyStates([ev()], NOW)
+  assert.ok(sleepy.some((s) => s.text === '困得睁不开眼'), `困族出词（${JSON.stringify(sleepy)}）`)
+  assert.equal(sleepy.find((s) => s.text === '困得睁不开眼').at, NOW - 5 * MIN, 'at 取 threshold 事件的时刻（不是 now）')
+  // 窗外 → 不出（90 分钟一过，身体可能已经缓过来）
+  assert.equal(deriveStandingBodyStates([ev({ at: NOW - STANDING_ENERGY_WINDOW_MS - 1 })], NOW).some((s) => s.text === '困得睁不开眼'), false, '窗外不出')
+  // 边界：恰好窗沿（now - at == 窗口）不算在窗内
+  assert.equal(deriveStandingBodyStates([ev({ at: NOW - STANDING_ENERGY_WINDOW_MS })], NOW).some((s) => s.text === '困得睁不开眼'), false, '恰好窗沿不算')
+  // 缺 detail.what 的 threshold → 不认（v2 旧行形状不带 what 时保守不出）
+  assert.equal(deriveStandingBodyStates([ev({ detail: undefined })], NOW).some((s) => s.text === '困得睁不开眼'), false, '缺 what 不出')
+  assert.equal(deriveStandingBodyStates([ev({ detail: {} })], NOW).some((s) => s.text === '困得睁不开眼'), false, '空 detail 不出')
+  // hunger 越线 → 不入困向（饿有自己那族）
+  const hungerOnly = deriveStandingBodyStates([ev({ detail: { what: 'hunger' }, text: '饿到有点发慌了' })], NOW)
+  assert.equal(hungerOnly.some((s) => s.text === '困得睁不开眼'), false, 'hunger 越线不出困词')
+  // 与饿族并存不互斥：错过饭 + 困 → 两族都在
+  const both = deriveStandingBodyStates([ev({ at: NOW - 10 * MIN }), { id: 'f_m', at: NOW - 20 * MIN, kind: 'missed', text: '错过了一顿', source: 'dsh-body' }], NOW)
+  assert.ok(both.some((s) => s.text === '此刻有点饿'), '饿族照出')
+  assert.ok(both.some((s) => s.text === '困得睁不开眼'), '困族并存')
+  // 空输入照旧空
+  assert.equal(deriveStandingBodyStates([], NOW).length, 0)
 })

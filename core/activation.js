@@ -225,12 +225,28 @@ export const DEEP_NIGHT_END_H = 6
 /** 深夜共鸣的色（裁量 2026-11-28）：深夜里低色（孤单/低落）的种子更容易现行 */
 const NIGHT_COLORS = new Set(['lonely', 'down'])
 
+/** 清晨时段（2026-12-10，识海.txt:57「深夜**和清晨**的激活倾向不同」的后半个字面；
+ *  与 DEEP_NIGHT_END_H=6 接续不重叠，取整点同族；复核=两周观测晨缘命中分布） */
+export const DAWN_START_H = 6
+export const DAWN_END_H = 9
+/** 清晨共鸣的色（裁量 2026-12-10）：清晨里亮色（暖/喜/好奇）的种子更容易现行——
+ *  与深夜缘的低色互为镜像：时段换了，共鸣的色也换。calm 照旧不算（无色不共鸣）。 */
+const DAWN_COLORS = new Set(['warm', 'pleased', 'curious'])
+
 /** 当下是不是深夜（本地时）。 */
 export function isDeepNight(now) {
   const d = new Date(Number(now))
   if (!Number.isFinite(d.getTime())) return false
   const h = d.getHours()
   return h >= DEEP_NIGHT_START_H || h < DEEP_NIGHT_END_H
+}
+
+/** 当下是不是清晨（本地时；06:00–09:00，与深夜缘时段互斥——DEEP_NIGHT 止于 06:00）。 */
+export function isEarlyMorning(now) {
+  const d = new Date(Number(now))
+  if (!Number.isFinite(d.getTime())) return false
+  const h = d.getHours()
+  return h >= DAWN_START_H && h < DAWN_END_H
 }
 
 /** 正文与缘词的命中（裁量 2026-11-28，复核=两周观测误命中分布）：standing 句子是
@@ -263,11 +279,13 @@ export function textHitsBody(text, bodyWords) {
 }
 
 /**
- * 众缘命中数（0–4，读时现算）：
+ * 众缘命中数（0–5，读时现算）：
  *   ① 情绪基调缘：节点的染色（moodAt.dominant）与当下主导情绪同色（calm 不算）
  *   ② 身体缘：身体现状词（standing 折出的「此刻有点饿」一类）与节点正文双字重叠
  *   ③ 等无间缘：这条种子最近 RECENT_RECALL_MS 内被现行过（ctx.recentRecalls Map<id,at>）
  *   ④ 深夜共鸣缘：深夜 + 节点染色是低色（lonely/down）
+ *   ⑤ 清晨共鸣缘（2026-12-10，识海.txt:57 的「清晨」半个字面）：清晨 + 节点染色是亮色
+ *      （warm/pleased/curious）——与④时段互斥（DEEP_NIGHT 止于 06:00，DAWN 起于 06:00），不会双计
  */
 export function conditionMatches(node, conditions = {}) {
   if (!node || !conditions || typeof conditions !== 'object') return 0
@@ -277,6 +295,7 @@ export function conditionMatches(node, conditions = {}) {
   if (Array.isArray(conditions.bodyWords) ? textHitsBody(node.text, conditions.bodyWords.join(' ')) : textHitsBody(node.text, conditions.bodyWords)) n += 1
   if (conditions.recentRecalls && typeof conditions.recentRecalls.has === 'function' && conditions.recentRecalls.has(String(node.id ?? ''))) n += 1
   if (conditions.deepnight === true && node.moodAt && NIGHT_COLORS.has(String(node.moodAt.dominant ?? ''))) n += 1
+  if (conditions.dawn === true && node.moodAt && DAWN_COLORS.has(String(node.moodAt.dominant ?? ''))) n += 1
   return n
 }
 

@@ -911,3 +911,19 @@ test('R11 量纲对齐钉：饱餐日谷→峰段实现斜率 ≤7/h（餐间斜
   const dayPeak = Math.max(...fs.slice(0, 1440).map((f) => f[0]))
   assert.ok(dayPeak <= 48 + 1e-9, `饱餐日 hunger 峰 ${dayPeak.toFixed(1)} 应 ≤48（旧量纲 60+）`)
 })
+
+test('R12 threshold 的 what 透传：energy/hunger 越线 utterance 带 what（2026-12-10，plan 2B.1 配套——remember 困族靠 detail.what 认）', () => {
+  // energy ≤25 且 armed（defaultStateV2 初始 armedEnergy25=true）：拨低 energy 直喂一拍
+  const sleepy = tick({ ...defaultStateV2(T0), energy: 20 }, { nowMs: T0 + MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  const thEnergy = sleepy.utterances.find((u) => u.kind === 'threshold')
+  assert.ok(thEnergy, 'energy 越线发出 threshold 句')
+  assert.equal(thEnergy.what, 'energy', 'utterance 带 what=energy（v1 index.js 同形状）')
+  // hunger ≥70 且 armed：拨高 hunger 直喂一拍
+  const starved = tick({ ...defaultStateV2(T0), hunger: 72 }, { nowMs: T0 + MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  const thHunger = starved.utterances.find((u) => u.kind === 'threshold')
+  assert.ok(thHunger, 'hunger 越线发出 threshold 句')
+  assert.equal(thHunger.what, 'hunger', 'utterance 带 what=hunger')
+  // 不越线不发：正常 state（energy 高、hunger 低）零 threshold
+  const calm = tick(defaultStateV2(T0), { nowMs: T0 + MIN, events: [], cfg: {}, tzOffsetMinutes: TZ })
+  assert.equal(calm.utterances.filter((u) => u.kind === 'threshold').length, 0, '未越线不发 threshold')
+})

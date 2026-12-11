@@ -1292,7 +1292,7 @@ test('pickResurrect：private 不回流——同一颗种子去掉 private 就�
   assert.equal(pickResurrect([pub], new Map(), NOW)?.id, pub.id, '同形状非 private 照常回流')
 })
 
-test('renderYesterdayStream：private 只计数不出文本（topSeed/clash 绕开，计数不含）', () => {
+test('renderYesterdayStream：private 计数在内、正文不出（topSeed/clash 绕开；2026-12-10 G-A 修复）', () => {
   const now = Date.UTC(2026, 10, 28, 12, 0, 0) // UTC 日内
   const ws = now - 24 * 60 * 60 * 1000
   const privWrite = makeNode({ text: '昨夜写进深观层的那段心事的原文措辞', kind: 'fact', private: true, changes: 'x', conflicts: '跟旧的对撞还没结的原文' }, ws + 1000)
@@ -1300,5 +1300,14 @@ test('renderYesterdayStream：private 只计数不出文本（topSeed/clash 绕�
   const stream = renderYesterdayStream({ nodes: [privWrite, pubWrite], echoTimes: new Map(), now })
   assert.ok(!stream.includes('深观层的那段心事'), `private 正文不出文本（${stream.slice(0, 120)}）`)
   assert.ok(!stream.includes('对撞还没结的原文'), 'private 的撞车句也不出')
-  assert.ok(stream.includes('昨天写下 1 条账'), `计数不含 private（${stream.slice(0, 120)}）`)
+  assert.ok(stream.includes('昨天写下 2 条账'), `计数含 private（philosophy.md:196「只计数不出文本」；修复前连计数都排除，${stream.slice(0, 120)}）`)
+})
+
+test('renderYesterdayStream：private 独苗也计数——只有深观条写下的日子段照挂、正文照藏（2026-12-10 G-A 修复）', () => {
+  const now = Date.UTC(2026, 10, 28, 12, 0, 0)
+  const ws = now - 24 * 60 * 60 * 1000
+  const onlyPriv = makeNode({ text: '只写进深观层的一条', kind: 'fact', private: true, changes: 'x' }, ws + 1000)
+  const stream = renderYesterdayStream({ nodes: [onlyPriv], echoTimes: new Map(), now })
+  assert.ok(stream.includes('昨天写下 1 条账'), `全 private 日计数也报（${stream.slice(0, 120)}）`)
+  assert.ok(!stream.includes('只写进深观层的一条'), '但正文照藏')
 })

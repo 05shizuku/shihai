@@ -735,11 +735,13 @@ export function renderYesterdayStream({ nodes = [], echoTimes = new Map(), vikar
   const ws = todayStart - dayMs
   const we = todayStart
   // ① 昨日新写节点数（单次过滤，不整本扫）
-  // private 只计数不出文本（识海路线图七）：流是给她看的叙述，藏一行数比漏一段字稳
+  // private 计数在内、正文不出（philosophy.md「只计数不出文本」拍板；2026-12-10 修复：
+  // 旧代码连计数都排除，与文档和本行注释三方矛盾 —— task-1 审计 G-A）。
+  // 文本面在 topSeed / clash 两处各自绕开 private（见下）——藏正文，不藏「写过」这个事实。
   const nodeList = Array.isArray(nodes) ? nodes : []
   const written = nodeList.filter((n) => {
     const at = Number(n?.at) || 0
-    return at >= ws && at < we && !n.private
+    return at >= ws && at < we
   })
   // ② 现行最频主题：昨日窗内被想起最多的种子（echoTimes 是内存索引，零文件读）
   let topSeed = null

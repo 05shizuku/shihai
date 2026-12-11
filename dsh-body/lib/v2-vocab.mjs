@@ -74,7 +74,13 @@ export function rowsFromUtterances(utterances, _opts = {}) {
       if (u.bucket) row.detail = { bucket: String(u.bucket) } // bucket 留审计（missing/warmed/restless 的限幅口径靠它验）
       rows.push(row)
     } else if (EVENT_KINDS.includes(kind)) {
-      rows.push({ at, kind, text, source: 'dsh-body' })
+      const row = { at, kind, text, source: 'dsh-body' }
+      // threshold 的 what 透传（2026-12-10，plan 2B.1 配套）：核 utterance 带 what（hunger/energy）
+      // → 落盘行 detail:{what}，与 v1 noteEvent 的行形状统一——remember 侧 deriveStandingBodyStates
+      // 认「困」族靠 detail.what==='energy'。不带 what 的事件句（meal/topup/missed）零变化。
+      const what = String(u.what ?? '').trim()
+      if (what) row.detail = { what }
+      rows.push(row)
     }
     // 其它/未知 kind：不发（出口只产认识的 'state' + v1 事件面）
   }

@@ -131,6 +131,25 @@ test('W-1 出口行形状：显式 kind=state + bucket 审计位；事件句原�
   assert.deepEqual(rowsFromUtterances('x'), [])
 })
 
+test('W-1b threshold 的 what 透传：utterance.what → 落盘行 detail:{what}（2026-12-10，plan 2B.1 配套）', () => {
+  const at = T0 + 14 * HOUR
+  // 核侧新形状：threshold 带 what（hunger/energy 两族，body-v2.mjs emitThreshold 透传）
+  const utterances = [
+    { kind: 'threshold', text: '困得撑不住了', at, what: 'energy' },
+    { kind: 'threshold', text: '饿到有点发慌了', at: at + MIN, what: 'hunger' },
+    { kind: 'meal', text: '吃过中饭了，胃里踏实一点', at: at + 2 * MIN }, // 事件句不带 what → 零变化
+    { kind: 'threshold', text: '旧形状兜底', at: at + 3 * MIN }, // 不带 what 的 threshold（兼容面）→ 无 detail
+  ]
+  const rows = rowsFromUtterances(utterances)
+  assert.equal(rows.length, 4)
+  assert.deepEqual(rows[0].detail, { what: 'energy' }, 'energy 越线行带 what（remember 困族靠它认）')
+  assert.deepEqual(rows[1].detail, { what: 'hunger' }, 'hunger 越线行带 what')
+  assert.ok(!('detail' in rows[2]), 'meal 行不带 detail（零变化）')
+  assert.ok(!('detail' in rows[3]), '不带 what 的 threshold 行不加空 detail（宁缺不造）')
+  // 与 v1 noteEvent 行形状对齐：detail.what 是 remember 侧 deriveStandingBodyStates 的唯一认法
+  assert.equal(rows[0].source, 'dsh-body')
+})
+
 // ───────────────────────── W-2 Q6 日帽跨天重置 ─────────────────────────
 
 test('W-2 词汇日帽 6 跨天重置：首日七桶需求只出六句，次日计数器归零重开', () => {

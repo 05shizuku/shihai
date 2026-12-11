@@ -37,6 +37,7 @@ import {
   looksGroupAddressed,
   PROMPT_UNTRUSTED_NOTE,
   looksSendImageOrSticker,
+  nicknameFromDelivery,
   foreignPendingItems,
   privateReplyText,
   splitBubbles,
@@ -556,7 +557,7 @@ export function apply(ctx, baseConfig = {}) {
         const arr = readJson(pendingFile, null)
         // 存档两种形状：数组（早期）/ {savedAt, items}（现在）
         const list = Array.isArray(arr) ? arr : Array.isArray(arr?.items) ? arr.items : []
-writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: pending.primedWaitingCount(), ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
+writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: list.filter((it) => it && it.turn === null && Number.isFinite(it.primedAt)).length, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
       } catch (err) {
@@ -2182,6 +2183,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const texts = Number.isFinite(turn) ? (turnTexts.get(turn) ?? []) : []
         if (Number.isFinite(turn)) turnTexts.delete(turn)
         log(`整轮收尾 turn=${Number.isFinite(turn) ? turn : '未知'} 攒的正文=${texts.length} 段`)
+        // [v0.12.1 正门复归 2026-12-10] 退役试验一轮即止：显式发送的首次实战就漏按
+        //（评审忘发，猫猫抓的）。而正门的三个死穴今晚已全部有结构性修复在位：
+        // 唤醒词双前缀（三处检查收成 WAKE_PROMPT_PREFIX）、换壳兜底认领
+        // （takeLatestPrimedOf + 发送闸别名认证）、自动补点名（nicknameFromDelivery）。
+        // 加上 send.mjs 写 tool-sent.json 激活去重护栏——双通道现在是冗余而不是重叠。
+        // 退役代码留档于 git 历史，此处恢复自动发送。
         // 取挂起只走「对得上号」的两条路：
         // ① takeReply(turn) —— turn/start 时代绑过的老路（留作兼容）；
         // ② turnPendingMap —— 这一转的 assistant 首步认领的（user/message prime 过）。
@@ -2268,6 +2275,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         }
         const toGroup = r.meta && r.meta.chatType === 'group'
         log(`取挂起（${how}）：chatType=${toGroup ? '群' : '私聊'} 对象=${toGroup ? r.meta.groupId : r.userId}（挂起剩 ${pending.size}）`)
+        // [v0.12.1 沉默不发 2026-12-10] 自动补点名的盲区：回话正文是（沉默）=
+        // 她看了，选择不说话——一个字不发，也绝不补 @ 把沉默 @ 出去
+        //（2026-12-10 实锤：「@决胜小康 （沉默）」被发进了群里，猫猫抓的）。挂起已消费：看过即答。
+        if (String(texts[texts.length - 1] ?? '').trim() === '（沉默）') {
+          log(`她看了，选择沉默——不发送（turn=${Number.isFinite(turn) ? turn : '未知'}）`)
+          return
+        }
         // 群里的回话必须点着名（@ 开头）才发 —— 我一轮里会顺手写内部小结
         // （retcode、seq 之类），那种不点名的字不该漏进群里（2026-11-05 真漏过）。
         // 私聊不设门槛 —— 那是他的私信，我的过程话他也看得到。
@@ -2285,13 +2299,20 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             }
           }
           if (!text.trim()) {
-            // 群没点名（v0.8.7 定案）：能走到这里的都是带 echo 的转（没 echo 的
-            // 早就被发送闸拦下放回了）。带 echo 却没点名的正文 = 我自己没把
-            // @ 写在回话上（纪律问题）—— 作废，话由我用侧门补（r_1olwjlv）。
-            // 2026-11-21 诊断：攒的正文里 @ 疑似被上游吃掉——把首段原文打进日志看真相。
-            texts.forEach((seg, i) => log(`诊断·攒正文[${i}]=${JSON.stringify(String(seg).slice(0, 80))}`))
-            log(`这轮没有点名（@ 开头）的正文，群里一个字不发（攒了 ${texts.length} 段）→ 挂起作废（群答复我用侧门补）`)
-            return
+            // [v0.11.2 自动补点名 2026-12-10] 回话没有 @ 气泡、但这轮认下的挂起
+            // 本身是 @/唤醒词点名递话 → 从挂起原文提取昵称，自动补在末段回复前。
+            // 闸拦「内部小结」的原职能保留：没认领递话的轮照旧作废不补。
+            // 夜的教训：评审类长回复四次漏 @，纪律救不了结构——桥自己补。
+            const nick = nicknameFromDelivery(r.text ?? '')
+            if (nick) {
+              const lastSeg = String(texts[texts.length - 1] ?? '')
+              text = `@${nick} ` + splitBubbles(lastSeg, { maxBubbles: 999 }).join('\n\n')
+              log(`自动补点名：回话无 @ 气泡，按挂起对象补 @${nick}（评审类回复易漏，结构性兜底）`)
+            } else {
+              texts.forEach((seg, i) => log(`诊断·攒正文[${i}]=${JSON.stringify(String(seg).slice(0, 80))}`))
+              log(`这轮没有点名（@ 开头）的正文，群里一个字不发（攒了 ${texts.length} 段）→ 挂起作废（群答复我用侧门补）`)
+              return
+            }
           }
         } else {
           // 串台闸（2026-11-05 真串过：几条消息排队时兜底取错挂起，把给群里

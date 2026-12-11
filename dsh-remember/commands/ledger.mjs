@@ -24,6 +24,7 @@ import {
   activationOf,
   activationWordOf,
   isDeepNight,
+  isEarlyMorning,
   repeatCounts,
 } from '../../core/activation.js'
 import {
@@ -220,7 +221,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     return out
   }
 
-  /** 众缘快照（5 秒缓存，挂 book.conditionsCache）：tone/等无间缘/身体词/深夜旗。缺 emo 时 tone=calm。 */
+  /** 众缘快照（5 秒缓存，挂 book.conditionsCache）：tone/等无间缘/身体词/深夜旗/清晨旗。缺 emo 时 tone=calm。 */
   function buildConditions(t, standing) {
     const c = cfg()
     if (c.conditionsEnabled === false) return undefined
@@ -235,6 +236,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     const snap = {
       tone: String(emoState?.dominant ?? 'calm'),
       deepnight: isDeepNight(t),
+      dawn: isEarlyMorning(t), // 清晨共鸣缘⑤（2026-12-10，识海.txt:57；旧快照缺此键 = 恒 false，读时派生零迁移）
       recentRecalls: recent,
       bodyWords: (Array.isArray(standing) ? standing : []).map((s) => String(s?.text ?? '')).filter(Boolean),
     }

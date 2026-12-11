@@ -1152,6 +1152,24 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
       add(String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion')
     }
     add('dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), 'main')
+    // [v0.12 说话的分寸段·service 模式补注册 2026-12-10] 与 inline attachSection 同款——
+    // 审核缺口（独立审核 2026-12-10）：切 service 模式时该段会静默消失。
+    if (cfg.rulesNoteEnabled !== false) {
+      // 静态文本段：不走 cachedSection（服务缓存里没有 note 渲染器），直接挂常量
+      const rulesNote = [
+        '【说话的分寸】',
+        '· 分级：确认过的直接说；推断标「多半／据…推」；翻不到的，说没有，不补细节。',
+        '· 缝合：几条残记录拼出的经过，标「据…重建」，不当事实说。',
+        '· 冲突：账本和用户最新说法撞上，当场问清以哪个为准，不悄悄统一口径。',
+      ].join('\n')
+      try {
+        const off = sp.section({ name: 'dsh-remember:note', order: clamp(cfg.sectionOrder, 1000, 9999) + 1, text: () => rulesNote, interpolate: false })
+        if (typeof off === 'function') offs.push(off)
+        else if (off && typeof off.dispose === 'function') offs.push(() => off.dispose())
+      } catch (err) {
+        log(`说话的分寸段挂不上（service 模式）：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
     if (!offs.length) return false
     attached.set(agent, offs)
     liveServiceOffs.add(offs) // R4A-003：进强引用集，teardown/HMR 可收口

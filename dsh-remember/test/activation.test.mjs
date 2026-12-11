@@ -6,6 +6,8 @@ import { join } from 'node:path'
 
 import {
   ACTIVATION_AXES,
+  DAWN_END_H,
+  DAWN_START_H,
   DEEP_NIGHT_END_H,
   DEEP_NIGHT_START_H,
   ECHO_TAU_MS,
@@ -19,6 +21,7 @@ import {
   conditionMatches,
   conditionRise,
   isDeepNight,
+  isEarlyMorning,
   recencyAxis,
   recencyTauMinutes,
   repeatAxis,
@@ -391,6 +394,46 @@ test('待众缘：深夜旗只在 lonely/down 色上算命中；白天不算', (
   assert.equal(conditionRise(lonely, { deepnight: true }), 0)
 })
 
+test('待众缘：清晨旗只在 warm/pleased/curious 色上算命中；时段与深夜互斥（2026-12-10，识海.txt:57 的清晨半个字面）', () => {
+  assert.equal(DAWN_START_H, 6, '清晨起点与深夜终点接续（06:00）')
+  assert.equal(DAWN_END_H, 9, '清晨终点 09:00（裁量，复核=两周观测）')
+  // 用本地钟点构造时刻——不赌测试机时区（深夜组同款）
+  const atLocal = (h) => {
+    const d = new Date(NOW)
+    d.setHours(h, 0, 0, 0)
+    return d.getTime()
+  }
+  assert.equal(isEarlyMorning(atLocal(6)), true, '6 点整入清晨')
+  assert.equal(isEarlyMorning(atLocal(7)), true, '7 点算清晨')
+  assert.equal(isEarlyMorning(atLocal(8)), true, '8 点还算清晨')
+  assert.equal(isEarlyMorning(atLocal(9)), false, '9 点整出清晨')
+  assert.equal(isEarlyMorning(atLocal(12)), false, '白天不算清晨')
+  assert.equal(isEarlyMorning(Number.NaN), false, '坏时间不炸，答不算')
+  // 时段互斥：任何整点 isDeepNight 与 isEarlyMorning 不同时为真（DEEP_NIGHT 止于 6、DAWN 起于 6）
+  for (let h = 0; h < 24; h++) {
+    assert.ok(!(isDeepNight(atLocal(h)) && isEarlyMorning(atLocal(h))), `${h} 点不得同时算深夜与清晨`)
+  }
+  // 晨缘只对亮色（warm/pleased/curious）算命中
+  const warmNode = { id: 'd1', kind: 'fact', weight: 0.5, at: NOW, lastAt: NOW, tags: [], text: 'x', changes: 'x', moodAt: { dominant: 'warm' } }
+  const pleased = { ...warmNode, id: 'd2', moodAt: { dominant: 'pleased' } }
+  const curious = { ...warmNode, id: 'd3', moodAt: { dominant: 'curious' } }
+  const lonely = { ...warmNode, id: 'd4', moodAt: { dominant: 'lonely' } }
+  const calmNode = { ...warmNode, id: 'd5', moodAt: { dominant: 'calm' } }
+  assert.equal(conditionMatches(warmNode, { dawn: true }), 1)
+  assert.equal(conditionMatches(pleased, { dawn: true }), 1)
+  assert.equal(conditionMatches(curious, { dawn: true }), 1)
+  assert.equal(conditionMatches(lonely, { dawn: true }), 0, '低色不吃清晨共鸣（深夜的镜像面）')
+  assert.equal(conditionMatches(calmNode, { dawn: true }), 0, 'calm 无色不共鸣')
+  // 白天（dawn=false）与旧快照缺键（undefined）：同样的亮色都不算（零迁移钉——旧快照无 dawn 键 = 恒 false）
+  assert.equal(conditionMatches(warmNode, { dawn: false }), 0)
+  assert.equal(conditionMatches(warmNode, {}), 0)
+  // 坏/缺染色不炸
+  assert.equal(conditionMatches({ ...warmNode, moodAt: undefined }, { dawn: true }), 0)
+  // 清晨共鸣单独在场也只是 1 缘——单缘不加；两缘照常小跃（聚合逻辑不变，只是可数的缘多了一族）
+  assert.equal(conditionRise(warmNode, { dawn: true }), 0)
+  assert.equal(conditionRise(warmNode, { dawn: true, tone: 'warm' }), RISE.two, '晨缘+基调缘 = 两缘小跃')
+})
+
 test('textHitsBody：剥脚手架后命中/不命中/空串不炸（2026-11-28 审核改：泛化双字不再白送身体缘）', () => {
   assert.equal(textHitsBody('肚子有点饿，想吃口热的', '此刻有点饿'), true, '剥掉「有点/此刻」后靠实字「饿」命中')
   assert.equal(textHitsBody('今天去了趟图书馆', '图书馆闭馆了'), true, '三字词拆双字滑窗也能中')
@@ -428,6 +471,7 @@ test('待众缘生产闸：conditionsEnabled=false 关掉跃升，true 时快照
   try {
     const ctxOn = on.ledger.activationCtx({}, NOW2)
     assert.ok(ctxOn.conditions && typeof ctxOn.conditions === 'object', '开闸 → ctx 带 conditions')
+    assert.equal(ctxOn.conditions.dawn, isEarlyMorning(NOW2), '快照带 dawn 键，与 isEarlyMorning 同源（2026-12-10 晨缘⑤）')
     assert.equal(on.book.conditionsCache?.at, NOW2, '快照缓存挂 book（5 秒 TTL，ADR-0006 同族）')
     const ctxOn2 = on.ledger.activationCtx({}, NOW2 + 1000)
     assert.equal(on.book.conditionsCache.at, NOW2, '5 秒窗内复用缓存不重算')

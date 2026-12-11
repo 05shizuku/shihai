@@ -780,8 +780,8 @@ export function tick(prevState, input) {
     const u = drawU(SALT_VOCAB + saltKey)
     return cands[Math.min(cands.length - 1, Math.floor(u * cands.length))]
   }
-  const emit = (kind, text, bucket) => {
-    utterances.push({ kind, text, at: nowMs, ...(bucket ? { bucket } : {}) })
+  const emit = (kind, text, bucket, extra) => {
+    utterances.push({ kind, text, at: nowMs, ...(bucket ? { bucket } : {}), ...(extra && typeof extra === 'object' ? extra : {}) })
     s.recentTexts.push({ t: nowMs, text })
     pruneRecent()
   }
@@ -1047,9 +1047,12 @@ export function tick(prevState, input) {
   }
 
   // ── ③ 阈值事件句（v1 threshold 骨架 + 滞后回臂） ──
-  const emitThreshold = (pool, saltKey) => emit('threshold', pickVariant(pool, saltKey))
+  // what 透传（2026-12-10，plan 2B.1 配套）：v1 的 threshold 行自带 detail.what（index.js 发射处），
+  // v2 原先不带 —— remember 侧 deriveStandingBodyStates 认「困」族靠 detail.what==='energy'，
+  // 两侧行形状统一（出口 v2-vocab.mjs 透传成 detail）。what 缺省不落键（旧形状零变化）。
+  const emitThreshold = (pool, saltKey, what) => emit('threshold', pickVariant(pool, saltKey), null, what ? { what } : undefined)
   if (s.hunger >= 70 && s.armedHunger70) {
-    emitThreshold(EVENT_SENTENCES.thresholdHunger, 21)
+    emitThreshold(EVENT_SENTENCES.thresholdHunger, 21, 'hunger')
     s.armedHunger70 = false
   } else if (s.hunger < 60) {
     s.armedHunger70 = true
@@ -1065,7 +1068,7 @@ export function tick(prevState, input) {
     s.armedHunger75 = true
   }
   if (s.energy <= 25 && s.armedEnergy25) {
-    emitThreshold(EVENT_SENTENCES.thresholdEnergy, 22)
+    emitThreshold(EVENT_SENTENCES.thresholdEnergy, 22, 'energy')
     s.armedEnergy25 = false
   } else if (s.energy > 35) {
     s.armedEnergy25 = true

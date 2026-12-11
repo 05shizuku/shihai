@@ -197,6 +197,19 @@ export function replyLooksBound(prefix, content) {
   return t.startsWith(prefix) || t.includes(prefix)
 }
 
+/**
+ * [v0.11.2 自动补点名 2026-12-10] 从递话原文提取「该 @ 谁」的昵称。
+ * 递话形状：【QQ】昵称（QQ号）@我（群 xxx）说：…（唤醒词版多一个 ·唤醒词）。
+ * 2026-12-10 夜的教训：评审类长回复四次漏 @，闸每次都按规矩扣——纪律救不了
+ * 结构问题，所以闸的补法改成：认领了 @ 递话的轮，回话没带 @ 就由桥自动补，
+ * 昵称从挂起原文里拿。提取不到返回空串，调用方照旧走作废路径。
+ */
+export function nicknameFromDelivery(text) {
+  const t = String(text ?? '').trim()
+  const m = /^【QQ[^】]*】(.+?)（(\d+)）@我/.exec(t)
+  return m ? m[1].trim() : ''
+}
+
 /** 群里 @ 我了吗：数组消息看 at 段的 qq，字符串消息看 CQ:at。selfUin 空就一律不算。 */
 export function atMe(event, selfUin = '') {
   const me = String(selfUin ?? '').trim()
