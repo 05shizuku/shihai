@@ -1988,7 +1988,17 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 侧门+正文」双发的小风险，不受跨会话抢出口的大风险（规避法照旧：一轮一出口都走侧门）。
         const markSid = String(mark.sid ?? '')
         const sameSession = Boolean(markSid) && markSid === String(targetSid ?? '')
-        if (fresh && sameSession && mark.target === target) {
+        // [v0.12.2 去重内容化 2026-12-11] 原来的「同目标同会话 120 秒内 → 整轮跳过」会把
+        // 互不相关的两条消息也吞掉（实锤：侧门发「文件没收到」，14 秒后整轮评审被误杀）。
+        // 改为内容比对：归一化（去 CQ 码/@/空白）后全文相同或前 20 字相同 → 判重复拦下；
+        // 内容不同 → 放行。原来的「原文+摘要复述拦不住」靠 20 字前缀兜（摘要开头同文），
+        // 完全换措辞的复述可能双发一次——宁可双发可回溯，不可误杀真消息。
+        const normText = (s) => String(s ?? '').replace(/\[CQ:[^\]]+\]/g, '').replace(/@[^\s]+\s*/g, '').replace(/\s+/g, '')
+        const markNorm = normText(mark.text)
+        const replyNorm = normText(Array.isArray(texts) ? texts[texts.length - 1] : '')
+        const sameContent = markNorm.length > 0 && replyNorm.length > 0 &&
+          (markNorm === replyNorm || (markNorm.length >= 20 && replyNorm.length >= 20 && markNorm.slice(0, 20) === replyNorm.slice(0, 20)))
+        if (fresh && sameSession && mark.target === target && sameContent) {
           // R10A-04（P2）留证：被吞轮补一行零正文账——「静默吞且零留证」收口（审计只有目标形状
           // 与时间窗，不记内容，§0.6 家族）。账写不进不挡吞轮——日志已有一行真话。
           try {
