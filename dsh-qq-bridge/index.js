@@ -1417,11 +1417,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const addCleanup = (fn) => cleanups.push(fn)
 
   async function targetSessionId() {
+    // 2026-12-11 热修：sessionId 说好是「用时现读」的键（R13 注释的承诺），但下面这行
+    // 缓存短路让启动时抓的 targetSid 永远赢——今晚 17:44 设置页把目标热改成新会话、
+    // 日志喊了「sessionId 热生效」，17:48 起消息仍递进旧会话（bridge.log 2782 行 vs 递进行），
+    // 话全静默丢（挂起=10，3 条认下没人领）。改成每次先读 cfg 现值；
+    // cfg 没配时才沿用旧缓存/最近活跃回退（认下后粘住，事件才进得来）。
+    if (cfg.sessionId) return String(cfg.sessionId)
     if (targetSid) return targetSid
-    if (cfg.sessionId) {
-      targetSid = String(cfg.sessionId)
-      return targetSid
-    }
     try {
       if (!sessionController) {
         // R11 壳侧托管：无宿主会话面，也无 cfg.sessionId——如实说没有目标（私聊/群 @ 递话面走 transport=shell，不受此影响）
@@ -2333,7 +2335,16 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // 群；②没有 → 群答复原样记进日志，等侧门补。她的话（@ 前的正文）
           // 两种情况都照发；这轮真没对她说的，挂起照旧作废（话由侧门补）。
           const groupAnswer = groupReplyText(texts)
-          if (groupAnswer.trim()) {
+          // [2026-12-11 热修·串台闸认人] 私聊回话里 @ 了对方本人（我在私聊也按群里习惯
+          // 点了名）不是串台——今晚实锤：她的私聊回话被整段改道进群、私聊挂起还被作废
+          //（bridge.log 10:03:07「串台改道」+「私聊挂起作废」两连）。
+          // @ 的对象跟私聊本人对上 = 这就是给她的回话：拆掉 @ 记号照发私聊，不走改道；
+          // 对不上才是真串台，照旧走下面的改道/留存老路。
+          const ownNick = groupAnswer.trim() ? ((String(r.text ?? '').match(/】([^\s（(]+)（/) || [])[1] ?? '') : ''
+          const atTarget = groupAnswer.trim() ? ((String(groupAnswer).match(/^\s*@\s*([^\s，。@]+)/) || [])[1] ?? '') : ''
+          const atSelf = Boolean(ownNick) && Boolean(atTarget) && atTarget === ownNick
+          if (atSelf) log(`串台闸认人：@ 的对象就是私聊本人（${ownNick}），拆 @ 照发私聊，不改道`)
+          if (groupAnswer.trim() && !atSelf) {
             const g = pending.takeWaitingGroup(Date.now())
             if (g) {
               log(`串台改道：这轮攒着群答复（@ 开头），挂起是私聊的 → 群答复改道发群 ${g.meta.groupId}（v0.9.1）`)
@@ -2349,6 +2360,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
               return
             }
             text = prose
+          } else if (atSelf) {
+            // 串台闸认上人了：@ 的就是私聊本人，拆掉 @ 记号，整段照发私聊
+            text = String(groupAnswer).replace(/^\s*@\s*[^\s，。@]+\s*/, '')
           } else {
             text = texts[texts.length - 1] ?? ''
           }
