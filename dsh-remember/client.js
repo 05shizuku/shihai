@@ -1874,14 +1874,21 @@ window.__ModuleLoader__.load({
         try {
           const targets = (document.getElementById('sea-targets')?.value ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
           const deny = (document.getElementById('sea-deny')?.value ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
+          // 服务端 patchSeaConfig 吃扁平点路径键（ui.test.mjs 782 钉过）——不是嵌套对象。
           const r = await fetch('/dsh-remember/sea/config', {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify({ sessions: { targetSessionIds: targets }, isolation: { denyRoots: deny } }),
+            body: JSON.stringify({
+              'sea.sessions.targetSessionIds': targets,
+              'sea.isolation.denyRoots': deny,
+            }),
           })
           const j = await r.json().catch(() => ({}))
-          if (!r.ok && !j?.rejected) throw new Error(j?.error || `HTTP ${r.status}`)
-          setSeaNote(j?.rejected ? `没改成：${j.why ?? j.rejected}` : '已保存 ✓')
+          const rejected = Array.isArray(j?.rejected) ? j.rejected : []
+          if (!r.ok && !rejected.length) throw new Error(j?.error || `HTTP ${r.status}`)
+          setSeaNote(rejected.length
+            ? `没改成：${rejected.map((x) => `${x.key}（${x.why}）`).join('；')}`
+            : '已保存 ✓')
         } catch (e) { setSeaNote(`没改成：${e?.message ?? e}`) }
       }, [])
       const seaLamp = (key, label) => {
