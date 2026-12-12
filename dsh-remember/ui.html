@@ -2175,6 +2175,7 @@
 
   refreshSea()
   setInterval(refreshSea, 5000)
+  window.__seaRefresh = refreshSea // 测试驱动口（与 __shihaiDebug 同款精神）
 
   renderMode()
   requestAnimationFrame(draw)
