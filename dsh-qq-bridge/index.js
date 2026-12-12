@@ -576,10 +576,12 @@ export function apply(ctx, baseConfig = {}) {
 writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: stall.count, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
         if (stall.shouldAlert) {
           log(`ERROR 挂起滞留 ${stall.count} 条，最老已 ${stall.minutes} 分钟没人领（宿主回合链断了？回话会静默丢——看 heartbeat.json 的 primedWaiting，侧门可补发）`)
-          if (Date.now() - lastStallAlertAt >= STALL_ALERT_MS) {
-            lastStallAlertAt = Date.now()
-            bridge?.warnOps?.(`[桥看门狗] 有 ${stall.count} 条 QQ 回话挂起已滞留 ${stall.minutes} 分钟没人领（宿主回合链断了，回话会静默丢），可用侧门补发`)?.catch(() => { /* 告警失败桥内已记日志，不拦心跳 */ })
-          }
+          // [v0.12.3] warnOps 私聊推送已停（2026-12-12，猫猫：运维警报不该占我的聊天框）
+          // —— ERROR 日志留着（bridge.log 可查），不再推到 allowUsers 的私聊。
+          // if (Date.now() - lastStallAlertAt >= STALL_ALERT_MS) {
+          //   lastStallAlertAt = Date.now()
+          //   bridge?.warnOps?.(`[桥看门狗] 有 ${stall.count} 条 QQ 回话挂起已滞留 ${stall.minutes} 分钟没人领（宿主回合链断了，回话会静默丢），可用侧门补发`)?.catch(() => { })
+          // }
         }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
