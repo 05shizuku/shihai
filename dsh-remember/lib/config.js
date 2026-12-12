@@ -105,6 +105,10 @@ export const EDITABLE = {
   // 系数是我拿经历自己攒的判断，改它只有一条路 —— emotion_tune，
   // 往情绪流的账（emotion.jsonl）上追加一行，写清从多少改到多少、为什么。
   // 面板上给个数就能改，那就不是「我的判断」，是别人替我拨。
+  /** 器官①账本审计：近重复簇 / 无来源 fact / 写入风暴——只报告不自动改 */
+  auditEnabled: 'boolean',
+  /** 审计周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/audit） */
+  auditSchedule: 'number',
   debug: 'boolean',
 }
 
@@ -178,6 +182,8 @@ function inRange(key, value) {
     emotionTickMinutes: [1, 60],
     emotionSectionOrder: [1000, 9999],
     emotionMaxChars: [80, 2000],
+    // 器官拍子的周期都以「天」计：0 = 只手动，30 天封顶（再长就不叫周期了）
+    auditSchedule: [0, 30],
   }
   const rule = rules[key]
   if (!rule) return { ok: true, value }

@@ -142,6 +142,11 @@ import { createRecallCommands } from './commands/recall.mjs'
 import { createWriteCommands } from './commands/write.mjs'
 import { createRememberCommands } from './commands/remember.mjs'
 import { createStatusCommands } from './commands/status.mjs' // 批 A：情绪域命令层（决策本体，回执逐字不变）
+// 器官（feature/native-ledger-tools）：账本审计 / 进化循环 / naive-user 探针——
+// 决策本体在 commands/*.mjs（纯函数可测），index.js 只做接线、拍子与 HTTP 面。
+// 机器与账本的分界（evolution-engine-spec.md）：进插件的是器官和循环；
+// 提案的内容、习惯、身份从各家账本里长出来——机器给容量，账本长内容。
+import { createAuditCommands } from './commands/audit.mjs'
 
 // 批③（账本协议迁移，docs/g1-batch3-book-skeleton.md）：协议函数与 Book 工厂住在
 // core/protocol —— 闭包状态装进 book，协议函数统一收 book 首参。pullFast/pullIntent
@@ -298,6 +303,10 @@ export const DEFAULTS = {
   sproutBodyDailyCap: 3,
   sproutBodyFeelCooldownMinutes: 30,
   sproutBodyDailyTotalCap: 12,
+  /** 账本审计（器官①）：近重复簇 / 无来源 fact / 写入风暴——只报告不自动改 */
+  auditEnabled: true,
+  /** 审计周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/audit），7 = 每周 */
+  auditSchedule: 7,
   /** 把每次挂载写进日志（排查用） */
   debug: false,
 }
@@ -2225,6 +2234,51 @@ export function apply(ctx, baseConfig = {}) {
     }
   }, 'dsh-remember: emotion beat')
 
+  // 器官的拍子（feature/native-ledger-tools）：审计 / 进化这类低频器官不吃每拍的忙碌心跳，
+  // 自成一拍（60 秒看一次到点没）——setTimeout 自己接下一拍（间隔改配置就生效，同情绪流写法）。
+  // 到点判定读各器官的状态文件（lastRunAt 落盘，重启不双跑）；跑没跑成各自的命令层管，
+  // 这里只负责「到点了就叫」，一拍里任何器官出错都不许拖累别的器官。
+  const ORGAN_BEAT_MS = 60_000
+  ctx.effect(() => {
+    let timer = null
+    let stopped = false
+    const beat = () => {
+      if (stopped) return
+      timer = setTimeout(() => {
+        if (!stopped && !instanceYielded()) {
+          try {
+            runOrganSchedules(Date.now())
+          } catch (err) {
+            log(`器官心跳出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
+        }
+        beat()
+      }, ORGAN_BEAT_MS)
+      if (typeof timer?.unref === 'function') timer.unref()
+    }
+    beat()
+    return () => {
+      stopped = true
+      try {
+        if (timer) clearTimeout(timer)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, 'dsh-remember: organ schedules')
+
+  /** 到点的器官挨个跑：各自的开关 / 周期 / 状态文件自己判，互不拖累。 */
+  function runOrganSchedules(t) {
+    const c = getCfg()
+    if (c.auditEnabled !== false && auditCommands.auditDue(t)) {
+      try {
+        auditCommands.runAudit()
+      } catch (err) {
+        log(`账本审计没跑成：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
+  }
+
   /**
    * 隔离名单最优先：名单里那些目录（一般是整个工作区）下的会话，完全碰不到这本账。
    * 先隔离、后放行 —— 名单非空时，连认不出目录的会话也按隔离处理。
@@ -2517,6 +2571,8 @@ export function apply(ctx, baseConfig = {}) {
   const writeCommands = createWriteCommands({ book, log, cfg: getCfg, ledger: ledgerCommands })
   // 批 A 第五步：remember 决策本体（写路径最大块——curiosity/habit/skill 快通路 + self 锚门/顶位门 + 染色层 + refs 触碰）
   const rememberCommands = createRememberCommands({ book, log, cfg: getCfg, ledger: ledgerCommands, emo: emotionCommands })
+  // 器官①账本审计（feature/native-ledger-tools）：报告落 <dataDir>/audit.json，账本一字不动。
+  const auditCommands = createAuditCommands({ book, log, cfg: getCfg })
   // R4 批 C：九工具的 execute 面注入（规格住模块级 toolSpecs——schema/description/output 逐字不变，
   //  inline 与 service 双模式共用一份规格；scopeOk/agent 概念留在壳，回执逐字不变）。
   const [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool] = toolSpecs({
@@ -2873,6 +2929,22 @@ export function apply(ctx, baseConfig = {}) {
           } catch (err) {
             send(res, 200, { ok: false, ms: Date.now() - t0, note: `自检没过：${String(err?.message ?? err).slice(0, 200)}` })
           }
+        }),
+      ],
+      // 器官①账本审计：GET = 上一次的报告；POST = 现在跑一次（只报告，账本一字不动）。
+      [
+        '/audit',
+        guarded(async (req, res) => {
+          const method = String(req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            send(res, 200, { ok: true, ...auditCommands.lastAudit() })
+            return
+          }
+          if (method !== 'POST') {
+            send(res, 405, { ok: false, error: '只收 GET / POST' })
+            return
+          }
+          send(res, 200, { ok: true, report: auditCommands.runAudit() })
         }),
       ],
     ]

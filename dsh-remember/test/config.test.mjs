@@ -21,7 +21,7 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(patch({ sproutBodyDailyTotalCap: 50 }).overrides.sproutBodyDailyTotalCap, 50)
   assert.ok(patch({ sproutBodyDailyTotalCap: 2 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '低于 3 拒')
   assert.ok(patch({ sproutBodyDailyTotalCap: 51 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '高于 50 拒')
-  assert.equal(Object.keys(EDITABLE).length, 58, 'EDITABLE 全集 58 键（R6 顺延 R1A-06：+bodyDir）')
+  assert.equal(Object.keys(EDITABLE).length, 60, 'EDITABLE 全集 60 键（R6 顺延 R1A-06：+bodyDir；器官①：+auditEnabled/auditSchedule）')
 })
 
 // R6 钉（R1A-06，2026-11-30）：bodyDir（身体家目录）进白名单 —— text 型、trim、超长截断、

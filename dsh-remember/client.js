@@ -691,6 +691,9 @@ window.__ModuleLoader__.load({
         // R2（R1D-08）：conditionsEnabled（待众缘生产闸，lib/config.js:64）在 EDITABLE 里但
         // 表单 56 键不含它——面板改不了这个开关。补读（默认开，与 index.js:278 同口径）。
         conditionsEnabled: cfg.conditionsEnabled !== false,
+        // 器官①账本审计（feature/native-ledger-tools）：开关与周期（天，0 = 只手动）
+        auditEnabled: cfg.auditEnabled !== false,
+        auditSchedule: String(cfg.auditSchedule ?? '7'),
         debug: Boolean(cfg.debug),
       }
     }
@@ -759,6 +762,9 @@ window.__ModuleLoader__.load({
         narrationSectionMaxChars: numOrClear(form?.narrationSectionMaxChars),
         recallAudience: String(form?.recallAudience ?? 'off'),
         conditionsEnabled: Boolean(form?.conditionsEnabled), // R2（R1D-08）：补写（保存不打折）
+        // 器官①账本审计（feature/native-ledger-tools）：保存不打折（与 EDITABLE 1:1）
+        auditEnabled: Boolean(form?.auditEnabled),
+        auditSchedule: numOrClear(form?.auditSchedule),
         debug: Boolean(form?.debug),
       }
     }
