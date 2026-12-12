@@ -1394,7 +1394,14 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     while (owedReplies.length) {
       const head = owedReplies[0]
       owedReplies.shift()
-      if (Date.now() - head.at > OWED_FRESH_MS) continue
+      if (Date.now() - head.at > OWED_FRESH_MS) {
+        // [v0.12.3 结算看门狗②]（根因报告 report-settlement-gap.md）丢弃 stale 资格
+        // 必须可见 —— 2026-12-12 02:16 claimOwed(110) 把滞留 9 小时的资格整队静默排空，
+        // 「已认下却没人领」的账无声消失、精确认领路就此断掉，全程零日志。挂起本体
+        // 还在（sweep 才收），这行就是断点证据：丢的哪条资格、认下多久了。
+        log(`回话资格过期丢弃：${head.key}（认下已 ${Math.round((Date.now() - head.at) / 60000)} 分钟，超 ${OWED_FRESH_MS / 60000} 分钟新鲜窗）——资格没了，挂起本体还在（等侧门/换壳兜底）`)
+        continue
+      }
       return head.key
     }
     return null
