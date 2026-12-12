@@ -135,16 +135,21 @@ export function buildSeaConfigFromOlds({ rememberCfg = null, bodyCfg = null, rea
 }
 
 /**
- * 迁移入口（可注入 dshHome，测试用临时目录跑）。
+ * 迁移入口（可注入 dshHome 与各器官旧配置路径，测试用临时目录跑）。
+ * 各器官旧配置路径缺省 = <dshHome>/<器官目录>/config.json；
+ * **可用 --remember-cfg 等单独覆盖**——部署里器官的 dataDir 由各自 cordis patch 的 config.dataDir
+ * 定（与 dsh-home 无关，如记忆的 dataDir 常住 E:\大肥鱼\数据\home\.dsh-remember），迁移前先核对
+ * 真实数据家，别把废弃副本当输入（2026-12-12 实测：C:\Users\10113\.dsh\.dsh-remember 下无
+ * config.json，真配置在数据家——漏了它，deny 并集就少一项隔离，organs.remember 的 60 键全丢）。
  * @returns {{ done: boolean, skipped: boolean, file: string, report: Array }}
  */
-export function migrate({ dshHome = '', force = false, dry = false, log = (m) => console.log(m) } = {}) {
+export function migrate({ dshHome = '', rememberCfgFile = '', bodyCfgFile = '', reachCfgFile = '', force = false, dry = false, log = (m) => console.log(m) } = {}) {
   const home = String(dshHome || '').trim() || (String(process.env.DSH_HOME ?? '').trim() || join(homedir(), '.dsh'))
   const file = join(home, 'sea-config.json')
   const olds = {
-    remember: join(home, '.dsh-remember', 'config.json'),
-    body: join(home, '.dsh-body', 'config.json'),
-    reach: join(home, '.dsh-reach', 'config.json'),
+    remember: String(rememberCfgFile || '').trim() || join(home, '.dsh-remember', 'config.json'),
+    body: String(bodyCfgFile || '').trim() || join(home, '.dsh-body', 'config.json'),
+    reach: String(reachCfgFile || '').trim() || join(home, '.dsh-reach', 'config.json'),
   }
   if (existsSync(file) && !force) {
     log(`已存在 ${file}——默认跳过（幂等；要覆盖加 --force）`)
@@ -182,6 +187,9 @@ if (process.argv[1] && import.meta.url === new URL(`file:///${process.argv[1].re
   }
   migrate({
     dshHome: getArg('--dsh-home'),
+    rememberCfgFile: getArg('--remember-cfg'),
+    bodyCfgFile: getArg('--body-cfg'),
+    reachCfgFile: getArg('--reach-cfg'),
     force: args.includes('--force'),
     dry: args.includes('--dry'),
   })

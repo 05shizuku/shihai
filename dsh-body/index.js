@@ -234,25 +234,34 @@ export function apply(ctx, baseConfig = {}) {
 
   /** 统一配置的合并层（M3）：sea-config.json 存在即接管 isolation 三把钥匙、sessions 会话目标
    *  （三器官共用同一份 targetSessionIds——统一化的核心收益）与 organs.body 私有键。
+   *  **部署显式开（baseConfig.seaConfig === true）**：sea-config 住 ~/.dsh（测试与生产共享家目录），
+   *  缺省不读（缺省零变化；挡下钉/BOM 回归教训——测试 harness 的配置注入会被生产全局配置翻转）。
+   *  baseConfig 显式给过且非空的键也不越权（部署真相优先）。
    *  热读窗口与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的 loadSeaConfig 负责。
-   *  文件不存在 = 这层不存在（行为与 M2 之前逐字同）。 */
+   *  未启用 = 这层不存在（行为与 M2 之前逐字同）。 */
   const seaCache = { at: 0, value: null }
   function seaOverrides(now = Date.now()) {
+    if (!(baseConfig && typeof baseConfig === 'object' && baseConfig.seaConfig === true)) return null
     const { cfg, fromDisk } = loadSeaConfig(SEA_CONFIG_FILE, { log, now, cache: seaCache })
     if (!fromDisk) return null
     const organ = cfg.organs?.body && typeof cfg.organs.body === 'object' ? cfg.organs.body : {}
+    const bc = baseConfig && typeof baseConfig === 'object' ? baseConfig : {}
+    const bcHas = (k) => {
+      const v = bc[k]
+      return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && String(v).trim() !== ''
+    }
     const out = {}
-    out.allowRoots = cfg.sea.isolation.allowRoots
-    out.denyRoots = cfg.sea.isolation.denyRoots
-    out.targetRoot = cfg.sea.isolation.targetRoot
+    if (!bcHas('allowRoots') && cfg.sea.isolation.allowRoots.length) out.allowRoots = cfg.sea.isolation.allowRoots
+    if (!bcHas('denyRoots') && cfg.sea.isolation.denyRoots.length) out.denyRoots = cfg.sea.isolation.denyRoots
+    if (!bcHas('targetRoot') && cfg.sea.isolation.targetRoot) out.targetRoot = cfg.sea.isolation.targetRoot
     const ids = cfg.sea.sessions.targetSessionIds
-    if (ids.length) out.targetSessionIds = ids // 空表不覆盖（旧配置/兜底 fishHome 语义保留）
+    if (ids.length && !bcHas('targetSessionIds')) out.targetSessionIds = ids // 空表不覆盖（兜底 fishHome 语义保留）
     for (const [k, v] of Object.entries(organ)) {
       if (k === 'enabled') {
         out.enabled = v !== false // 身体没有旧的总开关键——统一配置 enabled 是它的第一次现身，恒生效
         continue
       }
-      if (k in DEFAULTS) out[k] = v
+      if (k in DEFAULTS && !bcHas(k)) out[k] = v
     }
     return out
   }

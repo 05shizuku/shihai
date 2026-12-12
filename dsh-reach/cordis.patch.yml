@@ -1,4 +1,7 @@
 - insert:
     - id: dsh-reach
       name: 'dsh-reach'
-      config: {}
+      config:
+        # 识海统一化（M6）：读统一配置 sea-config.json（isolation 三把钥匙/organs.reach 私有键
+        # ——存在即接管）。删掉这行 = 退回只读自己的 config.json。
+        seaConfig: true

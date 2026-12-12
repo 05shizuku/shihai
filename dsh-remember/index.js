@@ -198,6 +198,15 @@ const VERSION = String(PKG?.version ?? '0.0.0')
 // （三器官共用一份），不在任何器官自己的数据目录里。文件不存在 = 统一配置未启用，
 // 行为与 M1 之前逐字同（runtime-init 的 seaConfigFile 缺省语义兜着）。
 const SEA_CONFIG_FILE = join(resolveDshHome(), 'sea-config.json')
+/**
+ * 统一配置的启用开关（2026-12-12 挡下钉/BOM 回归教训）：**部署显式开**——
+ * cordis patch 的 config 里写 seaConfig: true 才读统一配置；缺省不读（缺省零变化）。
+ * 为什么不能默认开：sea-config.json 住 ~/.dsh（测试与生产共享家目录），测试 harness 的
+ * baseConfig/config.json 注入的隔离键会被生产 sea-config 接管翻转——除非每份测试都改，
+ * 不如让「读全局配置」成为部署的显式声明（patch 是部署的声明位）。
+ */
+const seaEnabled = (bc) => bc != null && typeof bc === 'object' && bc.seaConfig === true
+const seaConfigFileOf = (bc) => (seaEnabled(bc) ? SEA_CONFIG_FILE : '')
 
 /**
  * 把「记忆」这盏灯点在共享基座上（M2，sea-unified-design.md §2.1 lifecycle）：
@@ -951,7 +960,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   // 配置面照常读本地 config.json（allowRoots/denyRoots/段开关/debug 是壳的关切；
   // 账本行为配置由服务按同一份文件生效——两边读的是同一个文件，口径天然一致）。
   // M2：统一配置（sea-config.json）存在即接管 isolation 三把钥匙与器官私有键（§2.2）。
-  const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: SEA_CONFIG_FILE, log, baseConfig })
+  const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: seaConfigFileOf(baseConfig), log, baseConfig })
   const { getCfg, loadOverridesLogged, resetCfgCache } = runtime // R6：面板代理 /config 需要配置面三件（批 C「面板数据走服务面」的兑现）
   lightRememberLamp(log, () => getCfg().enabled) // M2：记忆的灯点在共享基座上（三盏灯同屋）
 
@@ -1658,7 +1667,7 @@ export function apply(ctx, baseConfig = {}) {
   // 缺省 <DSH_HOME>/.dsh-body，旧行为零变化）。book init 只跑一次 → apply 期定值（同
   // mode/serviceUrl 先例，重载生效）；生效值经 runtime-init 的配置面单实现读出（book 之前先起
   // 一份「只配置」实例，config.json 与 baseConfig 两层都吃，不另做 twin），支持相对与绝对路径。
-  const applyCfg = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: SEA_CONFIG_FILE, log, baseConfig }).getCfg()
+  const applyCfg = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: seaConfigFileOf(baseConfig), log, baseConfig }).getCfg()
   const bodyDirRaw = String(applyCfg.bodyDir ?? '').trim()
   const bodyHome = bodyDirRaw
     ? (isAbsolute(bodyDirRaw) ? bodyDirRaw : join(resolveDshHome(), bodyDirRaw))
@@ -1683,7 +1692,7 @@ export function apply(ctx, baseConfig = {}) {
 
   // R4 批 C：配置清洗 + 快/意图层启动读 + 镜像读面的单实现（service/server.mjs 同调这一份）。
   // 行形状语义在共享模块里原样保真（R3A-001）：fastRaw=源裸行、intentRaw=归一化事件。
-  const runtimeInit = createRuntimeInit({ defaults: DEFAULTS, book, seaConfigFile: SEA_CONFIG_FILE, log, baseConfig })
+  const runtimeInit = createRuntimeInit({ defaults: DEFAULTS, book, seaConfigFile: seaConfigFileOf(baseConfig), log, baseConfig })
   const {
     getCfg,
     loadOverridesLogged,

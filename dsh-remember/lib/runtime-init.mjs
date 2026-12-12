@@ -113,7 +113,12 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', seaC
     }
   }
 
-  /** 统一配置的合并层（M2）：seaConfigFile 存在即接管 isolation 三把钥匙与器官私有键。
+  /** 统一配置的合并层（M2）：seaConfigFile 存在即接管 isolation 三把钥匙、sessions 会话目标
+   *  （三器官共用，器官默认表认识 targetSessionIds 才收）与器官私有键。
+   *  **接管有边界（2026-12-12 挡下钉回归教训）**：baseConfig（部署真相——宿主 apply 期定值）
+   *  显式给过且非空的键，统一配置不越权——测试 harness 的隔离键全走 baseConfig 注入，
+   *  生产 sea-config 一落盘就会翻转测试环境的范围判定（sea-config 真实存在于 ~/.dsh，
+   *  测试与生产共享家目录）；生产 patch 未给 isolation 键（cordis.patch.yml 已核），接管照常。
    *  独立热读窗口（REFRESH_MS 同源 2s）与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的
    *  loadSeaConfig 负责（ADR-0007 同款病根堵在读口）。没传 seaConfigFile = 这层不存在。 */
   const seaCache = { at: 0, value: null }
@@ -123,21 +128,26 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', seaC
     const { cfg, fromDisk } = loadSeaConfig(seaConfigFile, { log, now, cache: force ? null : seaCache })
     if (!fromDisk) return null // 文件不存在 = 统一配置未启用，行为与 M1 之前逐字同
     const organ = isObj(cfg.organs?.[organName]) ? cfg.organs[organName] : {}
+    const bc = isObj(baseConfig) ? baseConfig : {}
+    const bcHas = (k) => {
+      const v = bc[k]
+      return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && String(v).trim() !== ''
+    }
     const out = {}
-    // isolation：三把钥匙是三器官共用的——统一配置是单一事实来源，存在即全量接管
-    out.allowRoots = cfg.sea.isolation.allowRoots
-    out.denyRoots = cfg.sea.isolation.denyRoots
-    out.targetRoot = cfg.sea.isolation.targetRoot
+    // isolation：三把钥匙是三器官共用的——统一配置是单一事实来源；baseConfig 显式给过的不越权
+    if (!bcHas('allowRoots') && cfg.sea.isolation.allowRoots.length) out.allowRoots = cfg.sea.isolation.allowRoots
+    if (!bcHas('denyRoots') && cfg.sea.isolation.denyRoots.length) out.denyRoots = cfg.sea.isolation.denyRoots
+    if (!bcHas('targetRoot') && cfg.sea.isolation.targetRoot) out.targetRoot = cfg.sea.isolation.targetRoot
     // sessions：会话目标三器官共用一份（§2.2）；器官默认表不认识这个键就不硬塞（sanitizeCfg 会留表外键）
     const ids = cfg.sea.sessions.targetSessionIds
-    if (ids.length && 'targetSessionIds' in defaults) out.targetSessionIds = ids
+    if (ids.length && 'targetSessionIds' in defaults && !bcHas('targetSessionIds')) out.targetSessionIds = ids
     // 器官私有键：只收默认值表里认识的键（不认识的留给 M6 迁移检查），enabled 缺省不覆盖
     for (const [k, v] of Object.entries(organ)) {
       if (k === 'enabled') {
         if (v === false) out.enabled = false // 关闸从严：统一配置说关就关
         continue
       }
-      if (k in defaults) out[k] = v
+      if (k in defaults && !bcHas(k)) out[k] = v
     }
     return out
   }

@@ -305,17 +305,25 @@ export function apply(ctx, baseConfig = {}) {
   // ---------------------------------------------------------------- 配置
 
   /** 统一配置的合并层（M4）：sea-config.json 存在即接管 isolation 三把钥匙与 organs.reach 私有键。
+   *  **部署显式开（baseConfig.seaConfig === true）**：sea-config 住 ~/.dsh（测试与生产共享家目录），
+   *  缺省不读（缺省零变化；挡下钉/BOM 回归教训）。baseConfig 显式给过且非空的键也不越权。
    *  热读窗口与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的 loadSeaConfig 负责。
-   *  文件不存在 = 这层不存在（行为与 M3 之前逐字同）。sessions 不收（reach 按目录不按会话 id）。 */
+   *  未启用 = 这层不存在（行为与 M3 之前逐字同）。sessions 不收（reach 按目录不按会话 id）。 */
   const seaCache = { at: 0, value: null }
   function seaOverrides(now = Date.now(), force = false) {
+    if (!(baseConfig && typeof baseConfig === 'object' && baseConfig.seaConfig === true)) return null
     const { cfg, fromDisk } = loadSeaConfig(SEA_CONFIG_FILE, { log, now, cache: force ? null : seaCache })
     if (!fromDisk) return null
     const organ = cfg.organs?.reach && typeof cfg.organs.reach === 'object' ? cfg.organs.reach : {}
+    const bc = baseConfig && typeof baseConfig === 'object' ? baseConfig : {}
+    const bcHas = (k) => {
+      const v = bc[k]
+      return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && String(v).trim() !== ''
+    }
     const out = {}
-    out.allowRoots = cfg.sea.isolation.allowRoots
-    out.denyRoots = cfg.sea.isolation.denyRoots
-    out.targetRoot = cfg.sea.isolation.targetRoot
+    if (!bcHas('allowRoots') && cfg.sea.isolation.allowRoots.length) out.allowRoots = cfg.sea.isolation.allowRoots
+    if (!bcHas('denyRoots') && cfg.sea.isolation.denyRoots.length) out.denyRoots = cfg.sea.isolation.denyRoots
+    if (!bcHas('targetRoot') && cfg.sea.isolation.targetRoot) out.targetRoot = cfg.sea.isolation.targetRoot
     for (const [k, v] of Object.entries(organ)) {
       if (k === 'enabled') {
         // reach 有旧的总开关键（config.json 可写）——与记忆同款「只关不抬」：
@@ -323,7 +331,7 @@ export function apply(ctx, baseConfig = {}) {
         if (v === false) out.enabled = false
         continue
       }
-      if (k in DEFAULTS) out[k] = v
+      if (k in DEFAULTS && !bcHas(k)) out[k] = v
     }
     return out
   }

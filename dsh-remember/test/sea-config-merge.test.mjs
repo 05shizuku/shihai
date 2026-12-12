@@ -139,3 +139,58 @@ test('坏盘粘读：sea-config.json 坏了沿用上一份好的并出声（ADR-
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// 2026-12-12 挡下钉回归教训的钉：统一配置与测试环境共享 ~/.dsh 家目录——
+// baseConfig（部署真相）显式给过且非空的键，统一配置不越权，否则生产 sea-config
+// 一落盘就翻转测试 harness 的范围判定（挡下钉①②⑤⑥ / BOM / stars 当场翻红）。
+test('baseConfig 显式给过的键不越权：部署真相优先于统一配置（挡下钉回归钉）', () => {
+  const dir = makeTmp()
+  try {
+    const configFile = join(dir, 'config.json')
+    const seaFile = join(dir, 'sea-config.json')
+    const sea = defaultSeaConfig()
+    sea.sea.isolation.denyRoots = ['D:\\统一\\隔离']
+    sea.sea.isolation.targetRoot = 'D:\\统一\\目标'
+    sea.sea.sessions.targetSessionIds = ['session-统一钉的']
+    sea.organs.remember.maxChars = 1234
+    saveSeaConfig(seaFile, sea)
+    const { getCfg } = createRuntimeInit({
+      defaults: DEFAULTS,
+      configFile,
+      seaConfigFile: seaFile,
+      log: () => {},
+      // 部署显式给了 denyRoots 与 targetRoot（非空）——统一配置这两键不越权
+      baseConfig: { denyRoots: ['D:\\部署\\真相'], targetRoot: 'D:\\部署\\目标' },
+    })
+    const cfg = getCfg(true)
+    assert.deepEqual(cfg.denyRoots, ['D:\\部署\\真相'], 'baseConfig 显式 deny 不被统一配置顶掉')
+    assert.equal(cfg.targetRoot, 'D:\\部署\\目标', 'baseConfig 显式 target 不被顶掉')
+    // baseConfig 没给 allowRoots（默认 []）→ 统一配置的非空 allow 接管（这里出厂空 = 不接管）
+    assert.deepEqual(cfg.allowRoots, [])
+    // organ 私有键：baseConfig 没给 maxChars → 统一配置接管
+    assert.equal(cfg.maxChars, 1234, 'baseConfig 没表态的私有键照常接管')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('baseConfig 显式空键 = 未表态：统一配置照常接管（空与显式给值不可混同，从宽处理）', () => {
+  const dir = makeTmp()
+  try {
+    const configFile = join(dir, 'config.json')
+    const seaFile = join(dir, 'sea-config.json')
+    const sea = defaultSeaConfig()
+    sea.sea.isolation.denyRoots = ['D:\\统一\\隔离']
+    saveSeaConfig(seaFile, sea)
+    const { getCfg } = createRuntimeInit({
+      defaults: DEFAULTS,
+      configFile,
+      seaConfigFile: seaFile,
+      log: () => {},
+      baseConfig: { denyRoots: [], targetRoot: '' }, // 显式空 = 没设（JSON 展开无法区分，从宽）
+    })
+    assert.deepEqual(getCfg(true).denyRoots, ['D:\\统一\\隔离'], 'baseConfig 空键不挡接管')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
