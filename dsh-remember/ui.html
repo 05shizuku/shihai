@@ -120,6 +120,21 @@
   details.diag summary { cursor:pointer; color:var(--dim); font-size:10.5px; letter-spacing:.08em; user-select:none; }
   details.diag summary:hover { color:#9fb3ff; }
   details.diag .din { margin-top:6px; }
+  /* M5 识海 Sea · 总控：三盏灯。形状沿用 .chip 圆胶囊语言，只补灯色（色板里原本没有绿）。 */
+  .sea-lamp { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px;
+    border:1px solid var(--line); font-size:11px; margin:0 6px 6px 0; background:rgba(108,92,231,.08); }
+  .sea-lamp .dot { width:7px; height:7px; }
+  .sea-lamp.sea-ok { color:#c9f5dd; }      /* running ● 绿 */
+  .sea-lamp.sea-ok .dot { background:#39d98a; }
+  .sea-lamp.sea-stop { color:var(--dim); } /* stopped ○ 灰 */
+  .sea-lamp.sea-stop .dot { background:var(--dim); }
+  .sea-lamp.sea-err { color:#ffc9c9; }     /* error ✕ 红 */
+  .sea-lamp.sea-err .dot { background:#ff7675; }
+  .sea-lamp.sea-off { color:rgba(255,255,255,.32); } /* disabled – 暗 */
+  .sea-lamp.sea-off .dot { background:rgba(255,255,255,.18); }
+  .sea-lamp .sea-why { color:var(--dim); font-size:10px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sea-ta { width:100%; font-size:11px; padding:4px 8px; border-radius:8px; border:1px solid rgba(108,92,231,.35);
+    background:rgba(7,11,24,.7); color:var(--ink); outline:none; resize:vertical; font-family:inherit; }
   .feedrow { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
   .feedrow .chip { margin:0; font-size:10.5px; padding:1px 8px; }
   .feedrow .chip.off { opacity:.45; }
@@ -381,6 +396,44 @@
     <div class="meta" id="hb-note" style="margin-top:6px;"></div>
       </div>
       <div class="panel dock-panel" id="p-ledger" role="tabpanel" aria-labelledby="left-tab-ledger">
+    <div id="sea-master">
+      <div class="kicker">识海 Sea · 总控<button class="btn kbtn" id="sea-refresh" title="马上刷一次三盏灯">刷新</button></div>
+      <div class="statrow" id="sea-lamps"><span class="hint">三盏灯还没读到——没起来不报错。</span></div>
+      <div class="meta" id="sea-note"></div>
+      <details class="diag"><summary>身体</summary><div class="din">
+        <div class="hint" id="sea-body-line">身体灯没亮的时候这边只有这句话——身体面板自己会显示「没起来」。</div>
+        <div style="margin-top:6px;"><button class="btn" id="sea-goto-body" style="font-size:11.5px; padding:4px 10px;">去身体面板</button></div>
+      </div></details>
+      <details class="diag"><summary>记忆</summary><div class="din">
+        <div class="hint">账本状态就在下面板与星图里实时更新——这里放审计 / 进化 / 探针的入口（点了拿上一次的报告，只看不跑）。</div>
+        <div class="statrow" style="margin-top:6px;">
+          <button class="chip" id="sea-audit" type="button">看审计</button>
+          <button class="chip" id="sea-evolution" type="button">看进化</button>
+          <button class="chip" id="sea-probe" type="button">看探针</button>
+        </div>
+        <div class="meta" id="sea-mem-out" style="margin-top:4px; white-space:pre-wrap; word-break:break-all;"></div>
+      </div></details>
+      <details class="diag"><summary>主动</summary><div class="din">
+        <div class="hint" id="sea-reach-line">主动灯没亮的时候留话队列不在这里。</div>
+        <div class="statrow" style="margin-top:6px;">
+          <button class="chip" id="sea-reach-peek" type="button">看留话队列</button>
+        </div>
+        <div class="meta" id="sea-reach-out" style="margin-top:4px; white-space:pre-wrap; word-break:break-all;"></div>
+      </div></details>
+      <details class="diag"><summary>统一设置</summary><div class="din">
+        <div class="meta" id="sea-cfg-note">统一配置还没读到。</div>
+        <div class="meta" style="margin-top:8px;">会话目标 targetSessionIds（每行一个会话 id，三器官共用）</div>
+        <textarea id="sea-targets" class="sea-ta" rows="3" spellcheck="false"></textarea>
+        <div class="meta" style="margin-top:8px;">隔离 denyRoots（每行一个路径）</div>
+        <textarea id="sea-deny" class="sea-ta" rows="3" spellcheck="false"></textarea>
+        <div class="meta" style="margin-top:8px;">注入顺序（只读，改序去对应器官面板）</div>
+        <div class="meta mono" id="sea-order"></div>
+        <div class="statrow" style="margin-top:8px;">
+          <button class="btn" id="sea-save" type="button" style="font-size:11.5px; padding:4px 10px;">保存统一设置</button>
+        </div>
+        <div class="meta" id="sea-save-out" style="margin-top:4px; white-space:pre-wrap; word-break:break-all;"></div>
+      </div></details>
+    </div>
     <div class="kicker">账本</div>
     <div class="statrow" id="ledger-chips"></div>
     <div class="statrow" id="ledger-chips2"></div>
@@ -1947,6 +2000,181 @@
   api.detailHtml = function (id) { var st = starById(id); if (!st || (st.private && !S.reveal)) return ''; refreshRelations(visibleStars()); return detailHtml(st) }
   window.__shihaiDebug = api
   window.__shihaiStarScreenPos = api.starScreenPos
+
+  // ===== 识海 Sea · 总控（M5，sea-unified-design.md §三）：三盏灯 + 四折叠 =====
+  // 每 5 秒自刷 GET /dsh-remember/sea/status；没起来的显示「没起来」不报错（既有 UX 规矩）。
+  // 轮询不碰正在编辑的 textarea（input 置 dirty 后不再自动填）。
+  var seaTargetsDirty = false
+  var seaDenyDirty = false
+  function seaLampSpec(state) {
+    if (state === 'running') return { mark: '●', cls: 'sea-ok' }
+    if (state === 'error') return { mark: '✕', cls: 'sea-err' }
+    if (state === 'disabled') return { mark: '–', cls: 'sea-off' }
+    return { mark: '○', cls: 'sea-stop' }
+  }
+  function seaRenderLamps(organs, failed) {
+    var box = $('sea-lamps')
+    if (!box) return
+    if (failed || !organs) {
+      box.innerHTML = '<span class="hint">识海没起来——三盏灯读不到（不报错）。</span>'
+      return
+    }
+    var names = [['body', '身体'], ['remember', '记忆'], ['reach', '主动']]
+    var html = ''
+    var running = 0
+    for (var i = 0; i < names.length; i++) {
+      var o = organs[names[i][0]] || null
+      var state = o ? o.state : 'stopped'
+      if (state === 'running') running++
+      var spec = seaLampSpec(state)
+      var text = names[i][1] + spec.mark + (state === 'stopped' ? ' 没起来' : '')
+      var why = o && o.error ? '<span class="sea-why">' + String(o.error).slice(0, 80) + '</span>' : ''
+      html += '<span class="sea-lamp ' + spec.cls + '"><span class="dot"></span>' + text + why + '</span>'
+    }
+    box.innerHTML = html
+    var nl = $('sea-note')
+    if (nl) nl.textContent = running + '/3 盏灯在跑'
+  }
+  function seaFillConfig(sea) {
+    var note = $('sea-cfg-note')
+    if (note && sea) {
+      note.textContent = sea.exists
+        ? '统一配置 v' + sea.version + ' · sea-config.json 已接管'
+        : '统一配置 v' + sea.version + ' · 盘上还没有 sea-config.json（显示出厂配置，未启用）'
+    }
+    if (!sea) return
+    var t = $('sea-targets')
+    if (t && !seaTargetsDirty && (t.value == null || String(t.value) === '')) {
+      t.value = ((sea.sessions && sea.sessions.targetSessionIds) || []).join('\n')
+    }
+    var d = $('sea-deny')
+    if (d && !seaDenyDirty && (d.value == null || String(d.value) === '')) {
+      d.value = ((sea.isolation && sea.isolation.denyRoots) || []).join('\n')
+    }
+    var order = $('sea-order')
+    if (order && sea.injection && sea.injection.order) {
+      var keys = Object.keys(sea.injection.order)
+      keys.sort(function (a, b) { return sea.injection.order[a] - sea.injection.order[b] })
+      var rows = []
+      for (var i = 0; i < keys.length; i++) rows.push(keys[i] + ' → ' + sea.injection.order[keys[i]])
+      order.textContent = rows.length ? rows.join('　') : '（还没有段序）'
+    }
+  }
+  function refreshSea() {
+    fetch('/dsh-remember/sea/status', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.json() })
+      .then(function (d) {
+        if (!d || d.ok !== true) { seaRenderLamps(null, true); return }
+        seaRenderLamps(d.organs, false)
+        seaFillConfig(d.sea)
+      })
+      .catch(function () { seaRenderLamps(null, true) })
+  }
+  function seaSaveConfig() {
+    var t = $('sea-targets')
+    var d = $('sea-deny')
+    var out = $('sea-save-out')
+    var btn = $('sea-save')
+    if (!t || !d) return
+    var toList = function (v) {
+      return String(v == null ? '' : v).split('\n').map(function (s) { return s.trim() }).filter(function (s) { return s })
+    }
+    var targets = toList(t.value)
+    var denies = toList(d.value)
+    var body = {}
+    body['sea.sessions.targetSessionIds'] = targets
+    body['sea.isolation.denyRoots'] = denies
+    if (btn) { btn.textContent = '保存中…' }
+    fetch('/dsh-remember/sea/config', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+    })
+      .then(function (r) { return r.json() })
+      .then(function (rep) {
+        if (btn) btn.textContent = '保存统一设置'
+        if (!rep) { if (out) out.textContent = '没保存上——服务没回话（没起来不报错）。'; return }
+        var acc = rep.accepted || []
+        var rej = rep.rejected || []
+        var lines = []
+        for (var i = 0; i < acc.length; i++) lines.push('✓ ' + acc[i].key)
+        for (var j = 0; j < rej.length; j++) lines.push('✗ ' + rej[j].key + '：' + (rej[j].why || '不让改'))
+        if (rep.ok) {
+          t.value = targets.join('\n')
+          d.value = denies.join('\n')
+          seaTargetsDirty = false
+          seaDenyDirty = false
+          lines.push('已落盘。')
+        }
+        if (out) out.textContent = lines.join('\n')
+      })
+      .catch(function () {
+        if (btn) btn.textContent = '保存统一设置'
+        if (out) out.textContent = '没保存上——请求发不出去（没起来不报错）。'
+      })
+  }
+  function seaShowReport(url, btnId, outId, title) {
+    var btn = $(btnId)
+    var out = $(outId)
+    if (btn) btn.textContent = title + '…'
+    fetch(url, { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.json() })
+      .then(function (d) {
+        if (btn) btn.textContent = title
+        if (!d || d.ok !== true) { if (out) out.textContent = title + '没读到——还没跑过或没起来（不报错）。'; return }
+        var rep = d.report
+        var text = typeof rep === 'string' ? rep : JSON.stringify(rep)
+        if (out) out.textContent = text ? String(text).slice(0, 400) : '（空报告）'
+      })
+      .catch(function () {
+        if (btn) btn.textContent = title
+        if (out) out.textContent = title + '没读到——没起来不报错。'
+      })
+  }
+  function seaReachPeek() {
+    var btn = $('sea-reach-peek')
+    var out = $('sea-reach-out')
+    if (btn) btn.textContent = '队列读取中…'
+    fetch('/dsh-reach/status', { headers: { accept: 'application/json' } })
+      .then(function (r) { return r.json() })
+      .then(function (d) {
+        if (btn) btn.textContent = '看留话队列'
+        if (!d || d.ok !== true) { if (out) out.textContent = '主动没起来——队列读不到（不报错）。'; return }
+        var entries = Array.isArray(d.pending) ? d.pending : []
+        var counts = d.counts || {}
+        var lines = ['队列里 ' + (counts.pending != null ? counts.pending : entries.length) + ' 条待送。']
+        for (var i = 0; i < entries.length && i < 5; i++) {
+          lines.push('· [' + String(entries[i].status || '?') + '] ' + String(entries[i].text || entries[i].note || '').slice(0, 60))
+        }
+        if (entries.length > 5) lines.push('… 共 ' + entries.length + ' 条')
+        if (out) out.textContent = lines.join('\n')
+      })
+      .catch(function () {
+        if (btn) btn.textContent = '看留话队列'
+        if (out) out.textContent = '主动没起来——队列读不到（不报错）。'
+      })
+  }
+  var seaRefreshBtn = $('sea-refresh')
+  if (seaRefreshBtn) seaRefreshBtn.addEventListener('click', refreshSea)
+  var seaGotoBodyBtn = $('sea-goto-body')
+  if (seaGotoBodyBtn) seaGotoBodyBtn.addEventListener('click', function () { setLeftTab('body') })
+  var seaSaveBtn = $('sea-save')
+  if (seaSaveBtn) seaSaveBtn.addEventListener('click', seaSaveConfig)
+  var seaAuditBtn = $('sea-audit')
+  if (seaAuditBtn) seaAuditBtn.addEventListener('click', function () { seaShowReport('/dsh-remember/audit', 'sea-audit', 'sea-mem-out', '看审计') })
+  var seaEvoBtn = $('sea-evolution')
+  if (seaEvoBtn) seaEvoBtn.addEventListener('click', function () { seaShowReport('/dsh-remember/evolution', 'sea-evolution', 'sea-mem-out', '看进化') })
+  var seaProbeBtn = $('sea-probe')
+  if (seaProbeBtn) seaProbeBtn.addEventListener('click', function () { seaShowReport('/dsh-remember/probe', 'sea-probe', 'sea-mem-out', '看探针') })
+  var seaPeekBtn = $('sea-reach-peek')
+  if (seaPeekBtn) seaPeekBtn.addEventListener('click', seaReachPeek)
+  var seaTargetsEl = $('sea-targets')
+  if (seaTargetsEl) seaTargetsEl.addEventListener('input', function () { seaTargetsDirty = true })
+  var seaDenyEl = $('sea-deny')
+  if (seaDenyEl) seaDenyEl.addEventListener('input', function () { seaDenyDirty = true })
+
+  refreshSea()
+  setInterval(refreshSea, 5000)
 
   renderMode()
   requestAnimationFrame(draw)
