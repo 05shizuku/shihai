@@ -85,7 +85,15 @@ import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 import { createRuntimeInit } from './lib/runtime-init.mjs'
 // 识海统一化 M2（sea-unified-design.md §2.1）：注入装配器与隔离判定底座收编到基座——
 // 三个器官共用同一套装配/隔离语义（判定单实现，不再各持一份同源拷贝）。
-import { createInjection, scopeOk as seaScopeOk, sharedSeaBase } from '../core/sea-base.mjs'
+import {
+  createInjection,
+  defaultSeaConfig,
+  loadSeaConfig,
+  patchSeaConfig,
+  saveSeaConfig,
+  scopeOk as seaScopeOk,
+  sharedSeaBase,
+} from '../core/sea-base.mjs'
 import {
   ACTIVATION_AXES,
   RECENCY_TAU_BASE_MIN,
@@ -2883,6 +2891,53 @@ export function apply(ctx, baseConfig = {}) {
   // 只抄新的」当场抓住。慢的解在 client 半边：轮询改串行错峰 + 超时闸放宽（见 client.js）。
 
 
+  /**
+   * 识海 Sea · 总控读面（M5，sea-unified-design.md §三）：
+   * 三盏灯来自 sharedSeaBase 单例的 lifecycle.health()（身体/记忆/主动同屋，一次看全）；
+   * 统一配置来自 sea-config.json（loadSeaConfig）——文件不存在时回出厂配置并带 exists:false，
+   * 不报错：没起来/没配置显示「未启用」，这是本项目既有 UX 规矩（灯没亮 ≠ 出事）。
+   * injection 是已登记的段清单（createInjection.list()，统一顺序读面）。
+   */
+  function buildSeaStatus({ configOnly = false } = {}) {
+    let organs = {}
+    let lampsOk = false
+    try {
+      const h = sharedSeaBase({ configFile: SEA_CONFIG_FILE }).lifecycle.health()
+      organs = h.organs
+      lampsOk = h.ok === true
+    } catch {
+      organs = {} // 灯拿不到就空着——UI 显示「没起来」，不报错
+    }
+    let cfg = null
+    let exists = false
+    try {
+      const loaded = loadSeaConfig(SEA_CONFIG_FILE, { log })
+      cfg = loaded.cfg
+      exists = loaded.fromDisk === true
+    } catch {
+      cfg = defaultSeaConfig()
+      exists = false
+    }
+    const sea = {
+      version: cfg.sea.version,
+      sessions: cfg.sea.sessions,
+      isolation: cfg.sea.isolation,
+      injection: cfg.sea.injection,
+      exists,
+    }
+    if (configOnly) return { ok: true, sea }
+    let sections = []
+    try {
+      sections = sharedSeaBase({ configFile: SEA_CONFIG_FILE })
+        .injection.list()
+        .map((s) => ({ name: s.name, order: s.order, enabled: s.enabled !== false }))
+    } catch {
+      sections = [] // 段清单拿不到不算失败——灯和配置照常回
+    }
+    return { ok: true, sea, organs, lampsOk, injection: sections }
+  }
+
+
   function registerRoutes() {
     const webServer = safeGet('webServer')
     if (!webServer || typeof webServer.register !== 'function') {
@@ -3040,6 +3095,52 @@ export function apply(ctx, baseConfig = {}) {
             return
           }
           send(res, 200, { ok: true, report: probeCommands.runProbe() })
+        }),
+      ],
+      // 识海 Sea · 总控（M5）：三盏灯 + 统一配置 + 段清单——总控卡 5 秒自刷的读面。
+      [
+        '/sea/status',
+        guarded(async (req, res) => {
+          if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {
+            send(res, 405, { ok: false, error: '只收 GET' })
+            return
+          }
+          send(res, 200, buildSeaStatus())
+        }),
+      ],
+      // 识海 Sea · 总控（M5）：统一配置的读/写面。POST 打补丁走 patchSeaConfig
+      //（organSchemas 只放行记忆器官私有键，与 lifecycle register 同款口径），
+      // 落盘 saveSeaConfig（原子写）；rejected 带 why——设置页要显示，不能默默吞。
+      [
+        '/sea/config',
+        guarded(async (req, res) => {
+          const method = String(req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            send(res, 200, buildSeaStatus({ configOnly: true }))
+            return
+          }
+          if (method !== 'POST') {
+            send(res, 405, { ok: false, error: '只收 GET / POST' })
+            return
+          }
+          const raw = await readBody(req)
+          let patch = {}
+          try {
+            patch = raw ? JSON.parse(raw) : {}
+          } catch {
+            send(res, 400, { ok: false, error: '发过来的不是 JSON' })
+            return
+          }
+          const loaded = loadSeaConfig(SEA_CONFIG_FILE, { log })
+          const result = patchSeaConfig(loaded.cfg, patch, { organSchemas: { remember: EDITABLE } })
+          if (!result.ok) {
+            send(res, 400, { ok: false, accepted: result.accepted, rejected: result.rejected })
+            return
+          }
+          saveSeaConfig(SEA_CONFIG_FILE, result.cfg)
+          log(`总控卡改了统一配置：${result.accepted.map((a) => a.key).join('、')}`)
+          // seaOverrides 叠层（M2-M4）按 REFRESH_MS 自重读盘，三器官自己捡到新值——这里不用逐个通知。
+          send(res, 200, { ok: true, accepted: result.accepted, rejected: result.rejected })
         }),
       ],
     ]
