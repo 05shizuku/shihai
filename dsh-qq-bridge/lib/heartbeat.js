@@ -38,6 +38,37 @@ export function heartbeatInfo({ version = '', startedAt = 0, now = Date.now(), p
   }
 }
 
+/**
+ * 挂起滞留看门狗（v0.12.3，根因报告 report-settlement-gap.md 建议①）：
+ * 「已认下我们的递话（primedAt 有值）却还没被任何一轮领走」的挂起滞留超过
+ * thresholdMs = 宿主那边回合链断了（模型切换/事件断流），回话注定静默丢 ——
+ * 2026-12-11 晚实锤：挂起滞留 9 小时、桥零感知零告警。心跳每分钟调一次，
+ * 把「静默丢」变成「看得见的丢」。
+ * 纯函数：items 给 pending.json 的 items（或 PendingReplies.entries()），
+ * 判定口径与 heartbeatInfo 的 primedWaiting / PendingReplies.primedWaitingCount 一致
+ *（turn === null 且 primedAt 有限数）。
+ */
+export function stallAlertInfo({ items = [], now = Date.now(), thresholdMs = 30 * 60 * 1000 } = {}) {
+  const list = Array.isArray(items) ? items : []
+  const primed = list.filter((it) => it && it.turn === null && Number.isFinite(it.primedAt))
+  let oldest = Infinity
+  for (const it of primed) {
+    if (it.primedAt < oldest) oldest = it.primedAt
+  }
+  const at = Number(now)
+  const stalledMs = Number.isFinite(oldest) ? Math.max(0, (Number.isFinite(at) ? at : Date.now()) - oldest) : 0
+  const win = Math.max(1, Math.floor(Number(thresholdMs) || 30 * 60 * 1000))
+  return {
+    /** 滞留挂起条数（= primedWaiting） */
+    count: primed.length,
+    /** 最老一条的 primedAt（无滞留 = null） */
+    oldestAt: Number.isFinite(oldest) ? oldest : null,
+    stalledMs,
+    minutes: Math.floor(stalledMs / 60000),
+    shouldAlert: primed.length > 0 && stalledMs > win,
+  }
+}
+
 /** 原子写：先写 .tmp 再改名，读到一半的坏文件不会出现 */
 export function writeHeartbeat(file, info) {
   mkdirSync(dirname(file), { recursive: true })

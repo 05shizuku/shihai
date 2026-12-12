@@ -50,7 +50,7 @@ import { applyConfigPatch } from './lib/report.js'
 import { downloadFiles, downloadPhotos, filterImageSources, inlineBase64Segments, parsePhotoMarkers, photoLines, sweepMedia, toSegments } from './lib/photos.js' // 2026-12-07 修（CRITICAL）：downloadFiles 只定义未导入——带文件的白名单消息必抛 ReferenceError 且 seen 先记后崩=永久丢消息
 import { wakeWordMatch } from './lib/bridge.js'
 import { loadStickers, missingStickerText, parseStickerMarkers } from './lib/stickers.js'
-import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, writeHeartbeat } from './lib/heartbeat.js'
+import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, stallAlertInfo, writeHeartbeat } from './lib/heartbeat.js'
 
 export const name = 'dsh-qq-bridge'
 
@@ -552,12 +552,27 @@ export function apply(ctx, baseConfig = {}) {
   if (heartbeatFile) {
     const startedAt = Date.now()
     const pendingFile = join(homeDir, 'pending.json')
+    // [v0.12.3 挂起滞留看门狗]（根因报告 report-settlement-gap.md 建议①）：
+    // 滞留告警阈值 30 分钟；同一波滞留私聊提醒最多每 30 分钟一次（ERROR 日志每拍都打）。
+    const STALL_ALERT_MS = 30 * 60 * 1000
+    let lastStallAlertAt = 0
     const beat = () => {
       try {
         const arr = readJson(pendingFile, null)
         // 存档两种形状：数组（早期）/ {savedAt, items}（现在）
         const list = Array.isArray(arr) ? arr : Array.isArray(arr?.items) ? arr.items : []
-writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: list.filter((it) => it && it.turn === null && Number.isFinite(it.primedAt)).length, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
+        // 看门狗：primedWaiting>0 且最老 primedAt 超 30 分钟 = 宿主回合链断了
+        //（2026-12-11 晚实锤：挂起滞留 9 小时、桥零感知零告警，回话静默丢）。
+        // 心跳每分钟查一次，把「静默丢」变成「看得见的丢」。
+        const stall = stallAlertInfo({ items: list, now: Date.now(), thresholdMs: STALL_ALERT_MS })
+writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: stall.count, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
+        if (stall.shouldAlert) {
+          log(`ERROR 挂起滞留 ${stall.count} 条，最老已 ${stall.minutes} 分钟没人领（宿主回合链断了？回话会静默丢——看 heartbeat.json 的 primedWaiting，侧门可补发）`)
+          if (Date.now() - lastStallAlertAt >= STALL_ALERT_MS) {
+            lastStallAlertAt = Date.now()
+            bridge?.warnOps?.(`[桥看门狗] 有 ${stall.count} 条 QQ 回话挂起已滞留 ${stall.minutes} 分钟没人领（宿主回合链断了，回话会静默丢），可用侧门补发`)?.catch(() => { /* 告警失败桥内已记日志，不拦心跳 */ })
+          }
+        }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
       } catch (err) {
@@ -2382,6 +2397,24 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     handleOnebotEvent,
     /** 冒烟/调试用：手动喂一条会话事件 */
     onSessionEvent,
+    /**
+     * 运维私聊告警口（v0.12.3 挂起滞留看门狗，根因报告 report-settlement-gap.md 建议①）：
+     * 用桥自己的 send_private_msg 发给白名单第一人（allowUsers[0]）。只给看门狗/
+     * 自检类告警用 —— 回话正路走 deliver + 发送闸，别从这里绕（绕过闸 = 串台风险）。
+     * 发不出去（OneBot 不在）只记日志，绝不抛 —— 告警不许把心跳炸了。
+     */
+    async warnOps(text) {
+      const to = Number(Array.isArray(cfg.allowUsers) ? cfg.allowUsers[0] : NaN)
+      if (!Number.isFinite(to) || to <= 0) return false
+      try {
+        await onebot.sendPrivate(String(to), String(text ?? ''))
+        log(`运维告警已发 → ${to}：${String(text ?? '').slice(0, 80)}`)
+        return true
+      } catch (err) {
+        log(`运维告警发送失败 → ${to}：${err?.message ?? err}`)
+        return false
+      }
+    },
     targetSessionId,
     addCleanup,
     /** 表情库重读（她新分享了表情包，不用重启桥） */
