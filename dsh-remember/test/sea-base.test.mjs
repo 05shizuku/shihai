@@ -22,6 +22,7 @@ import {
   patchSeaConfig,
   saveSeaConfig,
   scopeOk,
+  sharedSeaBase,
 } from '../../core/sea-base.mjs'
 
 // 临时目录：每个用例自建自清，不碰任何真实数据目录（红线：不写别人家）。
@@ -253,8 +254,8 @@ test('注入装配：attach 对宿主 sp.section 的挂法与现行实现逐条�
   const offs = inj.attach(sp)
   assert.equal(offs.length, 2)
   assert.equal(calls.length, 2)
-  assert.deepEqual(calls.map((c) => c.name), ['b', 'a'], '按 order 升序挂')
-  assert.deepEqual(calls.map((c) => c.order), [1000, 1100])
+  assert.deepEqual(calls.map((c) => c.name), ['a', 'b'], 'attach 按登记顺序调宿主（现行 attachSection 同款——挡下钉①盯着调用序）')
+  assert.deepEqual(calls.map((c) => c.order), [1100, 1000], 'order 只是随段传给宿主的元数据，不改调用序')
   assert.ok(calls.every((c) => c.interpolate === false), 'interpolate: false（账本原文不插值）')
   assert.equal(typeof calls[0].text, 'function', 'text 是渲染函数，attach 时不执行')
 
@@ -315,6 +316,10 @@ test('注入装配：enabled=false 的段不挂不渲染（器官关了段就没
   assert.throws(() => inj.add('', 1000, () => ''), TypeError)
   assert.throws(() => inj.add('x', 500, () => 'x'), TypeError, 'order 低于 1000 拒')
   assert.throws(() => inj.add('x', 1000, '不是函数'), TypeError)
+  // 分寸段的「账本段+1」合法越界：账本段手改到 9999 时分寸段 = 10000（现行 clamp+1 产物）
+  inj.add('note', 10000, () => '分寸')
+  assert.equal(inj.get('note').order, 10000)
+  assert.throws(() => inj.add('x', 10001, () => 'x'), TypeError, '超过 10000 拒')
 })
 
 // ---------------------------------------------------------------------------
@@ -493,6 +498,21 @@ test('createSeaBase：四面一体，配置落盘/补丁/注入/隔离/生命周
     const mem = createSeaBase()
     assert.equal(mem.config.get().sea.version, 1)
     assert.throws(() => mem.config.save(defaultSeaConfig()), /configFile/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('sharedSeaBase 单例：三盏灯同屋（首次调用者定参，后来者 register 到同一 lifecycle）', async () => {
+  const dir = makeTmp()
+  try {
+    const file = join(dir, 'sea-config.json')
+    const a = sharedSeaBase({ configFile: file })
+    const b = sharedSeaBase() // 后来的不带参也不改家
+    assert.equal(a, b, '同一实例（ESM 模块缓存内的模块级单例）')
+    b.lifecycle.register('m2-test-organ', { start: () => {} })
+    await b.lifecycle.start('m2-test-organ')
+    assert.ok(a.lifecycle.health().organs['m2-test-organ'], 'a 看得见 b 登记的灯——同屋')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

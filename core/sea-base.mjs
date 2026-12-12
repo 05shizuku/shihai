@@ -357,9 +357,11 @@ export function createInjection({ log = () => {} } = {}) {
   function add(name, order, render, { enabled = true } = {}) {
     if (typeof name !== 'string' || !name.trim()) throw new TypeError('add：name 必给（非空字符串）')
     // add 是 API 面：越界当场炸（编程错误要现形）；clamp 只属于配置清洗路径（normalizeSeaConfig）。
+    // 上限 10000：分寸段的 order = 账本段 + 1（§2.3 note=2001 同语义）——账本段手改到 9999
+    // 时分寸段合法地落在 10000（现行 attachSection 的 clamp+1 产物，行为零变化）。
     const n = typeof order === 'string' && String(order).trim() ? Number(order) : order
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < 1000 || n > 9999) {
-      throw new TypeError(`add：order 要在 1000–9999（收到 ${String(order)}）`)
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 1000 || n > 10000) {
+      throw new TypeError(`add：order 要在 1000–10000（收到 ${String(order)}）`)
     }
     if (typeof render !== 'function') throw new TypeError('add：render 必给（返回段文本的函数）')
     // 同名覆盖：最后一次登记的赢（对齐宿主「同段名内容由最后那个实例负责」的口径）。
@@ -404,15 +406,20 @@ export function createInjection({ log = () => {} } = {}) {
   /**
    * 把登记的段挂进一条 agent 的 system prompt。sp = agent.ctx.systemPrompt（要 section 方法）。
    * 返回收集到的 off 列表（调用方负责收口）；一个都没挂上返回 []。
+   *
+   * 调用顺序 = **登记顺序**，不是 order 数值序——现行 attachSection 就是按代码顺序逐段调
+   * sp.section 的（挡下钉①盯着这个调用序：emotion 的 order 8710 虽小于 stream 的 8715，
+   * 现行调用序却在 stream 之后；M2 行为零变化优先）。order 只是随段传给宿主的元数据，
+   * 宿主怎么用是宿主的事。list()/assemble() 才按 order 排（统一表语义，读面用）。
    */
   function attach(sp) {
     if (!sp || typeof sp.section !== 'function') return []
     const offs = []
-    for (const s of list()) {
+    const byRegistration = [...sections.values()].sort((a, b) => a.seq - b.seq)
+    for (const s of byRegistration) {
       if (!s.enabled) continue
       try {
-        const item = sections.get(s.name)
-        const off = sp.section({ name: s.name, order: s.order, text: item.render, interpolate: false })
+        const off = sp.section({ name: s.name, order: s.order, text: s.render, interpolate: false })
         if (typeof off === 'function') offs.push(off)
         else if (off && typeof off.dispose === 'function') offs.push(() => off.dispose())
       } catch (err) {
@@ -667,4 +674,16 @@ export function createSeaBase({ configFile = '', log = () => {}, organSchemas = 
   }
   const lifecycle = createLifecycle({ log })
   return { config, injection, isolation, lifecycle }
+}
+
+/**
+ * 共享基座（单例）：三个器官是同一 DSH 宿主里的三个插件、同一进程——
+ * ESM 模块缓存让它们 import 到同一个 sea-base 模块实例，三盏灯（身体/记忆/主动）
+ * 必须点在同一间屋里，health() 才是一次看全 N 盏。首次调用者定参（谁先起谁定家），
+ * 后来者只管 register/start。测试用 createSeaBase 建独立实例，不碰这个单例。
+ */
+let shared = null
+export function sharedSeaBase(opts = {}) {
+  if (!shared) shared = createSeaBase(opts)
+  return shared
 }

@@ -22,6 +22,9 @@
 import { readJsonLines, readJsonSafeSticky, readTextSafe } from './store.js'
 import { normFastEvent, pushFastIndex } from '../../core/fast.js'
 import { normIntentEvent, pushIntentIndex } from '../../core/intent.js'
+// 识海统一化 M2（sea-unified-design.md §2.2）：统一配置（sea-config.json）的读与清洗
+// 单实现住 core/sea-base.mjs——这里只做「存在即接管」的合并，不复制判定逻辑。
+import { loadSeaConfig } from '../../core/sea-base.mjs'
 
 /** 配置热读窗口（逐字同源 index.js REFRESH_MS）。 */
 export const REFRESH_MS = 2000
@@ -73,12 +76,20 @@ function sanitizeCfg(merged, defaults) {
  * @param {object?} opts.book        Book 实例——快/意图层的启动读与镜像读面要它；
  *                                   只用配置面（service 模式的插件壳）时可以不给。
  * @param {string}  opts.configFile config.json 的路径；缺省取 book.files.config（同一处）。
+ * @param {string}  opts.seaConfigFile 统一配置 sea-config.json 的路径（M2，可选）。
+ *                                   **缺省空 = 不读统一配置，行为与 M1 之前逐字同**（455 测试全走这条路）；
+ *                                   显式传了且文件存在 = 统一配置接管它声明的面：isolation 三把钥匙
+ *                                   （allowRoots/denyRoots/targetRoot——三器官共用的单一事实来源）
+ *                                   与 organs.<器官> 的私有键（优先于 config.json overrides，
+ *                                   新家存在即接管，M6 迁移后 config.json 退役）。
+ * @param {string}  opts.organName  本运行时是哪个器官（organs.<名> 的键名；缺省 'remember'——
+ *                                   本模块是 dsh-remember 的 lib；M3/M4 迁移时传自己的名字）。
  * @param {function} opts.log       日志（配置解析失败要出声，不静默）。
  * @param {object}  opts.baseConfig 宿主 apply 期定值（inline 传插件的 baseConfig；
  *                                   service 壳不传 = 只吃 DEFAULTS + config.json overrides，
  *                                   与批 B 现状逐字同）。
  */
-export function createRuntimeInit({ defaults, book = null, configFile = '', log = () => {}, baseConfig = {} } = {}) {
+export function createRuntimeInit({ defaults, book = null, configFile = '', seaConfigFile = '', organName = 'remember', log = () => {}, baseConfig = {} } = {}) {
   if (!defaults || typeof defaults !== 'object') {
     throw new Error('createRuntimeInit：defaults 必给（DEFAULTS 住插件入口，这里只清洗不持有）')
   }
@@ -102,11 +113,37 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', log 
     }
   }
 
+  /** 统一配置的合并层（M2）：seaConfigFile 存在即接管 isolation 三把钥匙与器官私有键。
+   *  独立热读窗口（REFRESH_MS 同源 2s）与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的
+   *  loadSeaConfig 负责（ADR-0007 同款病根堵在读口）。没传 seaConfigFile = 这层不存在。 */
+  const seaCache = { at: 0, value: null }
+  function seaOverrides(now = Date.now()) {
+    if (!seaConfigFile) return null
+    const { cfg, fromDisk } = loadSeaConfig(seaConfigFile, { log, now, cache: seaCache })
+    if (!fromDisk) return null // 文件不存在 = 统一配置未启用，行为与 M1 之前逐字同
+    const organ = isObj(cfg.organs?.[organName]) ? cfg.organs[organName] : {}
+    const out = {}
+    // isolation：三把钥匙是三器官共用的——统一配置是单一事实来源，存在即全量接管
+    out.allowRoots = cfg.sea.isolation.allowRoots
+    out.denyRoots = cfg.sea.isolation.denyRoots
+    out.targetRoot = cfg.sea.isolation.targetRoot
+    // 器官私有键：只收默认值表里认识的键（不认识的留给 M6 迁移检查），enabled 缺省不覆盖
+    for (const [k, v] of Object.entries(organ)) {
+      if (k === 'enabled') {
+        if (v === false) out.enabled = false // 关闸从严：统一配置说关就关
+        continue
+      }
+      if (k in defaults) out[k] = v
+    }
+    return out
+  }
+
   function getCfg(force = false) {
     const now = Date.now()
     if (!force && cfgCache.value && now - cfgCache.at < REFRESH_MS) return cfgCache.value
     const overrides = loadOverridesLogged()
-    const merged = sanitizeCfg({ ...defaults, ...(isObj(baseConfig) ? baseConfig : {}), ...(isObj(overrides) ? overrides : {}) }, defaults)
+    const sea = seaOverrides(now)
+    const merged = sanitizeCfg({ ...defaults, ...(isObj(baseConfig) ? baseConfig : {}), ...(isObj(overrides) ? overrides : {}), ...(isObj(sea) ? sea : {}) }, defaults)
     if (book) merged.dataDir = book.dataDir // apply 期定值：config.json 改不动（与旧闭包 merged.dataDir = dataDir 同义）
     cfgCache = { at: now, value: merged }
     return merged

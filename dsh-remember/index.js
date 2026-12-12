@@ -83,6 +83,9 @@ import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
 // service/server.mjs 的批 B 同源双拷 twin 随本批归位删除（详见 lib/runtime-init.mjs 头注）。
 import { createRuntimeInit } from './lib/runtime-init.mjs'
+// 识海统一化 M2（sea-unified-design.md §2.1）：注入装配器与隔离判定底座收编到基座——
+// 三个器官共用同一套装配/隔离语义（判定单实现，不再各持一份同源拷贝）。
+import { createInjection, scopeOk as seaScopeOk, sharedSeaBase } from '../core/sea-base.mjs'
 import {
   ACTIVATION_AXES,
   RECENCY_TAU_BASE_MIN,
@@ -182,6 +185,28 @@ export const inject = ['tools', 'webServer', 'connection']
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
 const VERSION = String(PKG?.version ?? '0.0.0')
+
+// 识海统一化（M2，sea-unified-design.md §2.2）：统一配置住 DSH 家根——它是识海全局的
+// （三器官共用一份），不在任何器官自己的数据目录里。文件不存在 = 统一配置未启用，
+// 行为与 M1 之前逐字同（runtime-init 的 seaConfigFile 缺省语义兜着）。
+const SEA_CONFIG_FILE = join(resolveDshHome(), 'sea-config.json')
+
+/**
+ * 把「记忆」这盏灯点在共享基座上（M2，sea-unified-design.md §2.1 lifecycle）：
+ * sharedSeaBase 是 ESM 模块级单例——三盏灯（身体/记忆/主动）必须同屋，health() 才一次看全
+ * （M3/M4 迁移身体/主动时 register 到同一实例，M5 的 sea/status 读它）。
+ * 尽力而为：灯没点上不拦账本主流程。remember 的启停就是「插件在不在跑」——没有独立钩子，
+ * start 只记 running 与起跑时刻。
+ */
+function lightRememberLamp(log, getEnabled) {
+  try {
+    const sea = sharedSeaBase({ configFile: SEA_CONFIG_FILE, log, organSchemas: { remember: EDITABLE } })
+    sea.lifecycle.register('remember', { enabled: getEnabled() })
+    void sea.lifecycle.start('remember')
+  } catch {
+    /* 基座没点上也别拦账本 */
+  }
+}
 
 // R4 批 C 注：配置热读窗口 REFRESH_MS 与 getCfg/loadOverridesLogged/loadFastIndex/loadIntentIndex/
 // fastAllEvents/intentAllEvents 一起收进 lib/runtime-init.mjs（单实现，service/server.mjs 同调）。
@@ -917,8 +942,10 @@ function registerNineTools(ctx, tools, { instanceYielded, scopeOk, log }) {
 function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   // 配置面照常读本地 config.json（allowRoots/denyRoots/段开关/debug 是壳的关切；
   // 账本行为配置由服务按同一份文件生效——两边读的是同一个文件，口径天然一致）。
-  const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), log, baseConfig })
+  // M2：统一配置（sea-config.json）存在即接管 isolation 三把钥匙与器官私有键（§2.2）。
+  const runtime = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: SEA_CONFIG_FILE, log, baseConfig })
   const { getCfg, loadOverridesLogged, resetCfgCache } = runtime // R6：面板代理 /config 需要配置面三件（批 C「面板数据走服务面」的兑现）
+  lightRememberLamp(log, () => getCfg().enabled) // M2：记忆的灯点在共享基座上（三盏灯同屋）
 
   function safeGet(key) {
     try {
@@ -945,12 +972,19 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
   }
 
   function scopeOk(agent) {
-    if (denied(agent)) return false
-    const roots = scopeRoots()
-    if (!roots.length) return true
+    const cfg = getCfg()
     const cwd = agentCwd(agent)
-    if (!cwd) return false
-    return roots.some((r) => isUnder(cwd, r))
+    const gates = { allowRoots: cfg.allowRoots, denyRoots: cfg.denyRoots, targetRoot: cfg.targetRoot }
+    const narrowed =
+      Boolean(cfg.allowRoots?.length) ||
+      Boolean(String(cfg.targetRoot ?? '').trim()) ||
+      (Array.isArray(cfg.denyRoots) && cfg.denyRoots.length > 0)
+    // 三把钥匙全空 = 未收窄（哪条会话都行，cwd 拿不拿得到无关——现行 950 行的语义）；
+    // 一旦有收窄规则而 cwd 拿不到，先拒（现行 denied/scopeOk 的安全默认——不确定的会话不进账）。
+    if (narrowed && !cwd) return false
+    // M2 收编：三把钥匙的判定底座统一走基座（seaScopeOk，deny 最优先→allow→target，
+    // 与桥/身体/主动同源同语义）；isolation 的值经 getCfg（统一配置存在即接管，§2.2）。
+    return seaScopeOk(cwd ?? '', gates).ok
   }
 
   // 单例闸在服务侧（server.mjs 非接管式 claim）；插件这头没有本地账本可让位
@@ -1142,35 +1176,27 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     }
     const cfg = getCfg()
     const offs = []
-    const add = (name, order, key) => {
-      try {
-        const off = sp.section({ name, order, text: () => cachedSection(key), interpolate: false })
-        if (typeof off === 'function') offs.push(off)
-        else if (off && typeof off.dispose === 'function') offs.push(() => off.dispose())
-        return true
-      } catch (err) {
-        const why = String(err?.message ?? err).slice(0, 200)
-        if (why.includes('already registered')) {
-          // 上一次重载留下的注册还没收回（inline 同款处理，不当作失败）
-          log(`段名占着（${name}）：${why}`)
-          return true
-        }
-        log(`挂不上去（${name}）：${why}`)
-        return false
-      }
-    }
+    // M2 收编：add 包装统一住基座（sea.injection）——挂法（sp.section + interpolate:false）、
+    // off 收集、already-registered 残影容错都由基座单实现，本壳只登记段与渲染源。
+    const seaInjection = createInjection({ log })
+    const add = (name, order, key) => seaInjection.add(name, order, () => cachedSection(key))
     // 段名/顺序/开关与 inline attachSection 同一列（渲染源换成 /sections 缓存——审旗②③；
     // 段内容的决策本体在服务的 status 命令层，深观层过滤经命令层自动继承，§0.10）
-    if (cfg.selfEnabled !== false) add('dsh-remember:self', clamp(cfg.selfSectionOrder, 1000, 9999), 'self')
-    if (cfg.narrationEnabled !== false) add('dsh-remember:narration', clamp(cfg.narrationSectionOrder, 1000, 9999), 'narration')
-    add('dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), 'unsettled')
-    if (cfg.curiosityEnabled !== false) add('dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), 'curiosity')
-    if (cfg.habitEnabled !== false) add('dsh-remember:habit', clamp(cfg.habitSectionOrder, 1000, 9999), 'habit')
-    if (cfg.streamEnabled !== false) add('dsh-remember:stream', clamp(cfg.streamSectionOrder, 1000, 9999), 'stream')
-    if (cfg.emotionSectionEnabled !== false) {
-      add(String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion')
+    const regs = [
+      ['dsh-remember:self', clamp(cfg.selfSectionOrder, 1000, 9999), 'self', cfg.selfEnabled !== false],
+      ['dsh-remember:narration', clamp(cfg.narrationSectionOrder, 1000, 9999), 'narration', cfg.narrationEnabled !== false],
+      ['dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), 'unsettled', true],
+      ['dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), 'curiosity', cfg.curiosityEnabled !== false],
+      ['dsh-remember:habit', clamp(cfg.habitSectionOrder, 1000, 9999), 'habit', cfg.habitEnabled !== false],
+      ['dsh-remember:stream', clamp(cfg.streamSectionOrder, 1000, 9999), 'stream', cfg.streamEnabled !== false],
+      [String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion', cfg.emotionSectionEnabled !== false],
+      ['dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), 'main', true],
+    ]
+    for (const [name, order, key, enabled] of regs) {
+      if (!enabled) continue
+      add(name, order, key)
     }
-    add('dsh-remember', clamp(cfg.sectionOrder, 1000, 9999), 'main')
+    for (const off of seaInjection.attach(sp)) offs.push(off)
     // [v0.12 说话的分寸段·service 模式补注册 2026-12-10] 与 inline attachSection 同款——
     // 审核缺口（独立审核 2026-12-10）：切 service 模式时该段会静默消失。
     if (cfg.rulesNoteEnabled !== false) {
@@ -1624,7 +1650,7 @@ export function apply(ctx, baseConfig = {}) {
   // 缺省 <DSH_HOME>/.dsh-body，旧行为零变化）。book init 只跑一次 → apply 期定值（同
   // mode/serviceUrl 先例，重载生效）；生效值经 runtime-init 的配置面单实现读出（book 之前先起
   // 一份「只配置」实例，config.json 与 baseConfig 两层都吃，不另做 twin），支持相对与绝对路径。
-  const applyCfg = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), log, baseConfig }).getCfg()
+  const applyCfg = createRuntimeInit({ defaults: DEFAULTS, configFile: join(dataDir, 'config.json'), seaConfigFile: SEA_CONFIG_FILE, log, baseConfig }).getCfg()
   const bodyDirRaw = String(applyCfg.bodyDir ?? '').trim()
   const bodyHome = bodyDirRaw
     ? (isAbsolute(bodyDirRaw) ? bodyDirRaw : join(resolveDshHome(), bodyDirRaw))
@@ -1649,7 +1675,7 @@ export function apply(ctx, baseConfig = {}) {
 
   // R4 批 C：配置清洗 + 快/意图层启动读 + 镜像读面的单实现（service/server.mjs 同调这一份）。
   // 行形状语义在共享模块里原样保真（R3A-001）：fastRaw=源裸行、intentRaw=归一化事件。
-  const runtimeInit = createRuntimeInit({ defaults: DEFAULTS, book, log, baseConfig })
+  const runtimeInit = createRuntimeInit({ defaults: DEFAULTS, book, seaConfigFile: SEA_CONFIG_FILE, log, baseConfig })
   const {
     getCfg,
     loadOverridesLogged,
@@ -1659,6 +1685,7 @@ export function apply(ctx, baseConfig = {}) {
     fastAllEvents,
     intentAllEvents,
   } = runtimeInit
+  lightRememberLamp(log, () => getCfg().enabled) // M2：记忆的灯点在共享基座上（三盏灯同屋）
 
   // ---------------------------------------------------------------- 账本
 
@@ -2446,25 +2473,10 @@ export function apply(ctx, baseConfig = {}) {
       return false
     }
     const cfg = getCfg()
-    const offs = []
-    const add = (name, order, render) => {
-      try {
-        const off = sp.section({ name, order, text: render, interpolate: false })
-        if (typeof off === 'function') offs.push(off)
-        else if (off && typeof off.dispose === 'function') offs.push(() => off.dispose())
-        return true
-      } catch (err) {
-        const why = String(err?.message ?? err).slice(0, 200)
-        if (why.includes('already registered')) {
-          // 上一次重载留下的注册还没收回（旧进程的残影）。多半是同一个段名，
-          // 内容由那个实例负责；这里不当作失败，免得整组都挂不上。
-          log(`段名占着（${name}）：${why}`)
-          return true
-        }
-        log(`挂不上去（${name}）：${why}`)
-        return false
-      }
-    }
+    // M2 收编：add 包装统一住基座（sea.injection，与 service 路径同一份实现）——挂法、off 收集、
+    // already-registered 残影容错、单段渲染抛错只空本段，全部由基座单实现；本壳只登记段。
+    const seaInjection = createInjection({ log })
+    const add = (name, order, render) => seaInjection.add(name, order, render)
     // 时间段（2026-12-12，猫猫：时间观念应该是出厂配置的）：每回合第一行就是现在几点。
     // 出厂配置——所有正确答案只有一个（看钟），不靠习惯、不靠自觉、不靠 AI 自己想。
     add('dsh-remember:time', 1000, () => {
@@ -2520,6 +2532,8 @@ export function apply(ctx, baseConfig = {}) {
       ].join('\n')
       add('dsh-remember:note', clamp(cfg.sectionOrder, 1000, 9999) + 1, () => rulesNote)
     }
+    // 全部登记完，基座按 order 升序一次挂进 system prompt；off 全收，收口语义不变
+    const offs = seaInjection.attach(sp)
     if (!offs.length) return false
     attached.set(agent, offs)
     liveOffs.add(offs)
