@@ -689,3 +689,100 @@ test('顶栏状态灯：识海请求错误使用 remember 键显示，桥 503 �
   assert.ok(els.pills.innerHTML.includes('桥已迁壳侧'), '桥 503 仍解释为迁移态而不是普通故障')
   assert.match(els.pills.innerHTML, /background:#f0b429/, '迁移态保持琥珀色状态灯')
 })
+
+/* ---------------- C. 识海 Sea · 总控卡（M5，sea-unified-design.md §三） ---------------- */
+
+test('识海 Sea 总控卡（M5 源码钉）：三盏灯 + 四折叠 + 统一设置点路径保存全部在位', () => {
+  const html = readFileSync(fileURLToPath(new URL('../ui.html', import.meta.url)), 'utf8')
+  assert.match(html, /id="sea-lamps"/, '总控卡有三盏灯容器')
+  assert.match(html, /<summary>身体<\/summary>[\s\S]*?<summary>记忆<\/summary>[\s\S]*?<summary>主动<\/summary>[\s\S]*?<summary>统一设置<\/summary>/,
+    '身体/记忆/主动/统一设置四个折叠区依次在位')
+  assert.match(html, /id="sea-goto-body"/, '身体折叠区有去身体面板入口（链现有面板，不重复实现）')
+  assert.match(html, /id="sea-audit"/, '记忆折叠区有审计入口')
+  assert.match(html, /id="sea-evolution"/, '记忆折叠区有进化入口')
+  assert.match(html, /id="sea-probe"/, '记忆折叠区有探针入口')
+  assert.match(html, /id="sea-reach-peek"/, '主动折叠区有留话队列入口')
+  assert.match(html, /id="sea-targets"/, '统一设置有会话目标多行输入')
+  assert.match(html, /id="sea-deny"/, '统一设置有隔离 denyRoots 多行输入')
+  assert.match(html, /id="sea-order"/, '注入顺序只读展示位在')
+  assert.match(html, /id="sea-save"/, '统一设置有保存按钮')
+  assert.match(html, /sea\.sessions\.targetSessionIds/, '保存走 sea.sessions.targetSessionIds 点路径')
+  assert.match(html, /sea\.isolation\.denyRoots/, '保存走 sea.isolation.denyRoots 点路径')
+  assert.match(html, /setInterval\(refreshSea, 5000\)/, '三盏灯每 5 秒自刷')
+})
+
+test('识海 Sea 总控卡（M5 行为钉）：灯四态随 sea/status 渲染，没起来不报错；统一设置填初值', async () => {
+  const { els, win, sandbox } = loadPage()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.ok(els['sea-lamps'].innerHTML.includes('没起来'), '开机拿不到 sea/status 时灯区显示没起来（不报错）')
+  sandbox.fetch = function () {
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        sea: {
+          version: 1, exists: true,
+          sessions: { targetSessionIds: ['s-amikar'] },
+          isolation: { allowRoots: [], denyRoots: ['E:\\秘密'], targetRoot: '' },
+          injection: { order: { stream: 8715, emotion: 8710 } },
+        },
+        organs: {
+          body: { state: 'running', since: 1, error: '' },
+          remember: { state: 'stopped', since: 0, error: '' },
+          reach: { state: 'error', since: 0, error: '起不来' },
+        },
+        lampsOk: false,
+        injection: [],
+      }),
+    })
+  }
+  win.__seaRefresh()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const lamps = els['sea-lamps'].innerHTML
+  assert.ok(lamps.includes('身体●'), 'running 显示 ●')
+  assert.ok(lamps.includes('sea-ok'), 'running 用绿灯')
+  assert.ok(lamps.includes('记忆○'), 'stopped 显示 ○')
+  assert.ok(lamps.includes('没起来'), 'stopped 旁标注没起来')
+  assert.ok(lamps.includes('主动✕'), 'error 显示 ✕')
+  assert.ok(lamps.includes('sea-err'), 'error 用红灯')
+  assert.ok(lamps.includes('起不来'), 'error 灯带原因')
+  assert.equal(els['sea-note'].textContent, '1/3 盏灯在跑', '总览句统计在跑的灯数')
+  assert.equal(els['sea-targets'].value, 's-amikar', '会话目标填进多行框')
+  assert.equal(els['sea-deny'].value, 'E:\\秘密', 'denyRoots 填进多行框')
+  assert.ok(els['sea-order'].textContent.includes('emotion → 8710'), '注入顺序按序只读展示（emotion 在前）')
+  assert.ok(els['sea-order'].textContent.includes('stream → 8715'), '注入顺序按序只读展示（stream 在后）')
+  assert.ok(els['sea-cfg-note'].textContent.includes('已接管'), 'exists:true 显示已接管')
+})
+
+test('识海 Sea 总控卡（M5 行为钉）：保存统一设置 POST 点路径，回执 accepted/rejected 带原因显示', async () => {
+  const { els, sandbox } = loadPage()
+  const requests = []
+  sandbox.fetch = function (url, options) {
+    requests.push({ url, options })
+    if (String(url).endsWith('/sea/config') && options && options.method === 'POST') {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          accepted: [{ key: 'sea.sessions.targetSessionIds', value: ['a'] }],
+          rejected: [{ key: 'sea.isolation.denyRoots', why: '要路径数组' }],
+        }),
+      })
+    }
+    return Promise.resolve({ ok: false, json: async () => null })
+  }
+  els['sea-targets'].value = 'a\n b \n'
+  els['sea-deny'].value = 'E:\\x'
+  els['sea-save'].handlers.click[0]()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const req = requests.find((r) => String(r.url).endsWith('/sea/config'))
+  assert.ok(req, '保存打到 /dsh-remember/sea/config')
+  assert.equal(req.options.method, 'POST', '保存走 POST')
+  const body = JSON.parse(req.options.body)
+  assert.deepEqual(body['sea.sessions.targetSessionIds'], ['a', 'b'], '会话目标按行切+去空白')
+  assert.deepEqual(body['sea.isolation.denyRoots'], ['E:\\x'], 'denyRoots 按行切')
+  const out = els['sea-save-out'].textContent
+  assert.ok(out.includes('✓ sea.sessions.targetSessionIds'), 'accepted 显示 ✓')
+  assert.ok(out.includes('✗ sea.isolation.denyRoots'), 'rejected 显示 ✗')
+  assert.ok(out.includes('要路径数组'), 'rejected 带原因（不能默默吞）')
+})
