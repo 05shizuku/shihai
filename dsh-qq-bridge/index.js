@@ -2271,7 +2271,19 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         }
         if (!r) {
           const waiting = pending.primedWaitingCount()
-          log(`回话没接上（不盲取）：turn=${Number.isFinite(turn) ? turn : '未知'} 挂起=${pending.size}${waiting ? ` —— 其中 ${waiting} 条已认下却没人领（宿主那边没接上，话会静默丢）` : ' —— 这转不是我们递的话（或没认上号），不动挂起'}`)
+          if (waiting) {
+            // [v0.12.3 结算看门狗③]（根因报告 report-settlement-gap.md）「已认下却没人领」
+            // 不是普通放行级日志 —— 这是回话要静默丢的现场（2026-12-12 02:16:40 turn=110
+            // 四条认领路全空、6 条滞留 9 小时无人知晓）。升 ERROR 并附滞留 key 清单：
+            // 丢的是哪几条、滞了多久，一眼可查，侧门补发有账可对。
+            const stalledList = pending.entries()
+              .filter((e) => e.turn === null && Number.isFinite(e.primedAt))
+              .map((e) => `${e.key}(${Math.round((Date.now() - e.primedAt) / 60000)} 分钟)`)
+              .join('、')
+            log(`ERROR 回话没接上（不盲取）：turn=${Number.isFinite(turn) ? turn : '未知'} 挂起=${pending.size} —— 其中 ${waiting} 条已认下却没人领（宿主那边没接上，话会静默丢）[${stalledList}]`)
+          } else {
+            log(`回话没接上（不盲取）：turn=${Number.isFinite(turn) ? turn : '未知'} 挂起=${pending.size} —— 这转不是我们递的话（或没认上号），不动挂起`)
+          }
           return
         }
         if (r && how !== '精认' && !hadPrompt && !seededKeys.has(r.key)) {
