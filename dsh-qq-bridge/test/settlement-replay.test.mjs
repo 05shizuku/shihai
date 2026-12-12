@@ -344,12 +344,13 @@ test('修复①看门狗接线（apply 心跳）：31 分钟 primed 挂起 → E
     }
   }
 
-  // 31 分钟：ERROR + 心跳可见 + 私聊告警尝试（死端口发送失败也有日志 = 告警路径真的走到了）
+  // 31 分钟：ERROR + 心跳可见（2026-12-12 起：私聊推送已停——猫猫拍板运维警报不进聊天框，
+  // warnOps 调用已注释，ERROR 日志留痕即可，不再要求「运维告警发送失败」的发送尝试日志）
   const alert = await runHome(31)
   assert.ok(alert.logText.includes('ERROR 挂起滞留 1 条，最老已 31 分钟没人领'), `修复①：31 分钟滞留必须 ERROR 告警：\n${alert.logText}`)
   assert.equal(alert.hb.primedWaiting, 1, 'heartbeat.json 的 primedWaiting 要照实记（观测面，报告建议④）')
   assert.equal(alert.hb.pending, 1)
-  assert.ok(alert.logText2.includes('运维告警发送失败'), '私聊告警路径要走到（死端口发送失败也留痕——允许走 warns 口）')
+  assert.ok(!alert.logText2.includes('运维告警发送失败'), '私聊推送已停用：运维警报只进日志，不进猫猫的聊天框')
 
   // 29 分钟：只可见不告警（阈值语义在接线层同样成立）
   const quiet = await runHome(29)
