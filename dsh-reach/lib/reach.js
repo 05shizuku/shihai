@@ -11,6 +11,9 @@
  */
 
 import { isUnder } from './store.js'
+// 识海统一化 M4：隔离判定底座统一走基座（core/sea-base.mjs 的 scopeOk——
+// deny 最优先 → allow 白名单 → target 兜底，三器官同源同语义）。
+import { scopeOk as seaScopeOk } from '../../core/sea-base.mjs'
 
 /** 到点时投进会话的那一句。故意做得像系统信号，不像他说的话 */
 export const TRIGGER_DUE = '（到点了）'
@@ -452,22 +455,25 @@ export function makeEntry({ text, note = '', sessionId = '', cwd = '', timing, n
  * 这个会话的目录在允许的范围里吗？
  *
  * 2026-11-01 真机踩过：targetRoot 以前只管「叫醒哪条会话」，reach_out 那边只看
- * allowRoots —— 于是「主动找我」能把话送到别的目录去。今天起一条规则走三步：
+ * allowRoots —— 于是「主动找我」能把话送到别的目录去。当天起的修法是 deny → target → allow
+ * （target 先于 allow，reach 一家的序）。
+ *
+ * 2026-12-12 识海统一化（M4，sea-unified-design.md §2.1）：三把钥匙统一到三器官同序
  *   ① denyRoots 最优先：落在名单里的目录，一律不算（隔离用）；
- *   ② targetRoot 非空：必须在它下面（这就是「我的工作区」）；
- *   ③ allowRoots 非空：必须在其中某一个下面。
+ *   ② allowRoots 显式白名单：填了就只放行名单里的（targetRoot 不再兼职放行）；
+ *   ③ targetRoot 兜底放行根：留空 = 不按路径收窄。
+ * 判定底座统一走 core/sea-base.mjs 的 scopeOk（与桥/身体/记忆同源同语义——
+ * 判定单实现，不再一家一份同源拷贝）。现行配置 allow 空、target 非空，两序等价，行为零变化。
  * 取不到目录（cwd 为空）＝不认：宁可叫不到，也不乱叫。
  */
 export function inScope(cwd, cfg = {}) {
   const c = String(cwd ?? '').trim()
   if (!c) return false
-  const deny = Array.isArray(cfg.denyRoots) ? cfg.denyRoots.filter(Boolean) : []
-  const allow = Array.isArray(cfg.allowRoots) ? cfg.allowRoots.filter(Boolean) : []
-  const target = String(cfg.targetRoot ?? '').trim()
-  if (deny.some((r) => isUnder(c, r))) return false
-  if (target && !isUnder(c, target)) return false
-  if (allow.length && !allow.some((r) => isUnder(c, r))) return false
-  return true
+  return seaScopeOk(c, {
+    allowRoots: Array.isArray(cfg.allowRoots) ? cfg.allowRoots : [],
+    denyRoots: Array.isArray(cfg.denyRoots) ? cfg.denyRoots : [],
+    targetRoot: String(cfg.targetRoot ?? ''),
+  }).ok
 }
 
 // ---------------------------------------------------------------- 配置补丁

@@ -68,6 +68,9 @@ import {
   resolveDshHome,
   tailLines,
 } from './lib/store.js'
+// 识海统一化 M4（sea-unified-design.md §2.1）：注入挂法与统一配置收编到基座，
+// 「主动」的灯点在共享基座上（三盏灯同屋）。
+import { createInjection, loadSeaConfig, sharedSeaBase } from '../core/sea-base.mjs'
 
 export const name = 'dsh-reach'
 
@@ -83,6 +86,10 @@ export const inject = ['tools', 'webServer', 'connection']
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
 const VERSION = String(PKG?.version ?? '0.0.0')
+
+// 识海统一化（M4，sea-unified-design.md §2.2）：统一配置住 DSH 家根——识海全局三器官共用，
+// 不在主动自己的数据目录里。文件不存在 = 统一配置未启用，行为与 M3 之前逐字同。
+const SEA_CONFIG_FILE = join(resolveDshHome(), 'sea-config.json')
 
 /** 配置重读的最小间隔。改 config.json 后最多 2 秒生效 */
 const REFRESH_MS = 2000
@@ -284,13 +291,49 @@ export function apply(ctx, baseConfig = {}) {
 
   log(`启动：v${VERSION}；状态目录=${dataDir}；空手回合=${baseConfig.checkInEnabled === false ? '关' : '开'}`)
 
+  // M4：把「主动」这盏灯点在共享基座上（sharedSeaBase 模块级单例——三盏灯同屋：
+  // M2 记忆、M3 身体已点；health() 一次看全，M5 的 sea/status 读它）。
+  // 尽力而为：灯没点上不拦主动。reach 的启停就是「插件在不在跑」，start 只记 running。
+  try {
+    const sea = sharedSeaBase({ configFile: SEA_CONFIG_FILE, log })
+    sea.lifecycle.register('reach', { enabled: getCfg().enabled !== false })
+    void sea.lifecycle.start('reach')
+  } catch {
+    /* 基座没点上也别拦主动 */
+  }
+
   // ---------------------------------------------------------------- 配置
+
+  /** 统一配置的合并层（M4）：sea-config.json 存在即接管 isolation 三把钥匙与 organs.reach 私有键。
+   *  热读窗口与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的 loadSeaConfig 负责。
+   *  文件不存在 = 这层不存在（行为与 M3 之前逐字同）。sessions 不收（reach 按目录不按会话 id）。 */
+  const seaCache = { at: 0, value: null }
+  function seaOverrides(now = Date.now(), force = false) {
+    const { cfg, fromDisk } = loadSeaConfig(SEA_CONFIG_FILE, { log, now, cache: force ? null : seaCache })
+    if (!fromDisk) return null
+    const organ = cfg.organs?.reach && typeof cfg.organs.reach === 'object' ? cfg.organs.reach : {}
+    const out = {}
+    out.allowRoots = cfg.sea.isolation.allowRoots
+    out.denyRoots = cfg.sea.isolation.denyRoots
+    out.targetRoot = cfg.sea.isolation.targetRoot
+    for (const [k, v] of Object.entries(organ)) {
+      if (k === 'enabled') {
+        // reach 有旧的总开关键（config.json 可写）——与记忆同款「只关不抬」：
+        // 统一配置说关就关；说 true 时不覆盖（双轨期不能把 config.json 里显式的关抬开）
+        if (v === false) out.enabled = false
+        continue
+      }
+      if (k in DEFAULTS) out[k] = v
+    }
+    return out
+  }
 
   function getCfg(force = false) {
     const now = Date.now()
     if (!force && cachedCfg && now - cachedAt < REFRESH_MS) return cachedCfg
     cachedAt = now
-    cachedCfg = mergeConfig(DEFAULTS, baseConfig, loadOverrides(configFile))
+    const sea = seaOverrides(now, force)
+    cachedCfg = mergeConfig(DEFAULTS, baseConfig, loadOverrides(configFile), sea ?? {})
     return cachedCfg
   }
 
@@ -402,15 +445,13 @@ export function apply(ctx, baseConfig = {}) {
       log('这台宿主的 agent.ctx 上没有 systemPrompt.section，这一声只能靠触发本身')
       return false
     }
-    const order = clamp(getCfg().sectionOrder, 1000, 9999)
-    let off = null
-    try {
-      off = sp.section({ name: sectionName, order, text: body, interpolate: false })
-    } catch (err) {
-      log(`挂不上去（${sectionName}）：${String(err?.message ?? err).slice(0, 200)}`)
-      return false
-    }
-    armDispose(agent, off, sectionName)
+    // M4 收编：挂法统一走基座装配器（interpolate:false、off 归一为函数、already-registered
+    // 残影容错——reach 的段是动态单段：到点挂上、turn-stopping 撤掉，清单每挂一建一拆）
+    const seaInjection = createInjection({ log })
+    seaInjection.add(sectionName, clamp(getCfg().sectionOrder, 1000, 9999), body)
+    const offs = seaInjection.attach(sp)
+    if (!offs.length) return false
+    armDispose(agent, offs[0], sectionName)
     if (getCfg().debug) log(`挂上了（${sectionName}）`)
     return true
   }
