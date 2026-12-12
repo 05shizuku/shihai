@@ -18,6 +18,7 @@ import { join } from 'node:path'
 
 import { createBook, loadEmotionIndex, loadFeelTracker } from '../../core/protocol/book.js'
 import { makeNode, renderHabitSection } from '../../core/memory.js'
+import { detectCandidates } from '../commands/evolution.mjs'
 import { PROMISE_LIST, createProbeCommands, probeDue, runProbe } from '../commands/probe.mjs'
 
 const T0 = Date.parse('2026-12-12T03:00:00.000Z')
@@ -196,6 +197,24 @@ test('真承诺⑤：深观层正文不进报告——报告里只留「（深�
   const report = runProbe({ promises: [only], now: T0 })
   assert.equal(report.counts.mismatches, 0, JSON.stringify(report.mismatches))
   assert.match(report.verified[0].actual, /没有深观层正文/)
+})
+
+// ------------------------------------------------- 一等输入：③的失配喂进②的候选
+
+test('接线：探针失配报告喂进器官② → 出 tool 类候选（探针报告是一等输入，不是摆设）', () => {
+  const probe = runProbe({
+    promises: [fakePromise('p_bad', () => ({ ok: false, actual: '实测：没发生', evidence: '证据：只跑了一次' }))],
+    rig: () => ({}),
+    now: T0,
+  })
+  const candidates = detectCandidates({ lessons: [], violations: [], probeReport: probe })
+  assert.equal(candidates.length, 1, '一条失配 → 一个候选')
+  assert.equal(candidates[0].type, 'tool', '失配走工具说明更新那一类')
+  assert.ok(candidates[0].evidence.some((e) => e.kind === 'probe'), '证据里挂着探针那次报告')
+  assert.ok(String(candidates[0].draft).includes('p_bad'), `草稿点名失配的承诺（实际：${candidates[0].draft}）`)
+  // 兑现的报告不该凭空生候选（无失配 = 无课，不硬凑）
+  const clean = runProbe({ promises: [fakePromise('p_ok', () => ({ ok: true, actual: '发生了', evidence: 'e' }))], rig: () => ({}), now: T0 })
+  assert.equal(detectCandidates({ lessons: [], violations: [], probeReport: clean }).length, 0, '全兑现时②不硬凑候选')
 })
 
 // ------------------------------------------------- 只测不改：真账本一个字节不碰
