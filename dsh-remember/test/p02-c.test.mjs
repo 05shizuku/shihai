@@ -1,4 +1,4 @@
-/**
+﻿/**
  * test/p02-c.test.mjs —— 权限门 P0② 批 P②-C 的钉组（挡下契约化与收口，
  * 施工稿 docs/权限门-P02-施工稿.md §0 契约 8-9 / §2.3 挡下精确语义全文 / §三批 P②-C 行 / §四红线）。
  *
@@ -49,7 +49,7 @@ const SERVICE_YIELD_503 = '单例闸：账本已由别的实例接管，本服�
 const NINE = ['remember', 'recall', 'forget', 'memory_list', 'emotion_state', 'emotion_tune', 'vikarma', 'narrate', 'transform']
 /** 九段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1）。 */
 const SECTION_NAMES = [
-  'dsh-remember:self',
+  'dsh-remember:time', 'dsh-remember:self',
   'dsh-remember:narration',
   'dsh-remember:unsettled',
   'dsh-remember:curiosity',

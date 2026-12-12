@@ -2465,6 +2465,17 @@ export function apply(ctx, baseConfig = {}) {
         return false
       }
     }
+    // 时间段（2026-12-12，猫猫：时间观念应该是出厂配置的）：每回合第一行就是现在几点。
+    // 出厂配置——所有正确答案只有一个（看钟），不靠习惯、不靠自觉、不靠 AI 自己想。
+    add('dsh-remember:time', 1000, () => {
+      const now = new Date()
+      const fmt = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', weekday: 'long',
+      })
+      return `⏰ 现在：${fmt.format(now)}`
+    })
     // 自我段排在账本段前面：先知道我是谁，再看记得什么
     if (cfg.selfEnabled !== false) {
       add('dsh-remember:self', clamp(cfg.selfSectionOrder, 1000, 9999), () => currentSelfSection())
