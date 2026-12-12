@@ -88,6 +88,14 @@ export const DEFAULTS = {
   promptPrefix: '【QQ】',
   /** 等回话等多久算过期（秒） */
   staleSeconds: 300,
+  /**
+   * [v0.12.3 换壳兜底窗]（根因报告 report-settlement-gap.md 建议④）：
+   * 私聊换壳兜底的新鲜窗（分钟）。默认 3 = 行为与旧版完全一致（能力先有，行为不变）；
+   * 宿主回合链被跨小时中断（模型切换/事件断流）的现场可调大（如 720 = 12 小时）。
+   * 放宽的门槛三关缺一不可：本轮有正文、私聊侧未被认下的挂起恰唯一、挂起本体未过期
+   *（_expired 的「宁可不回，不翻旧账」照守，这个键绝不放宽它）。
+   */
+  fallbackWindowMinutes: 3,
   /** 把我收到的消息结构化记一份（意图层的事件源；不写记忆） */
   messageLogEnabled: true,
   /** 消息流最多留多少行（超了裁旧的） */
@@ -1098,6 +1106,9 @@ function atomicWriteJson(file, obj) {
 
 export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, filesDir = null, filesOk = false, stickerDir = null, stickersOk = false, looksDir = null }) {
   const prefix = String(cfg.promptPrefix ?? '【QQ】')
+  // [v0.12.3 换壳兜底窗]（根因报告 report-settlement-gap.md 建议④）：私聊换壳兜底窗，
+  // 默认 3 分钟 = 旧行为；配大才有宽窗能力。下限钉 3 —— 配得再小也不许比旧版更窄。
+  const FALLBACK_WINDOW_MIN = Math.max(3, Math.floor(Number(cfg.fallbackWindowMinutes) || 3))
   // 表情库索引（v0.8.0）：启动时读一次 manifest.jsonl；库变了可以 reloadStickers() 重读。
   let stickerIndex = stickersOk ? loadStickers(stickerDir, { log }) : { byName: new Map(), list: [] }
   if (stickersOk) log(`表情库：${stickerIndex.list.length} 张（${stickerDir}）`)
@@ -2143,7 +2154,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         if (type === 'user/message' && oursPrefix) targetSid = sid
         else return
       }
-      if (sid !== targetSid) return
+      // [v0.12.3]（根因报告 report-settlement-gap.md 建议⑤）：sid 比较归一化——
+      // 裸 UUID / 带花括号 / 大小写差异的事件会被全等比较吞掉（11:41/03:09 实证），
+      // 换壳换 sid 场景会全哑。剥花括号 + 小写后再比。
+      const normSid = (s) => String(s ?? '').replace(/[{}]/g, '').toLowerCase()
+      if (normSid(sid) !== normSid(targetSid)) return
 
       if (type === 'user/message') {
         if (oursPrefix) {
@@ -2189,7 +2204,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 只攒不发：一轮多步（思考步/工具步/正文步），等 turn/end 统一处理。
         // 一轮里可能有好几段（先干活的注、后说给_contact_的话），全留下，收尾时挑。
         const turn = data.turn
-        if (!Number.isFinite(turn)) return
+        if (!Number.isFinite(turn)) {
+          // [v0.12.3]（根因报告 report-settlement-gap.md 建议⑤）：缺 data.turn 的静默
+          // return 是断链高危点——模型/宿主事件形状一变，这里无声断链，整轮不结算。
+          // 至少留一行日志，让「为什么没结算」可考。
+          log(`assistant/message 缺 data.turn——跳过本条（事件形状变化时这里会断链，见 report-settlement-gap.md）`)
+          return
+        }
         // 首步认领（v0.8.7 资格闸）：这一转若有回话资格（我们递话时发过），
         // 把队头那条记到这一转名下；后面再 prime 的是排队里的下一条，不抢。
         // 没资格就不认 —— GUI 轮、环境轮、没认上号的转，一个挂起都碰不到
@@ -2251,11 +2272,30 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             if (r) how = '兜底认领'
           }
         }
+        // [v0.12.3 换壳兜底窗 2026-12-12]（根因报告 report-settlement-gap.md 建议④）：
+        // 私聊兜底窗默认 3 分钟，跨小时的宿主中断把它关死（当晚断流 9 小时 →
+        // 换壳兜底永远够不着，挂起静默滞留）。放宽须三关齐备，缺一照旧 3 分钟：
+        // ①本轮有正文（texts.length > 0）；②私聊侧「没被任何转认下」的挂起恰唯一
+        //（多条分不清该发哪条，宁可不放宽——2026-11-05 盲取教训照守）；
+        // ③fallbackWindowMinutes 显式配大（默认 3 = 行为不变，能力先有）。
+        const privateWaitingCount = (() => {
+          let n = 0
+          for (const e of pending.entries()) {
+            if (e.turn !== null) continue
+            if (e.meta && e.meta.chatType === 'group') continue
+            if (++n > 1) return n
+          }
+          return n
+        })()
+        const fallbackWide = texts.length > 0 && privateWaitingCount === 1 && FALLBACK_WINDOW_MIN > 3
+        const fallbackPrivateWinMs = (fallbackWide ? FALLBACK_WINDOW_MIN : 3) * 60 * 1000
         if (!r && texts.length) {
           // [v0.11.1 换壳兜底 2026-12-10] 模型中途切换打断认领链时的最后一条路：
           // ①群——正文里有 @ 点名气泡 → 领最近 15 分钟内认下的群挂起；
           // ②私聊——正文没有群答复 → 领最近 3 分钟内认下的私聊挂起（窗口短，
-          //   压住 GUI 轮误判的风险）。两个窗口都绝不翻旧账（盲取教训照守）。
+          //   压住 GUI 轮误判的风险；v0.12.3 起唯一等待项 + 有正文时放宽为
+          //   fallbackWindowMinutes，见上方 fallbackWide）。两个窗口都绝不翻旧账
+          //   （盲取教训照守；挂起本体的过期判定 _expired 不受此键影响）。
           const groupAnswer0 = groupReplyText(texts)
           // 2026-12-10 全量审核修①：takeLatestPrimedOf 返回的是挂起条目本体（带 .key、
           // 已出队），不是 key —— 原写法把条目当 key 再喂 takeByKey，String(条目) 是
@@ -2265,8 +2305,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             const cand = pending.takeLatestPrimedOf('group', Date.now(), 15 * 60 * 1000)
             if (cand) { r = cand; how = '换壳兜底' }
           } else {
-            const cand = pending.takeLatestPrimedOf('private', Date.now(), 3 * 60 * 1000)
-            if (cand) { r = cand; how = '换壳兜底' }
+            const cand = pending.takeLatestPrimedOf('private', Date.now(), fallbackPrivateWinMs)
+            if (cand) {
+              r = cand; how = '换壳兜底'
+              if (fallbackWide) log(`换壳兜底宽窗：私聊唯一等待项 + 本轮有正文，窗放宽为 ${FALLBACK_WINDOW_MIN} 分钟（fallbackWindowMinutes）`)
+            }
           }
         }
         if (!r) {
@@ -2297,7 +2340,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // 回的、只是 echo 丢了 → 放行；缺一照旧放回队首（旧防线不动）。
           const isGroup = r.meta && r.meta.chatType === 'group'
           const bindStamp = Number(r.boundAt) || Number(r.primedAt) || Number(r.at) || 0
-          const freshBind = bindStamp > 0 && (Date.now() - bindStamp) < (isGroup ? 15 : 3) * 60 * 1000
+          // [v0.12.3 换壳兜底窗] 认领窗放宽时发送闸的新鲜窗同步放宽（同一 fallbackWide
+          // 条件）—— 只放宽认领不放宽闸，宽窗领到的旧挂起会在闸口被弹回队首，等于白放宽。
+          const gateFreshMs = (isGroup ? 15 : (fallbackWide ? FALLBACK_WINDOW_MIN : 3)) * 60 * 1000
+          const freshBind = bindStamp > 0 && (Date.now() - bindStamp) < gateFreshMs
           const gateGroupOk = isGroup && groupReplyText(texts).trim() !== ''
           const gatePrivateOk = !isGroup && texts.length > 0 && groupReplyText(texts).trim() === ''
           if (freshBind && (gateGroupOk || gatePrivateOk)) {
