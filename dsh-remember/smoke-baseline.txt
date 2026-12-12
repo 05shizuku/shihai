@@ -1,0 +1,133 @@
+﻿  ok  load({ id: "dsh-remember" }) 被调用
+  ok  exports.apply 是函数
+  ok  exports.inject 里带 slots
+  ok  dsh-remember 槽已退役（不再注册）
+  ok  apply 只注册一个槽（识海，唯一入口）
+  ok  识海槽 order 9.0
+  ok  识海槽 label 是「识海」
+  ok  识海槽组件就是 HubSection
+  ok  formFrom 键集 == EDITABLE 全集 1:1（64 键，无缺无凭空；R1D-08 已修，留证钉撤回）
+  ok  formToPatch 键集与 formFrom 1:1（保存不打折不增税，== EDITABLE 全集）
+  ok  formFrom: enabled
+  ok  formFrom: targetRoot
+  ok  formFrom: 数字变字符串
+  ok  formToPatch: 基础键
+  ok  formToPatch: allowRoots 变数组
+  ok  numOrClear: 清空数字 = 回默认
+  ok  formFrom: 瀑流三键
+  ok  formToPatch: 瀑流能关、顺序字数能改
+  ok  formFrom: 执受四键
+  ok  formFrom: 同感冷却/全局日帽（C-amend）
+  ok  formToPatch: 同感冷却/全局日帽能改
+  ok  formToPatch: 执受四键能改
+  ok  formFrom: 思量四键
+  ok  formFrom: 缘起链默认开、谁在听默认 off
+  ok  formToPatch: 谁在听能改 hard
+  ok  formFrom: 同伴名键（占位「同伴」，隐私纪律）
+  ok  formFrom: 还没定三键
+  ok  formToPatch: 还没定三键能改、同伴名去空白
+  ok  formFrom: 待众缘生产闸默认开（R1D-08 补读，与 index.js 默认同口径）
+  ok  formToPatch: 待众缘生产闸能关（R1D-08 补写）
+  ok  emptyForm: 待众缘生产闸默认在位（R1D-08）
+  ok  formFrom: 自我层键
+  ok  formFrom: 习惯/好奇上限
+  ok  formFrom: 快层键
+  ok  formFrom: 意图/情绪/叫醒键
+  ok  formToPatch: 路径去空白
+  ok  formToPatch: 会话空着就是空字符串
+  ok  formFrom: denyRoots 一行一个
+  ok  rootsOf: 读出隔离目录
+  ok  toggleRoot: 没勾的路径会加上
+  ok  toggleRoot: 再点一次就取消
+  ok  还没有数据时显示「正在读…」
+  ok  label「记得」零出现（退役；「我记得的」等正文不算）
+  ok  星图 HUD 在首屏（星档案/时间线/悬停说明三锚点；旧「总览」卡退役）
+  ok  健康行：开着一切正常（hudBlock 顶栏口径，原「● 开着」版退役，client.js:1077-1078）
+  ok  版本行用 status.plugin.version + injection.count（顶栏，client.js:1079）
+  ok  账本行：HUD 徽章用 summary.total/alive/sealed + rawLines（client.js:1105-1108）
+  ok  活性行：思量链头时间（fmtWhen 本地时区格式，client.js:1031；id 形态归观测台思量链行）
+  ok  活性行：思量计数（status.narration）
+  ok  活性行：智计数（status.wisdom）
+  ok  活性行：执受今日次数（status.sprout，宿主新字段）
+  ok  活性行：瀑流段挂/关
+  ok  总开关提升到顶栏（hudBlock Switch，原「总开关：账本开着」退役，client.js:1081）
+  ok  星图以组件元素挂载（自有钩子作用域——白屏二修的钉，client.js:1088-1092）且喂到 status.stars
+  ok  总开关复选框在顶栏（首个 checkbox，checked 随 form.enabled，client.js:1081/211-218）
+  ok  「自检」在顶栏（原「测一下：读写通不通」退役，client.js:1083）
+  ok  深观层默认隐入背景（showPrivate=false，提示文案不出现，client.js:1113-1115）
+  ok  五组齐：组一 身心之间
+  ok  五组齐：组二 感
+  ok  五组齐：组三 记
+  ok  五组齐：组四 我与思
+  ok  五组齐：组五 界
+  ok  组一組头白话
+  ok  组二组头白话
+  ok  组三组头白话
+  ok  组四组头白话
+  ok  组五组头白话
+  ok  组一：执受 toggle hint
+  ok  组一：染色门浓度线 hint
+  ok  组一：同感冷却 hint（C-amend）
+  ok  组一：全局日帽 hint（C-amend）
+  ok  组四：思量 toggle hint
+  ok  组四：同伴名/还没定 新键表单行在场
+  ok  组三：瀑流 toggle hint
+  ok  组三：待众缘生产闸开关行在场（R1D-08）
+  ok  组三：缘起链 hint
+  ok  组五：谁在听三选一（off）
+  ok  组五：谁在听三选一（hard）
+  ok  组一默认收（初始全收，星图 HUD 是首屏）
+  ok  组二默认收
+  ok  组三默认收（初始全收，星图 HUD 是首屏）
+  ok  组四默认收
+  ok  组五默认收
+  ok  观测台收着的时候卡片不渲染
+  ok  观测台：思量链行
+  ok  观测台：思量链带链长
+  ok  观测台：智行带 latest.seedId
+  ok  观测台：执受行今日/累计（status.sprout）
+  ok  观测台：习惯卡还在
+  ok  观测台：快层卡还在
+  ok  观测台：意图卡还在
+  ok  观测台：情绪卡还在
+  ok  观测台：叫醒卡还在
+  ok  账本健康时不亮红灯
+  ok  账本损坏时总览亮红灯
+  ok  hubPills: 记忆灯看账本条数
+node :   !!  hubPills: 四盏灯（R11 批 F 二批：家族心跳徽章入列）
+所在位置 行:1 字符: 129
++ ... ew($false); node 'E:\大肥鱼\shihai\dsh-remember\tools\smoke-client.mjs'  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (  !!  hubPills: 四盏灯（R11 批 F 二批：家族心跳徽章入列）:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  ok  hubPills: 桥灯看 running
+  ok  hubPills: 503 过渡期=器官在宿主侧跑（R11 换轴注记），不连坐
+  !!  hubPills: 家族灯看监督器心跳（children 逐件）
+  ok  hubPills: 什么都没有=正在读（诚实化，没读到≠没起来）
+  ok  hubPills: 超时=在跑响应慢（不冤枉插件）
+  ok  hubPills: ok:false=没起来（三分支之 ok:false）
+  ok  hubRows: 密钥和复杂值不搬进来（HUB_SENSITIVE 不回显）
+  ok  hubRows: overrides 里改过的标记「已改」
+  ok  hubFormFrom: 列表摊平成逗号串
+  ok  hubPatch: 布尔翻转收进 patch
+  ok  hubPatch: 顿号拆回去
+  ok  hubPatch: 原样表单 = 空 patch（改哪存哪）
+  ok  识海标题（唯一入口）
+  ok  状态灯行（5 秒纪律）
+  ok  身体的灯 503 过渡期如实给原因（R11 换轴注记）
+  ok  桥/身的总开关块还在（bridge/body 部分不动）
+  ok  身体的总开关是 topUpEnabled
+  !!  识海整页里记得段的总览在场（合并完成；顶栏健康锚点证内嵌段真渲染）
+  ok  识海整页里五组在场
+  ok  旧「识海总控」标题退役
+  ok  HUB_MASTER 的 remember 键映射退役（单一事实源）
+  !!  整页渲染不缺数据（不早退：既不在读也没连不上）
+  ok  灯轮询带 8 秒超时（AbortSignal.timeout(8000)，旧 4 秒退役）
+  ok  灯 5 秒自刷（setInterval(poll, 5000)）
+  ok  记得段 5 秒自刷（setInterval(load, 5000)）
+  ok  CustomEvent 保存流还在（改哪存哪同步）
+  ok  密钥不回显的口径还在
+  ok  order 9.6 的注册代码已删除
+
+4 项没过
