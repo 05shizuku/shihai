@@ -65,6 +65,9 @@ import {
   readMoodEvents,
   resolveDshHome,
 } from './lib/store.js'
+// 识海统一化 M3（sea-unified-design.md §2.1）：注入装配、隔离判定底座、统一配置与生命周期灯
+// 收编到基座——身体/记忆/主动共用同一套语义（判定单实现，不再各持一份同源拷贝）。
+import { createInjection, loadSeaConfig, scopeOk as seaScopeOk, sharedSeaBase } from '../core/sea-base.mjs'
 
 export const name = 'dsh-body'
 
@@ -79,10 +82,17 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
 const VERSION = String(PKG?.version ?? '0.0.0')
 
+// 识海统一化（M3，sea-unified-design.md §2.2）：统一配置住 DSH 家根——识海全局三器官共用，
+// 不在身体自己的数据目录里。文件不存在 = 统一配置未启用，行为与 M2 之前逐字同。
+const SEA_CONFIG_FILE = join(resolveDshHome(), 'sea-config.json')
+
 /** 配置重新读取的最小间隔（毫秒）—— 改 config.json 后最多 2 秒生效 */
 const REFRESH_MS = 2000
 
 export const DEFAULTS = {
+  /** 器官总开关（M3 统一化：organs.body.enabled 的映射键；缺省 true = 行为零变化）。
+   *  false = 身体整个不挂（onCreated 直接不进），lifecycle 灯显示 disabled。 */
+  enabled: true,
   /** 心跳间隔（毫秒）。5 分钟足够，一天也才 288 次。**只在 apply 时读一次** */
   tickMs: 300000,
   /** 状态目录；留空 = <DSH_HOME>/.dsh-body。**只在 apply 时读一次** */
@@ -222,10 +232,36 @@ export function apply(ctx, baseConfig = {}) {
   let targetCache = null
   let targetAt = 0
 
+  /** 统一配置的合并层（M3）：sea-config.json 存在即接管 isolation 三把钥匙、sessions 会话目标
+   *  （三器官共用同一份 targetSessionIds——统一化的核心收益）与 organs.body 私有键。
+   *  热读窗口与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的 loadSeaConfig 负责。
+   *  文件不存在 = 这层不存在（行为与 M2 之前逐字同）。 */
+  const seaCache = { at: 0, value: null }
+  function seaOverrides(now = Date.now()) {
+    const { cfg, fromDisk } = loadSeaConfig(SEA_CONFIG_FILE, { log, now, cache: seaCache })
+    if (!fromDisk) return null
+    const organ = cfg.organs?.body && typeof cfg.organs.body === 'object' ? cfg.organs.body : {}
+    const out = {}
+    out.allowRoots = cfg.sea.isolation.allowRoots
+    out.denyRoots = cfg.sea.isolation.denyRoots
+    out.targetRoot = cfg.sea.isolation.targetRoot
+    const ids = cfg.sea.sessions.targetSessionIds
+    if (ids.length) out.targetSessionIds = ids // 空表不覆盖（旧配置/兜底 fishHome 语义保留）
+    for (const [k, v] of Object.entries(organ)) {
+      if (k === 'enabled') {
+        out.enabled = v !== false // 身体没有旧的总开关键——统一配置 enabled 是它的第一次现身，恒生效
+        continue
+      }
+      if (k in DEFAULTS) out[k] = v
+    }
+    return out
+  }
+
   function getCfg(force = false) {
     const now = Date.now()
     if (force || !cfgCache || now - cfgAt > REFRESH_MS) {
-      cfgCache = mergeConfig(DEFAULTS, baseConfig, loadOverrides(dataDir))
+      const sea = seaOverrides(now)
+      cfgCache = mergeConfig(DEFAULTS, baseConfig, loadOverrides(dataDir), sea ?? {})
       cfgAt = now
     }
     return cfgCache
@@ -259,7 +295,9 @@ export function apply(ctx, baseConfig = {}) {
     if (!cwd) return false
     const allow = Array.isArray(getCfg().allowRoots) ? getCfg().allowRoots.filter(Boolean) : []
     const roots = allow.length ? allow : t.root ? [t.root] : []
-    return roots.some((r) => isUnder(cwd, r))
+    if (!roots.length) return false // 没收窄目标 = 不是她的（身体只挂给她；与 sea-base「未收窄放行」不同义）
+    // M3 收编：allow/target 层的判定底座统一走基座（allow 白名单优先、target 兜底——同源同语义）。
+    return seaScopeOk(cwd, { allowRoots: allow, targetRoot: t.root }).ok
   }
 
   /** 黑名单：命中就隔离，cwd 拿不到时宁可不挂（先隔离、后放行）。 */
@@ -268,7 +306,8 @@ export function apply(ctx, baseConfig = {}) {
     if (!Array.isArray(roots) || !roots.length) return false
     const cwd = cwdOf(agent)
     if (!cwd) return true
-    return roots.some((r) => isUnder(cwd, r))
+    // M3 收编：deny 层的判定底座统一走基座（isUnder 收口版路径归一——大小写/正反斜杠都认）。
+    return !seaScopeOk(cwd, { denyRoots: roots }).ok
   }
 
   function paths() {
@@ -285,6 +324,16 @@ export function apply(ctx, baseConfig = {}) {
   {
     const t = getTargets(true)
     log(`启动：状态 ${join(dataDir, 'state.json')}；只挂给她 → root=${t.root || '(未配置)'} ids=${t.ids.join(',') || '(无)'}（applyToAll=${getCfg().applyToAll}）`)
+  }
+
+  // M3：把「身体」这盏灯点在共享基座上（sharedSeaBase 模块级单例——三盏灯同屋，M2 记忆已点，
+  // M4 主动随后；health() 一次看全，M5 的 sea/status 读它）。尽力而为：灯没点上不拦身体。
+  try {
+    const sea = sharedSeaBase({ configFile: SEA_CONFIG_FILE, log })
+    sea.lifecycle.register('body', { enabled: getCfg().enabled !== false })
+    void sea.lifecycle.start('body')
+  } catch {
+    /* 基座没点上也别拦身体 */
   }
 
   // 单例闸（批 D4）：新实例总是接管 instance.lock；旧实例的下一拍 tick 读到锁换了主人
@@ -678,6 +727,7 @@ export function apply(ctx, baseConfig = {}) {
     try {
       if (!agent || attached.has(agent)) return
       const cfg = getCfg(true)
+      if (cfg.enabled === false) return // M3：统一配置 organs.body.enabled=false = 身体整个不挂
       const denied = deniedRoots(agent)
       const hit = !denied && isTarget(agent)
       log(`会话开始：session=${sessionIdOf(agent) || '?'} cwd=${cwdOf(agent) || '?'} → ${denied ? '被隔离（denyRoots）' : hit ? '是她的' : '不是她的，跳过'}`)
@@ -688,30 +738,22 @@ export function apply(ctx, baseConfig = {}) {
         log('宿主的 agent.ctx 上没有 systemPrompt.section，身体段没挂上')
         return
       }
-      const dispose = sp.section({
-        name: cfg.sectionName,
-        order: cfg.sectionOrder,
-        text: () => currentBodyText(agent),
-      })
+      // M3 收编：两段直挂收编到基座装配器（调用序=登记序与现行一致；already-registered
+      // 残影从容错——现行直挂没这层，重载窗口炸过的话从此不炸；off 收集形状不变）
+      const seaInjection = createInjection({ log })
+      seaInjection.add(cfg.sectionName, cfg.sectionOrder, () => currentBodyText(agent))
       // 第二段：【刚刚】—— 秒级发生的事，别只闪一下
-      let disposeFast = null
       if (cfg.fastEnabled !== false) {
-        disposeFast = sp.section({
-          name: cfg.fastSectionName || 'dsh-body:fast',
-          order: cfg.fastSectionOrder ?? 8750,
-          text: () => currentFastText(agent),
-        })
+        seaInjection.add(cfg.fastSectionName || 'dsh-body:fast', cfg.fastSectionOrder ?? 8750, () => currentFastText(agent))
       }
+      const offs = seaInjection.attach(sp)
       attached.set(agent, () => {
-        try {
-          dispose()
-        } catch {
-          /* 已经拆了 */
-        }
-        try {
-          disposeFast?.()
-        } catch {
-          /* 已经拆了 */
+        for (const off of offs) {
+          try {
+            off()
+          } catch {
+            /* 已经拆了 */
+          }
         }
       })
       const attachKey = sessionIdOf(agent) || `anon-${attachedSessions.size + 1}` // R2（R1C-26）：anon 键随 agent 记入 WeakMap，dispose 按原键回收

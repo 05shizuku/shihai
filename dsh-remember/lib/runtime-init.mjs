@@ -117,9 +117,10 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', seaC
    *  独立热读窗口（REFRESH_MS 同源 2s）与 config.json 的互不干扰；坏盘粘读 + log 由 sea-base 的
    *  loadSeaConfig 负责（ADR-0007 同款病根堵在读口）。没传 seaConfigFile = 这层不存在。 */
   const seaCache = { at: 0, value: null }
-  function seaOverrides(now = Date.now()) {
+  function seaOverrides(now = Date.now(), force = false) {
     if (!seaConfigFile) return null
-    const { cfg, fromDisk } = loadSeaConfig(seaConfigFile, { log, now, cache: seaCache })
+    // force（设置页写后/测试显式拍）绕过统一配置自己的热读窗口，直读盘
+    const { cfg, fromDisk } = loadSeaConfig(seaConfigFile, { log, now, cache: force ? null : seaCache })
     if (!fromDisk) return null // 文件不存在 = 统一配置未启用，行为与 M1 之前逐字同
     const organ = isObj(cfg.organs?.[organName]) ? cfg.organs[organName] : {}
     const out = {}
@@ -127,6 +128,9 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', seaC
     out.allowRoots = cfg.sea.isolation.allowRoots
     out.denyRoots = cfg.sea.isolation.denyRoots
     out.targetRoot = cfg.sea.isolation.targetRoot
+    // sessions：会话目标三器官共用一份（§2.2）；器官默认表不认识这个键就不硬塞（sanitizeCfg 会留表外键）
+    const ids = cfg.sea.sessions.targetSessionIds
+    if (ids.length && 'targetSessionIds' in defaults) out.targetSessionIds = ids
     // 器官私有键：只收默认值表里认识的键（不认识的留给 M6 迁移检查），enabled 缺省不覆盖
     for (const [k, v] of Object.entries(organ)) {
       if (k === 'enabled') {
@@ -142,7 +146,7 @@ export function createRuntimeInit({ defaults, book = null, configFile = '', seaC
     const now = Date.now()
     if (!force && cfgCache.value && now - cfgCache.at < REFRESH_MS) return cfgCache.value
     const overrides = loadOverridesLogged()
-    const sea = seaOverrides(now)
+    const sea = seaOverrides(now, force)
     const merged = sanitizeCfg({ ...defaults, ...(isObj(baseConfig) ? baseConfig : {}), ...(isObj(overrides) ? overrides : {}), ...(isObj(sea) ? sea : {}) }, defaults)
     if (book) merged.dataDir = book.dataDir // apply 期定值：config.json 改不动（与旧闭包 merged.dataDir = dataDir 同义）
     cfgCache = { at: now, value: merged }
