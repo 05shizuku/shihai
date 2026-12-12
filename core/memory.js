@@ -708,6 +708,15 @@ export function renderSelfSection(nodes, { now = Date.now(), maxChars = 400, tit
   if (!list.length) return ''
   const head = `【${title}】`
   const lines = list.map((n) => `· ${slotLabel(n.slot)}：${n.text}`)
+  // 锚的年检软提醒（2026-12-12 固化修正 b-soft）：锚挂满一年，行尾问一声三年问还认不认。
+  // 只提醒不强制——换不换锚仍是「先让她点头」的那些规矩；读时算，零行为变更。
+  const anchorAged = list.filter(
+    (n) => n.anchor && (now - (Number(n.at) || 0)) > 365 * 24 * 3600 * 1000,
+  )
+  for (const n of anchorAged) {
+    const days = Math.floor((now - (Number(n.at) || 0)) / (24 * 3600 * 1000))
+    lines.push(`（锚「${slotLabel(n.slot)}」挂了 ${days} 天——三年问回头答一答，还认就让它继续站着）`)
+  }
   // 淡了留声（whale-card P0-3）：还在分量线上、但快淡没了的那几条，说一声——
   // 不是删了，是最近没怎么想起。问得具体还能捞回来。
   const fading = fadingSelfNodes(nodes, now)
@@ -765,12 +774,17 @@ export function renderYesterdayStream({ nodes = [], echoTimes = new Map(), vikar
   return clipSection('【昨日之流】', parts.join('；') + '。', Math.max(80, maxChars))
 }
 
-export function renderUnsettledSection(nodes, { now = Date.now(), maxChars = 240, title = '还没定的' } = {}) {
+export function renderUnsettledSection(
+  nodes,
+  { now = Date.now(), maxChars = 240, title = '还没定的', show = 3 } = {},
+) {
   const list = unsettledNodes(nodes, now)
   if (!list.length) return ''
   const head = `【${title}】`
-  const lines = [`· ${list[0].text}`]
-  if (list.length > 1) lines.push(`（还有 ${list.length - 1} 条没定的，沉在账本里）`)
+  // 2026-12-12 固化修正 c（Amikar 决定）：晒 1→3 条——新认知要多见光才顶得动旧化石。
+  // 展示条数走 show 参数；溢出的照旧数个数，不装没有。
+  const lines = list.slice(0, show).map((n) => `· ${n.text}`)
+  if (list.length > show) lines.push(`（还有 ${list.length - show} 条没定的，沉在账本里）`)
   return clipSection(head, lines.join('\n'), maxChars)
 }
 

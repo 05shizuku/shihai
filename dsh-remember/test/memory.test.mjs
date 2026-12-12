@@ -1057,19 +1057,29 @@ test('renderSelfSection：doubt/open 不进【我】段 + 尾注「我最近没�
   assert.ok(!quiet.includes('我最近没怎么想起'), '没有快淡没的就不出尾注')
 })
 
-test('renderUnsettledSection（饭桶②）：固定晒一条，剩下的数个数', () => {
+test('renderUnsettledSection（饭桶②）：晒至多三条，剩下的数个数（2026-12-12 固化修正 c）', () => {
   const doubt = makeNode({ text: '也许我也喜欢热闹', kind: 'self', slot: 'doubt', weight: 0.4, changes: '记' }, NOW)
   const open = makeNode({ text: 'HMR 根因没结', kind: 'open', weight: 0.7 }, NOW)
-  const sec = renderUnsettledSection([doubt, open], { now: NOW, maxChars: 240 })
+  const sec = renderUnsettledSection([doubt, open], { now: NOW, maxChars: 600 })
   assert.ok(sec.includes('还没定的'), '段头')
-  assert.ok(sec.includes('HMR 根因没结'), '晒分量最重的一条')
-  assert.ok(sec.includes('还有 1 条没定的'), '剩下数个数')
-  assert.ok(!sec.includes('也许我也喜欢热闹'), '只晒一条，不全倒出来')
+  assert.ok(sec.includes('HMR 根因没结'), '分量最重的照晒')
+  assert.ok(sec.includes('也许我也喜欢热闹'), '新认知要多见光：两条都晒（固化修正 c）')
+  assert.ok(!sec.includes('沉在账本里'), '两条都在 show=3 内，不用尾注')
   const single = renderUnsettledSection([open], { now: NOW, maxChars: 240 })
   assert.ok(single.includes('HMR 根因没结'))
   assert.ok(!single.includes('沉在账本里'), '只有一条不用尾注')
   const fact = makeNode({ text: '普通记忆', kind: 'fact', weight: 0.7, changes: '记' }, NOW)
   assert.equal(renderUnsettledSection([fact], { now: NOW, maxChars: 240 }), '', '没有 doubt/open 的账本不出段')
+  const many = [
+    makeNode({ text: '没定一', kind: 'open', weight: 0.7 }, NOW),
+    makeNode({ text: '没定二', kind: 'open', weight: 0.6 }, NOW),
+    makeNode({ text: '没定三', kind: 'open', weight: 0.5 }, NOW),
+    makeNode({ text: '没定四', kind: 'open', weight: 0.4 }, NOW),
+  ]
+  const sec3 = renderUnsettledSection(many, { now: NOW, maxChars: 900 })
+  assert.ok(sec3.includes('没定一') && sec3.includes('没定二') && sec3.includes('没定三'), '前三条照晒')
+  assert.ok(!sec3.includes('没定四'), '第四条起数个数')
+  assert.ok(sec3.includes('还有 1 条没定的'), '溢出尾注')
 })
 
 test('supersedeSelf（P0-2）：退下的 id 记进新条的 replaces（回滚栈）', () => {
