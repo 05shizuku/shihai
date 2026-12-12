@@ -1853,6 +1853,86 @@ window.__ModuleLoader__.load({
         )
       })
 
+      // ===== 识海 Sea · 总控（2026-12-12，猫猫：设置页也要看到统一化）：三盏灯 + 统一设置 =====
+      // 三盏灯直接用 poll 的 res（三份 /status）；统一配置单次拉取 /sea/config，编辑走 POST /sea/config。
+      // 没起来不报错（既有 UX 规矩）：读不到就说「读取中或没起来」，灯灰着说真话。
+      const [seaCfg, setSeaCfg] = useState(null)
+      const [seaNote, setSeaNote] = useState('')
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const r = await fetch('/dsh-remember/sea/config', { headers: { accept: 'application/json' } })
+            if (!r.ok) return
+            const j = await r.json()
+            if (alive) setSeaCfg(j?.sea ?? j)
+          } catch { /* 没起来不报错 */ }
+        })()
+        return () => { alive = false }
+      }, [])
+      const saveSea = useCallback(async () => {
+        try {
+          const targets = (document.getElementById('sea-targets')?.value ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
+          const deny = (document.getElementById('sea-deny')?.value ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
+          const r = await fetch('/dsh-remember/sea/config', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({ sessions: { targetSessionIds: targets }, isolation: { denyRoots: deny } }),
+          })
+          const j = await r.json().catch(() => ({}))
+          if (!r.ok && !j?.rejected) throw new Error(j?.error || `HTTP ${r.status}`)
+          setSeaNote(j?.rejected ? `没改成：${j.why ?? j.rejected}` : '已保存 ✓')
+        } catch (e) { setSeaNote(`没改成：${e?.message ?? e}`) }
+      }, [])
+      const seaLamp = (key, label) => {
+        const t = res?.[key]
+        const ok = Boolean(t?.j && !t?.error)
+        return h('span', {
+          key: `sea-${key}`,
+          style: {
+            display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 9px', borderRadius: 999,
+            border: '1px solid rgba(108,92,231,.35)', fontSize: 11, marginRight: 6,
+            background: 'rgba(108,92,231,.08)',
+          },
+        },
+          h('span', { style: { width: 7, height: 7, borderRadius: 999, background: ok ? '#39d98a' : 'rgba(255,255,255,.3)' } }),
+          `${label} ${ok ? '●' : '○ 没起来'}`,
+        )
+      }
+      const seaCard = h('div', { className: 'shihai-card', style: { marginBottom: 10 } },
+        h('div', { className: 'shihai-row' },
+          h('span', { style: { fontSize: 14.5, fontWeight: 600 } }, '识海 Sea · 总控'),
+          h('span', { className: 'shihai-meta' }, '三盏灯，跟状态灯一起 5 秒自刷'),
+        ),
+        h('div', { className: 'shihai-row', style: { marginTop: 6 } },
+          seaLamp('body', '身体'),
+          seaLamp('remember', '记忆'),
+          seaLamp('reach', '主动'),
+        ),
+        seaCfg
+          ? h('details', { className: 'diag' },
+            h('summary', null, '统一设置（会话目标 / 隔离规则）'),
+            h('div', { className: 'din' },
+              h('div', { className: 'shihai-meta' }, `统一配置 v${seaCfg.version ?? '?'} · ${seaCfg.exists ? 'sea-config.json 已接管' : '出厂配置（未启用）'}`),
+              h('div', { className: 'shihai-meta', style: { marginTop: 4 } }, '会话目标（每行一个会话 id）：'),
+              h('textarea', {
+                id: 'sea-targets', rows: 2, defaultValue: (seaCfg.sessions?.targetSessionIds ?? []).join('\n'),
+                style: { width: '100%', fontSize: 11, background: 'rgba(7,11,24,.7)', color: 'var(--ink)', border: '1px solid rgba(108,92,231,.35)', borderRadius: 8, padding: '4px 8px' },
+              }),
+              h('div', { className: 'shihai-meta', style: { marginTop: 4 } }, '隔离规则 denyRoots（每行一个路径）：'),
+              h('textarea', {
+                id: 'sea-deny', rows: 3, defaultValue: (seaCfg.isolation?.denyRoots ?? []).join('\n'),
+                style: { width: '100%', fontSize: 11, background: 'rgba(7,11,24,.7)', color: 'var(--ink)', border: '1px solid rgba(108,92,231,.35)', borderRadius: 8, padding: '4px 8px' },
+              }),
+              h('div', { className: 'shihai-row', style: { marginTop: 6 } },
+                h('button', { className: 'shihai-btn', onClick: saveSea }, '保存统一配置'),
+                seaNote ? h('span', { className: 'shihai-meta' }, seaNote) : null,
+              ),
+            ),
+          )
+          : h('span', { className: 'shihai-meta' }, '统一配置读取中或没起来（不报错）'),
+      )
+
       return h('div', { className: 'shihai' },
         ShihaiStyle(),
         h('div', null,
@@ -1867,6 +1947,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'shihai-meta' }, '整页星海——身体条、时间线、日志都在那边，右上角关闭'),
           ),
         ),
+        seaCard,
         pillRow,
         ...blocks,
         RememberSection({ bodyJ: res.body?.j }),
