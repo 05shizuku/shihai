@@ -147,6 +147,7 @@ import { createStatusCommands } from './commands/status.mjs' // 批 A：情绪�
 // 机器与账本的分界（evolution-engine-spec.md）：进插件的是器官和循环；
 // 提案的内容、习惯、身份从各家账本里长出来——机器给容量，账本长内容。
 import { createAuditCommands } from './commands/audit.mjs'
+import { createEvolutionCommands } from './commands/evolution.mjs'
 
 // 批③（账本协议迁移，docs/g1-batch3-book-skeleton.md）：协议函数与 Book 工厂住在
 // core/protocol —— 闭包状态装进 book，协议函数统一收 book 首参。pullFast/pullIntent
@@ -2277,6 +2278,13 @@ export function apply(ctx, baseConfig = {}) {
         log(`账本审计没跑成：${String(err?.message ?? err).slice(0, 200)}`)
       }
     }
+    if (c.evolutionEnabled !== false && evolutionCommands.evolutionDue(t)) {
+      try {
+        evolutionCommands.runEvolutionCycle()
+      } catch (err) {
+        log(`进化循环没跑成：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
   }
 
   /**
@@ -2573,6 +2581,15 @@ export function apply(ctx, baseConfig = {}) {
   const rememberCommands = createRememberCommands({ book, log, cfg: getCfg, ledger: ledgerCommands, emo: emotionCommands })
   // 器官①账本审计（feature/native-ledger-tools）：报告落 <dataDir>/audit.json，账本一字不动。
   const auditCommands = createAuditCommands({ book, log, cfg: getCfg })
+  // 器官②进化循环：流程骨架（聚类/证据门槛/一次一条），提案内容从账本里现抄；
+  // 探针报告（器官③）接上后作为一等输入进候选——先以 null 接线，器官③落地即通。
+  const evolutionCommands = createEvolutionCommands({
+    book,
+    log,
+    cfg: getCfg,
+    probeLast: () => null,
+    toolNames: TOOL_NAMES,
+  })
   // R4 批 C：九工具的 execute 面注入（规格住模块级 toolSpecs——schema/description/output 逐字不变，
   //  inline 与 service 双模式共用一份规格；scopeOk/agent 概念留在壳，回执逐字不变）。
   const [rememberTool, recallTool, forgetTool, listTool, emotionStateTool, emotionTuneTool, vikarmaTool, narrateTool, transformTool] = toolSpecs({
@@ -2945,6 +2962,22 @@ export function apply(ctx, baseConfig = {}) {
             return
           }
           send(res, 200, { ok: true, report: auditCommands.runAudit() })
+        }),
+      ],
+      // 器官②进化循环：GET = 上一个周期；POST = 现在跑一个周期（提案只输出不自动应用）。
+      [
+        '/evolution',
+        guarded(async (req, res) => {
+          const method = String(req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            send(res, 200, { ok: true, ...evolutionCommands.lastEvolution() })
+            return
+          }
+          if (method !== 'POST') {
+            send(res, 405, { ok: false, error: '只收 GET / POST' })
+            return
+          }
+          send(res, 200, { ok: true, report: evolutionCommands.runEvolutionCycle() })
         }),
       ],
     ]

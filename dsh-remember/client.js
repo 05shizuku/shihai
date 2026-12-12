@@ -694,6 +694,9 @@ window.__ModuleLoader__.load({
         // 器官①账本审计（feature/native-ledger-tools）：开关与周期（天，0 = 只手动）
         auditEnabled: cfg.auditEnabled !== false,
         auditSchedule: String(cfg.auditSchedule ?? '7'),
+        // 器官②进化循环：开关与周期（天，0 = 只手动）
+        evolutionEnabled: cfg.evolutionEnabled !== false,
+        evolutionSchedule: String(cfg.evolutionSchedule ?? '7'),
         debug: Boolean(cfg.debug),
       }
     }
@@ -765,6 +768,9 @@ window.__ModuleLoader__.load({
         // 器官①账本审计（feature/native-ledger-tools）：保存不打折（与 EDITABLE 1:1）
         auditEnabled: Boolean(form?.auditEnabled),
         auditSchedule: numOrClear(form?.auditSchedule),
+        // 器官②进化循环：保存不打折（与 EDITABLE 1:1）
+        evolutionEnabled: Boolean(form?.evolutionEnabled),
+        evolutionSchedule: numOrClear(form?.evolutionSchedule),
         debug: Boolean(form?.debug),
       }
     }

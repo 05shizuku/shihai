@@ -109,6 +109,10 @@ export const EDITABLE = {
   auditEnabled: 'boolean',
   /** 审计周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/audit） */
   auditSchedule: 'number',
+  /** 器官②进化循环：周期反思 → 提案（一次最多 1 条，只提案不应用） */
+  evolutionEnabled: 'boolean',
+  /** 进化周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/evolution） */
+  evolutionSchedule: 'number',
   debug: 'boolean',
 }
 
@@ -184,6 +188,7 @@ function inRange(key, value) {
     emotionMaxChars: [80, 2000],
     // 器官拍子的周期都以「天」计：0 = 只手动，30 天封顶（再长就不叫周期了）
     auditSchedule: [0, 30],
+    evolutionSchedule: [0, 30],
   }
   const rule = rules[key]
   if (!rule) return { ok: true, value }
