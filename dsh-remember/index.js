@@ -148,6 +148,7 @@ import { createStatusCommands } from './commands/status.mjs' // 批 A：情绪�
 // 提案的内容、习惯、身份从各家账本里长出来——机器给容量，账本长内容。
 import { createAuditCommands } from './commands/audit.mjs'
 import { createEvolutionCommands } from './commands/evolution.mjs'
+import { createProbeCommands } from './commands/probe.mjs'
 
 // 批③（账本协议迁移，docs/g1-batch3-book-skeleton.md）：协议函数与 Book 工厂住在
 // core/protocol —— 闭包状态装进 book，协议函数统一收 book 首参。pullFast/pullIntent
@@ -308,6 +309,14 @@ export const DEFAULTS = {
   auditEnabled: true,
   /** 审计周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/audit），7 = 每周 */
   auditSchedule: 7,
+  /** 进化循环（器官②）：流程骨架（聚类/证据门槛/一次一条），提案只输出不自动应用 */
+  evolutionEnabled: true,
+  /** 进化周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/evolution），7 = 每周 */
+  evolutionSchedule: 7,
+  /** naive-user 探针（器官③）：用最懒路径走一遍承诺清单——只测不改 */
+  probeEnabled: true,
+  /** 探针周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/probe），7 = 每周 */
+  probeSchedule: 7,
   /** 把每次挂载写进日志（排查用） */
   debug: false,
 }
@@ -2285,6 +2294,15 @@ export function apply(ctx, baseConfig = {}) {
         log(`进化循环没跑成：${String(err?.message ?? err).slice(0, 200)}`)
       }
     }
+    // 器官③排在②之后（spec 第三相：每周期在审计、进化之后跑）：这一轮的失配喂给下一轮的②，
+    // ②的 tool 提案又交给下一轮③复核——顺序一换，「下轮探针复核」就永远看不到新报告。
+    if (c.probeEnabled !== false && probeCommands.probeDue(t)) {
+      try {
+        probeCommands.runProbe()
+      } catch (err) {
+        log(`naive-user 探针没跑成：${String(err?.message ?? err).slice(0, 200)}`)
+      }
+    }
   }
 
   /**
@@ -2581,13 +2599,16 @@ export function apply(ctx, baseConfig = {}) {
   const rememberCommands = createRememberCommands({ book, log, cfg: getCfg, ledger: ledgerCommands, emo: emotionCommands })
   // 器官①账本审计（feature/native-ledger-tools）：报告落 <dataDir>/audit.json，账本一字不动。
   const auditCommands = createAuditCommands({ book, log, cfg: getCfg })
+  // 器官③ naive-user 探针：承诺清单真跑在临时账本里，只测不改；报告落 <dataDir>/probe.json。
+  // 先建它——器官②要把「上一次的探针报告」当一等输入（失配 → tool 类候选）。
+  const probeCommands = createProbeCommands({ book, log, cfg: getCfg })
   // 器官②进化循环：流程骨架（聚类/证据门槛/一次一条），提案内容从账本里现抄；
-  // 探针报告（器官③）接上后作为一等输入进候选——先以 null 接线，器官③落地即通。
+  // 探针报告（器官③）接上后作为一等输入进候选。
   const evolutionCommands = createEvolutionCommands({
     book,
     log,
     cfg: getCfg,
-    probeLast: () => null,
+    probeLast: () => probeCommands.lastProbe().report,
     toolNames: TOOL_NAMES,
   })
   // R4 批 C：九工具的 execute 面注入（规格住模块级 toolSpecs——schema/description/output 逐字不变，
@@ -2978,6 +2999,22 @@ export function apply(ctx, baseConfig = {}) {
             return
           }
           send(res, 200, { ok: true, report: evolutionCommands.runEvolutionCycle() })
+        }),
+      ],
+      // 器官③ naive-user 探针：GET = 上一次的报告；POST = 现在跑一轮（只测不改，账本一字不动）。
+      [
+        '/probe',
+        guarded(async (req, res) => {
+          const method = String(req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            send(res, 200, { ok: true, ...probeCommands.lastProbe() })
+            return
+          }
+          if (method !== 'POST') {
+            send(res, 405, { ok: false, error: '只收 GET / POST' })
+            return
+          }
+          send(res, 200, { ok: true, report: probeCommands.runProbe() })
         }),
       ],
     ]

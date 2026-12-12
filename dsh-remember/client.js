@@ -697,6 +697,9 @@ window.__ModuleLoader__.load({
         // 器官②进化循环：开关与周期（天，0 = 只手动）
         evolutionEnabled: cfg.evolutionEnabled !== false,
         evolutionSchedule: String(cfg.evolutionSchedule ?? '7'),
+        // 器官③ naive-user 探针：开关与周期（天，0 = 只手动）——只测不改
+        probeEnabled: cfg.probeEnabled !== false,
+        probeSchedule: String(cfg.probeSchedule ?? '7'),
         debug: Boolean(cfg.debug),
       }
     }
@@ -771,6 +774,9 @@ window.__ModuleLoader__.load({
         // 器官②进化循环：保存不打折（与 EDITABLE 1:1）
         evolutionEnabled: Boolean(form?.evolutionEnabled),
         evolutionSchedule: numOrClear(form?.evolutionSchedule),
+        // 器官③ naive-user 探针：保存不打折（与 EDITABLE 1:1）
+        probeEnabled: Boolean(form?.probeEnabled),
+        probeSchedule: numOrClear(form?.probeSchedule),
         debug: Boolean(form?.debug),
       }
     }

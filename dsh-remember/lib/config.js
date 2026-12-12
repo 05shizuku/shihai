@@ -113,6 +113,10 @@ export const EDITABLE = {
   evolutionEnabled: 'boolean',
   /** 进化周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/evolution） */
   evolutionSchedule: 'number',
+  /** 器官③ naive-user 探针：用最懒路径走一遍承诺清单——只测不改 */
+  probeEnabled: 'boolean',
+  /** 探针周期（天）：0 = 只手动（HTTP 面 POST /dsh-remember/probe） */
+  probeSchedule: 'number',
   debug: 'boolean',
 }
 
