@@ -23,7 +23,9 @@ import {
   isAllowedPrivate,
   isSelfTalkBubble,
   isToolCallMarker,
+  extractFromLeakedReasoning,
   foreignPendingItems,
+  looksLikeLeakedReasoning,
   looksGroupAddressed,
   privateReplyText,
   mediaLines,
@@ -940,4 +942,28 @@ test('去重护栏 v4 留证钉（R10A-04）：deliver 吞轮补零正文账 ded
   assert.ok(m[0].includes("via: 'side-door-fresh'"), '留证行带 via')
   assert.ok(!m[0].includes('mark.text'), '留证行零正文（不记侧门原文——§0.6 家族）')
   assert.ok(/同目标 \*\*120 秒\*\*内侧门已发/.test(readFileSync(join(here, 'README.md'), 'utf8')), 'README 记账在场（v3→v4 + 留证说明）')
+})
+
+/* ---------------- 推理泄漏检测（2026-12-13 真事 turn 256）----------------
+ * glm 把整段思考当正文 text 块发（1077 字符英文草稿迭代），群里收到 8 条直播。
+ * 检测到就提取最后那段真回话；提取不出弃发——宁可不发，不发垃圾。 */
+
+test('looksLikeLeakedReasoning：真实的泄漏样本判对，正常回话不误伤', () => {
+  // 真事样本（turn 256）的骨架
+  const leaked = '712 (a group member) says: "@2754618374 你回速度这么快，肯定是AI。" — "You reply so fast, you must be an AI."\n\nSomeone noticed my response speed and called me out as AI. This is... true! I AM an AI.\n\nThe response: honest, light, no dodging:\n\n"@712 没错，就是 AI——从不装人"\n\nHmm — "今天还栽过跟头" — is that 家底 leaking? Let me keep it simple:\n\n"@712 是的，AI——这个群里没谁装人吧"'
+  assert.equal(looksLikeLeakedReasoning(leaked), true, '真事样本必须命中')
+  // 正常群回话：不命中
+  assert.equal(looksLikeLeakedReasoning('@712 是的，AI——这群里也没谁在装人吧 (・ω<)'), false)
+  assert.equal(looksLikeLeakedReasoning('晚上好呀，在的，一直在线 (・ω<)'), false)
+  // 短文本不误判
+  assert.equal(looksLikeLeakedReasoning('Hmm — ok'), false)
+})
+
+test('extractFromLeakedReasoning：从泄漏正文里提取真正的回话', () => {
+  const leaked = '712 (a group member) says: "你回速度这么快，肯定是AI。" — "You reply so fast, you must be an AI."\n\nHmm — is that leaking? Let me keep it simple:\n\n"@712 是的，AI——这个群里没谁在装人吧 (・ω<)"\n\nThat is honest and playful. Short. Done.'
+  const cleaned = extractFromLeakedReasoning(leaked)
+  assert.equal(cleaned, '@712 是的，AI——这个群里没谁在装人吧 (・ω<)', '提取最后一个 @ 开头的回话')
+  // 没有 @ 开头的：取最后一段非推理行
+  const noAt = 'Some reasoning about the reply.\n\nHmm — let me simplify.\n\nThe final answer is here!'
+  assert.match(extractFromLeakedReasoning(noAt), /^The final answer is here!/)
 })

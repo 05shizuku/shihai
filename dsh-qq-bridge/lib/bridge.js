@@ -766,6 +766,48 @@ export function isToolCallMarker(text) {
   return false
 }
 
+/**
+ * 推理泄漏检测（2026-12-13 真事）：nvidia/glm 偶尔把整段思考过程直接当正文 text 块发
+ * （turn 256：1077 字符的英文草稿迭代进了正文，群里收到 8 条思考直播）。
+ * 特征：引用用户消息开头 + 多处英文推理标记（Hmm—/Let me/Actually—/Short. Done.）。
+ * 检测到就提取最后那段真正的回话；提取不出就弃发（宁可不发，不发垃圾）。
+ */
+export function looksLikeLeakedReasoning(text) {
+  const t = String(text ?? '')
+  if (!t || t.length < 120) return false
+  const marks = [
+    /Hmm\s*[—–-]/,
+    /\bLet me\b/,
+    /\bActually\s*[—–]/,
+    /Short\.\s*Done/,
+    /The response:/,
+    /\bI'll keep it\b/,
+    /per the .{1,30}rule/,
+    /Borderline\./,
+  ]
+  let hits = 0
+  for (const re of marks) if (re.test(t)) hits++
+  return hits >= 2 || (hits >= 1 && /["“][^"”]{20,}["”]\s*[—–]\s*["“]/.test(t))
+}
+
+/** 从泄漏正文里提取真正要发的那句：最后一个 @ 开头的行；否则最后一段非推理行。 */
+export function extractFromLeakedReasoning(text) {
+  const lines = String(text ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
+  const strip = (s) => s.replace(/^["“”]|["“”]$/g, '').trim()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const ln = strip(lines[i])
+    if (/^@\S/.test(ln) && ln.length > 3) return ln
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const ln = strip(lines[i])
+    if (!ln || ln.length < 8) continue
+    if (/^(Hmm|Let|Actually|The response|Short\.|That's|Okay|OK|Borderline)/.test(ln)) continue
+    if (/^["“]/.test(ln)) continue
+    return ln
+  }
+  return ''
+}
+
 /** 我们递进去的那条 user/message 抽出首行文本（认前缀用）。宿主有时给字符串、有时给块数组，都接。 */
 export function userText(message) {
   const c = message && message.content

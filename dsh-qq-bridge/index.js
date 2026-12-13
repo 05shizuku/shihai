@@ -22,6 +22,7 @@ import {
   assistantText,
   atMe,
   clampReply,
+  extractFromLeakedReasoning,
   extractText,
   extractMedia,
   mediaLines,
@@ -33,6 +34,7 @@ import {
   isAllowedGroup,
   isAllowedPrivate,
   isSelfTalkBubble,
+  looksLikeLeakedReasoning,
   isToolCallMarker,
   looksGroupAddressed,
   PROMPT_UNTRUSTED_NOTE,
@@ -2265,6 +2267,17 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           if (isToolCallMarker(text)) {
             // 工具步的标记不是人话（2026-11-08 真事：原样发进了她的私聊）
             log('工具调用标记不当回话（跳过）')
+          } else if (looksLikeLeakedReasoning(text)) {
+            // 推理泄漏（2026-12-13 真事 turn 256：glm 把整段思考当正文发，群里收到 8 条直播）。
+            // 提取最后那段真回话；提取不出就弃发——宁可不发，不发垃圾。
+            const cleaned = extractFromLeakedReasoning(text)
+            log(`推理泄漏检测：${text.length} 字符含思考过程——${cleaned ? `只发提取出的回话（${cleaned.slice(0, 40)}…）` : '提取失败，弃发'}`)
+            if (cleaned) {
+              const entry = turnTexts.get(turn)
+              const list = entry?.texts ?? []
+              list.push(cleaned)
+              turnTexts.set(turn, { texts: list, at: entry?.at ?? Date.now() })
+            }
           } else {
             // R13-E7（桥专项审查 P2-3）：形态 { texts, at }——断流时 turn/end 不来，
             // 心跳 sweepTurnMaps 按登记年龄清扫（正文滞留比挂起 key 更占内存）。
