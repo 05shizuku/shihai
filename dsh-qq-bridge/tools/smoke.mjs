@@ -447,12 +447,18 @@ async function main() {
     })
     ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 5, time: Date.now(), data: { turn: 9, reason: 'completed' } })
     await TICK()
-    // 群回话必须点名（@ 开头）——「会，看到就会应」没点名，一个字不发（2026-11-05 内部小结漏进群的事故）
-    ok(!sent.some((s) => s.action === 'send_group_msg'), '没点名的群回话不发（内部小结漏不进群）')
+    // R13-E7 钉更新（2026-12-13）：v0.11.2 自动补点名（12-10 上线，「评审类长回复四次漏 @，
+    // 纪律救不了结构——桥自己补」）改变了此场景——挂起本身是 @ 递话、回话无 @ 气泡时，
+    // 桥按挂起原文补 @ 发出。11-05「内部小结漏进群」的原防护由「挂起非点名递话时不补」
+    // 保底（nicknameFromDelivery 提不出昵称 → 照旧一个字不发）。钉的期望跟上设计：
+    ok(sent.some((s) => s.action === 'send_group_msg' && String(s.body?.message?.[0]?.data?.text ?? '').includes('@群友甲') && String(s.body?.message?.[0]?.data?.text ?? '').includes('看到就会应')), '回话无 @ 但挂起是 @ 递话 → 自动补点名发出（v0.11.2，@ 对象来自挂起原文）')
     // 补一段点名的正文再收尾：这才发
+    // R13-E7 钉更新：v0.11.2 补点名发出后，重放钉从「sent 无群发」改为「重放前后群发数不变」
+    //（上一钉已断言补点名发出——整组无群发的旧期望自相矛盾）。
+    const groupSentBeforeReplay = sent.filter((s) => s.action === 'send_group_msg').length
     ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 6, time: Date.now(), data: { turn: 9, reason: 'completed' } })
     await TICK()
-    ok(!sent.some((s) => s.action === 'send_group_msg'), '挂起已清，重放 turn/end 不重发')
+    ok(sent.filter((s) => s.action === 'send_group_msg').length === groupSentBeforeReplay, '挂起已清，重放 turn/end 不重发（群发数不增）')
     // 再来一轮点名的：这才发进群
     await bridge.handleOnebotEvent({
       post_type: 'message',
