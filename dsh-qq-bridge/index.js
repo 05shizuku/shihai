@@ -557,6 +557,11 @@ export function apply(ctx, baseConfig = {}) {
   // 桥安静的时候 bridge.log 根本不写，别人（selfcheck.mjs / 看门狗）就分不清
   // 我是活着没事干、还是已经哑了 —— 那个文件的时间戳就是最后还在的时刻。
   const heartbeatFile = scoped(join(homeDir, 'heartbeat.json')) ? join(homeDir, 'heartbeat.json') : null
+  if (!heartbeatFile) {
+    // R13-E7（桥专项审查 P2）：栅栏挡掉心跳文件时，整段看门狗（滞留检测/心跳/群流兜底
+    // 结算）都不装——旧实现静默，现场「错了没人知道」再叠一层「装没装也不知道」。出声。
+    log(`看门狗未装配：heartbeat.json 不在隔离允许范围（scoped 拒绝）——滞留检测/心跳/群流兜底结算全部不生效（配置 targetRoot/allowRoots 查一下）`)
+  }
   if (heartbeatFile) {
     const startedAt = Date.now()
     const pendingFile = join(homeDir, 'pending.json')
@@ -1413,6 +1418,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   const transport = createTransport({ mode: cfg.transport, cfg, log, sessionController, pending, seenRecently })
   const cleanups = []
   let disposed = false
+  // R13-E7（桥专项审查 P2）：selfUin 结构性默认的落点——显式配置优先；配置留空时
+  // WS 建立后自动 get_login_info 回填（见 onebot onOpen），四个自环消费点读 effective。
+  let selfUinBootstrapped = ''
+  const selfUinEffective = () => String(cfg.selfUin ?? '') || selfUinBootstrapped
   let targetSid = cfg.sessionId ? String(cfg.sessionId) : null
   // 邀请事件的 flag 在 SnowLuma 那边常常匹配不上（selfInvitation）——
   // 失败时记一笔，等紧跟着到的邀请卡片（json 卡，jumpUrl 里带 msgseq），按卡片序号点头。
@@ -1601,6 +1610,19 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       })
     },
     onOpen: () => {
+      // R13-E7（桥专项审查 P2）：selfUin 自举——配置留空时向协议端 get_login_info 取号
+      // 回填（防自环检查因「忘了配 selfUin」整体失效：唤醒词/群流对「自己发言」敞开）。
+      // 显式配置永远优先；取不到维持「留空不查」旧语义，重连再试（幂等闸在）。
+      if (!selfUinBootstrapped && !String(cfg.selfUin ?? '').trim()) {
+        onebot.call('get_login_info').then((out) => {
+          const d = out && typeof out === 'object' && 'data' in out ? out.data : out
+          const uin = String(d?.user_id ?? '')
+          if (uin) {
+            selfUinBootstrapped = uin
+            log(`selfUin 自举：从协议端取到 QQ ${uin}（配置留空 → 防自环检查自动生效）`)
+          }
+        }).catch(() => { /* HTTP 口没起/取不到——维持旧语义，重连再试 */ })
+      }
       const gap = Date.now() - lastEventAt
       if (gap >= BACKFILL_MIN_GAP_MS && !backfilling) {
         backfilling = true
@@ -1727,7 +1749,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const poker = String(ev.user_id ?? '')
       const target = String(ev.target_id ?? '')
       const gid = ev.group_id != null ? String(ev.group_id) : ''
-      if (cfg.selfUin && target === String(cfg.selfUin) && poker && poker !== String(cfg.selfUin)) {
+      if (selfUinEffective() && target === selfUinEffective() && poker && poker !== selfUinEffective()) {
         const last = pokeBackAt.get(poker) ?? 0
         const now = Date.now()
         if (cfg.pokeBack !== false && now - last >= POKE_COOLDOWN_MS) {
@@ -1817,7 +1839,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     }
     const text = extractText(ev.message)
     if (!text) return
-    if (cfg.selfUin && String(ev.user_id) === String(cfg.selfUin)) return
+    if (selfUinEffective() && String(ev.user_id) === selfUinEffective()) return
 
     if (isAllowedPrivate(ev, cfg.allowUsers)) {
       // 同一条 QQ 消息只递一次：消息 id 记在共享文件里，几个实例一起看这本账
@@ -1914,6 +1936,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           for (const b of splitBubbles(task.payload.text)) deliver(false, '', String(ev.user_id ?? ''), b)
         } else {
           log(`递话失败（shell）：${(task && (task.note || task.code)) || '不知何故'}——按真话记「没回上」，补告面接手。`)
+          // R13-E7（桥专项审查 P2）：shell 递话失败对齐 dsh 路的 unsee 语义（没递进去的
+          // 从 seen 摘掉，协议端重发能再走一遍）。SYNC_TIMEOUT 不摘——这轮还在壳里后台
+          // 走，摘了重发会重复递话；TRANSPORT_FAIL（壳没收到）/SHELL_BAD_REPLY（应答坏）才摘。
+          if (task?.code === 'TRANSPORT_FAIL' || task?.code === 'SHELL_BAD_REPLY') seenRecently.unsee?.(mid)
         }
         return
       }
@@ -1969,7 +1995,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           nickname: String(ev.sender?.nickname ?? ''),
           text: (text + mediaLines(mediaG)).slice(0, 500),
           mid: midG,
-          atMe: atMe(ev, cfg.selfUin)
+          atMe: atMe(ev, selfUinEffective())
         })
       }
       // 群里 @ 我：递进会话，我看到就能自己决定回不回（m07835 他说的话不用全转他，我自己判断）。
@@ -1977,7 +2003,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 群参与 v1 例外：话题窗开着时，窗内非 @ 消息攒缓存（不唤醒，窗关闭合并递入）。
       // R12（群聊唤醒词，维护者提案）：未 @ 但唤醒词命中 → 递话（读上下文后她自己决定回不回）。
       // 冷却防刷：同人 wakeCooldownMinutes 内只递第一次。沉默=不发送（她回「（沉默）」时桥不出手）。
-      const atMeHit = atMe(ev, cfg.selfUin)
+      const atMeHit = atMe(ev, selfUinEffective())
       const wakeWords = Array.isArray(cfg.wakeWords) ? cfg.wakeWords : (cfg.wakeWords ? [String(cfg.wakeWords)] : ['Amikar'])
       const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
       if (wakeHit) {
@@ -2016,6 +2042,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           openTopicWindow(ev.group_id)
         } else {
           log(`群 @ 递话失败（shell）：${(task && (task.note || task.code)) || '不知何故'}——真话记「没回上」。`)
+          // R13-E7：shell 失败 unsee（对齐 dsh 路；SYNC_TIMEOUT 不摘——后台还在走）
+          if (task?.code === 'TRANSPORT_FAIL' || task?.code === 'SHELL_BAD_REPLY') seenRecently.unsee?.(midG)
         }
         return
       }
