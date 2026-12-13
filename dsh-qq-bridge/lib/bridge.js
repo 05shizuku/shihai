@@ -774,7 +774,12 @@ export function isToolCallMarker(text) {
  */
 export function looksLikeLeakedReasoning(text) {
   const t = String(text ?? '')
-  if (!t || t.length < 120) return false
+  if (!t) return false
+  // 强标记先行（不限长度）：群流处理笔记的短语是内部专属，任何长度出现即泄漏
+  //（2026-12-13 晚二补：-645046482 真事——「仅供知悉」的群流摘要被当正文发出）
+  const strong = /群里的动态：|窗内 \d+ 条|群流·仅供知悉|The group flow:/
+  if (strong.test(t)) return true
+  if (t.length < 120) return false
   const marks = [
     /Hmm\s*[—–-]/,
     /\bLet me\b/,
