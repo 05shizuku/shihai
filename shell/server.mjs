@@ -155,14 +155,14 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
     } catch { /* 旗标写不动不挡回话（真话在日志） */ }
   }
   const clearOutage = () => {
-    try {
-      const prev = readJsonSafe(outageFile, null)
-      if (prev?.since) {
-        atomicWriteJson(outageFile, { recoveredAt: new Date().toISOString(), lastSince: prev.since, lastCode: prev.code ?? '' }, 0o600)
-      } else {
-        rmSync(outageFile, { force: true })
-      }
-    } catch { /* ignore */ }
+    // R13-E2 复审 P2-1：落盘失败必须上抛——model-channel 的恢复闸（onRecover 失败保留
+    // outageOn、下次成功补偿）靠这个 throw 咬合；吞错会让内存清旗而盘上旗残留（分叉）。
+    const prev = readJsonSafe(outageFile, null)
+    if (prev?.since) {
+      atomicWriteJson(outageFile, { recoveredAt: new Date().toISOString(), lastSince: prev.since, lastCode: prev.code ?? '' }, 0o600)
+    } else {
+      rmSync(outageFile, { force: true })
+    }
   }
   const readOutage = () => readJsonSafe(outageFile, null)
 
@@ -715,7 +715,7 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
       return { v: 1, ok: false, code: 'SYNC_TIMEOUT', note: `同步等待超 ${cfg.syncTimeoutMs}ms——这轮还在后台走，回话以会话账为准（真话：现在还没回上）。` }
     }
     const r = winner.r
-    if (r.duplicate) return { v: 1, ok: false, code: 'DUPLICATE_EVENT', note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
+    if (r.duplicate) return { v: 1, ok: false, code: 'DUPLICATE_EVENT', note: '同一事件已经走过一轮（事件 id 幂等去重，查原始账）。' }
     const main = (r.results ?? []).find((x) => x.name === 'shell:main-reply')
     if (!main) return { v: 1, ok: false, code: 'NO_HOOK', note: `没有钩子接住 kind=${event?.kind}（失败可见，L244）。` }
     if (!main.ok) return { v: 1, ok: false, code: main.code ?? 'HOOK_THREW', note: main.error ?? '' }

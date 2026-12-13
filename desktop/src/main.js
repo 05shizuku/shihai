@@ -131,6 +131,11 @@ async function ensureFamilyInner({ timeoutMs = 120000, onStatus = () => {} } = {
   try {
     const child = spawn(resolveNode(), ['supervisor.mjs'], {
       cwd: serviceDir(), detached: true, stdio: 'ignore', windowsHide: true,
+      // R13-E5（审查包 A9 接线补全）+ R13-E1 复审 P2-2：桌面设置里的 dataHome **仅在用户
+      // 显式改过**（≠ 内置缺省）时才下传 env——缺省时 defer 到 service/data-home.json 声明
+      // 文件（解析序：env 显式 > 声明 > 平台缺省，见 data-home.mjs），「单源」闭环：
+      // 部署换家只改声明文件一处，不被桌面缺省字面量遮蔽。
+      env: { ...process.env, ...(settings.dataHome && settings.dataHome !== 'E:\\大肥鱼\\数据' ? { SHIHAI_DATA_HOME: settings.dataHome } : {}) },
     })
     child.unref()
     supervisorPid = child.pid

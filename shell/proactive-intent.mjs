@@ -73,6 +73,46 @@ function validateDraft(d) {
 }
 
 /**
+ * R13-E3（2026-12-13，工程审查包 A6）：持久化意图 schema 校验——**写入前与事件账重放双端同闸**。
+ * 旧实现：created 重放直接 `intents.set(ev.intent)`，不经过任何校验——盘上手改/损坏的 created 行
+ * （status:'approved'、未知状态、异常时间戳、伪造 dedupeKey、超长字段）可直注入 live intents。
+ * 校验表 = 本项目 create() 的真实产出形状（审查包草案字段以本项目为准）：
+ *   · status ∈ INTENT_STATUSES 且 created 事件初始状态必须 pending（decision 只能由合法 transition 产生）；
+ *   · 时间戳有限非负、expiresAt > createdAt、notBefore ≤ expiresAt（永不过期的事件拒绝）；
+ *   · 字段长度上限（summary 200 / scene 256 / evidenceRefs 32 条×256 字 / dedupeKey 1024）。
+ */
+export function validatePersistedIntent(x, { initialStatusMustBePending = true } = {}) {
+  const bad = (why) => new Error(`持久化 intent 不合法：${why}`)
+  if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad('不是对象')
+  if (x.version !== 1) throw bad(`version 不支持（${String(x.version)}）`)
+  if (typeof x.id !== 'string' || !/^pi_[a-z0-9]+_[0-9]+$/.test(x.id)) throw bad(`id 形状无效（${String(x.id).slice(0, 40)}）`)
+  if (typeof x.dedupeKey !== 'string' || !x.dedupeKey || x.dedupeKey.length > 1024) throw bad('dedupeKey 无效')
+  if (!INTENT_STATUSES.includes(x.status)) throw bad(`status 不在值域（${String(x.status).slice(0, 40)}）`)
+  if (initialStatusMustBePending && x.status !== 'pending') throw bad(`created 事件初始状态必须 pending，收到 ${x.status}（decision 只能由合法 transition 产生）`)
+  if (!['memory', 'event', 'session', 'body', 'urge', 'followup'].includes(x.source)) throw bad(`source 不在值域（${String(x.source).slice(0, 40)}）`)
+  if (!['unfinished_topic', 'remembered_commitment', 'new_event_to_share', 'meaningful_followup', 'body_silence', 'body_expression', 'urge_signal'].includes(x.reasonCode)) throw bad(`reasonCode 不在值域（${String(x.reasonCode).slice(0, 40)}）`)
+  if (!['start_conversation', 'continue_topic', 'share_event', 'fulfill_commitment'].includes(x.action)) throw bad(`action 不在值域（${String(x.action).slice(0, 40)}）`)
+  if (!x.target || typeof x.target !== 'object' || typeof x.target.scene !== 'string' || !x.target.scene.trim() || x.target.scene.length > 256) throw bad('target.scene 无效')
+  if (!x.reason || typeof x.reason !== 'object' || typeof x.reason.summary !== 'string' || !x.reason.summary.trim() || x.reason.summary.length > 200) throw bad('reason.summary 无效')
+  if (!Array.isArray(x.reason.evidenceRefs) || x.reason.evidenceRefs.length < 1 || x.reason.evidenceRefs.length > 32) throw bad('reason.evidenceRefs 数量无效（1-32）')
+  if (x.reason.evidenceRefs.some((v) => typeof v !== 'string' || !v.trim() || v.length > 256)) throw bad('reason.evidenceRefs 项无效')
+  if (x.priority !== undefined && !['low', 'normal', 'high'].includes(x.priority)) throw bad(`priority 不在值域（${String(x.priority)}）`)
+  if (x.urgency !== undefined && !['low', 'normal', 'high'].includes(x.urgency)) throw bad(`urgency 不在值域（${String(x.urgency)}）`)
+  const finiteTs = (v, name) => {
+    const n = Number(v)
+    if (!Number.isFinite(n) || n < 0) throw bad(`${name} 时间戳无效（${String(v).slice(0, 20)}）`)
+    return n
+  }
+  const createdAt = finiteTs(x.createdAt, 'createdAt')
+  const notBefore = x.notBefore === undefined ? 0 : finiteTs(x.notBefore, 'notBefore')
+  const expiresAt = finiteTs(x.expiresAt, 'expiresAt')
+  if (expiresAt <= createdAt) throw bad('expiresAt 必须晚于 createdAt（永不过期的意图拒绝入账）')
+  if (notBefore > expiresAt) throw bad('notBefore 不得晚于 expiresAt')
+  if (x.relatedTo !== undefined && (!Array.isArray(x.relatedTo) || x.relatedTo.length > 32 || x.relatedTo.some((v) => typeof v !== 'string'))) throw bad('relatedTo 无效（字符串数组，≤32）')
+  return true
+}
+
+/**
  * createIntentStore({ dir, log, now }) → { create, get, list, transition, expireDue, counts, stateSnapshot }。
  * dir = <shellDir>/proactive（intents.jsonl + state.json 住这）。
  */
@@ -101,6 +141,18 @@ export function createIntentStore({ dir, log = () => {}, now = () => Date.now() 
 
   function applyEvent(ev) {
     if (ev.type === 'created') {
+      // R13-E3（工程审查包 A6）：created 重放走与写入同一条 schema 闸——手改/损坏的行
+      // （status:'approved'、未知状态、异常时间戳、伪造 dedupeKey）跳过并留审计，不静默接纳。
+      try {
+        validatePersistedIntent(ev.intent)
+      } catch (err) {
+        log(`intent 事件账重放：非法 created 跳过（line 不详，id=${String(ev?.intent?.id ?? '?').slice(0, 40)}）——${String(err.message).slice(0, 120)}`)
+        return
+      }
+      if (intents.has(ev.intent.id)) {
+        log(`intent 事件账重放：重复 created 跳过（${ev.intent.id}）——账以首条为准。`)
+        return
+      }
       intents.set(ev.intent.id, { ...ev.intent })
       const n = Number(String(ev.intent.id).split('_')[2])
       if (Number.isFinite(n) && n > seq) seq = n
@@ -179,6 +231,8 @@ export function createIntentStore({ dir, log = () => {}, now = () => Date.now() 
       feedback: null,
       relatedTo: d.relatedTo ?? [],
     }
+    // R13-E3（A6）：写入前过持久化 schema——写入端与重放端同一闸（防「能写进来的重放不认」分叉）。
+    validatePersistedIntent(intent)
     appendEvent({ v: 1, at: now(), type: 'created', intent })
     applyEvent({ type: 'created', intent })
     snapshot()

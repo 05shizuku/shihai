@@ -29,14 +29,39 @@ import { ensureDir } from '../dsh-remember/lib/store.js'
 
 const SID_SAFE = /^[A-Za-z0-9._-]+$/
 
-/** scene/channel → sid（文件名安全集 [\w.\-]）；不合法 → 报错（宁拒不带病）。 */
+/**
+ * scene/channel → sid（文件名安全集 [\w.\-]）；不合法 → 报错（宁拒不带病）。
+ *
+ * R13-E1（2026-12-13，工程审查包 A1/A3）：清洗式 sidFor 不是单射——非法字符→'_'、':'→'-'、
+ * 超 120 截断都可能让不同 (channel,scene) 落同一册。本批处理：检测「清洗无损」，无损时 sid
+ * 逐字节不变（现有全部生产册零迁移）；有损时尾部追 16hex 消歧后缀（sha256(channel+NUL+scene)，
+ * 64bit——本地会话量级生日碰撞不可达）。无损判定四条（与调用方值域冻结配套）：
+ *   ① 无截断；② 只含安全字符与 ':'；③ channel 不含 ':'（结构分隔符只属于 scene 前缀）；
+ *   ④ scene 至多一个 ':'（private:/group: 前缀形态）。
+ * 已知残余（记录在案，现实域构造性不可达）：无损输入内 '-'/'' 连接歧义（如 channel='x-y'，
+ * scene='z' vs channel='x'，scene='y-z'）——现实 channel 值域（qq/web/web-<nonce>）与 scene
+ * 冻结值域（solo|private:<id>|group:<id>）两族前缀不同，构造上无交；若未来新增 channel 家族，
+ * 先扩这里再接（审查包方案 01 的 s2_ 全哈希+迁移是备选，见档案 §十）。
+ */
 export function sidFor({ channel, scene }) {
-  const raw = `${String(channel ?? '')}-${String(scene ?? '').replace(/:/g, '-')}`
+  const c = String(channel ?? '')
+  const s = String(scene ?? '')
+  const raw = `${c}-${s.replace(/:/g, '-')}`
   const sid = raw.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120)
   if (!sid || sid === '-' || !SID_SAFE.test(sid)) {
     throw new Error(`sid 不合法（channel=${channel ? '有' : '缺'}，scene=${scene ? '有' : '缺'}）——会话账不收无名之轮。`)
   }
-  return sid
+  const colonCount = (s.match(/:/g) ?? []).length
+  // scene 的 ':' 只许是冻结前缀形态（private:/group: 恰好一个，且在最前）——其它位置的
+  // ':' 会被清洗成 '-' 与字面 '-' 歧义（'b:c' vs 'b-c'、'private:a:b' vs 'private:a-b' 同册），必须消歧。
+  const sceneColonOk = colonCount === 0 || (colonCount === 1 && /^(private|group):/.test(s))
+  const lossless = raw.length <= 120
+    && !/[^A-Za-z0-9._:\-]/.test(raw)
+    && !c.includes(':')
+    && sceneColonOk
+  if (lossless) return sid
+  const disambiguator = createHash('sha256').update(c).update('\0').update(s).digest('hex').slice(0, 16)
+  return `${sid.slice(0, 103)}-${disambiguator}`
 }
 
 /** 一行一账，append + fsync（断电保护；坏也只坏一行）。 */
@@ -172,6 +197,19 @@ export function createSessions({ shellDir, log = () => {}, error = (m) => consol
     })
   }
 
+  /**
+   * R13-E1（2026-12-13，工程审查包 A2）：事件幂等查**原始账**，不查投影——
+   * deriveRows 会把折叠行之前（coversAt 之前）的旧行遮掉，压缩后同一 event.id 重投
+   * （断供重投/桥重试/进程重启）在投影里看不见、判重失效 → 重复执行。原始 rows
+   * （append-only，遮蔽不删除）才是幂等真源。文件名安全集校验照 open 同款。
+   */
+  function hasEventId(sid, eventId) {
+    const wanted = String(eventId ?? '').trim()
+    if (!wanted) return false
+    const h = open(sid)
+    return h.rows.some((row) => row?.kind === 'user' && String(row?.event?.id ?? '') === wanted)
+  }
+
   /** /status 观测面：所有落盘的册（含未 open 的）行数与尾时刻。 */
   function list() {
     let entries = []
@@ -227,5 +265,5 @@ export function createSessions({ shellDir, log = () => {}, error = (m) => consol
     return `spill/${name}`
   }
 
-  return { sidFor, open, append, deriveRows, markFold, list, appendUsage, spill, sessionsDir }
+  return { sidFor, open, append, deriveRows, markFold, hasEventId, list, appendUsage, spill, sessionsDir }
 }

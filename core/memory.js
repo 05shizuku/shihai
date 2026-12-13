@@ -283,6 +283,24 @@ function normMood(v) {
   return { dominant, level: Math.min(1, Math.max(0, Number(v.level) || 0)) }
 }
 
+/**
+ * R13-E4（2026-12-13，工程审查包 A8）：存储布尔字段严格归一——`Boolean("false") === true`
+ * 是 JS 的坑，private/sealed 这类**隐私/封存闸**上的脏串值会被误解释（"false" → 藏起来，
+ * 数据失真且不可见）。显式认 boolean / 0/1（旧版迁移层形态）/'true'/'false'；其余形状按
+ * conservative 保守档（private/sealed 用 true = 宁可多藏不可错放；深观层「写下那一刻定死、
+ * 没有解除操作」的语义与保守档一致）。真账实测（2026-12-13）：541 个 private / 18 个 sealed
+ * 全部是规整 boolean，零脏值——本函数是防御层，不是迁移。
+ */
+function parseStoredBoolean(value, { conservative = false } = {}) {
+  if (value === undefined || value === null) return false // 字段缺省 = 未标记（正常路径零行为变化）
+  if (typeof value === 'boolean') return value
+  if (value === 1) return true
+  if (value === 0) return false
+  if (value === 'true') return true
+  if (value === 'false') return false
+  return conservative // 显式给了但形状认不出 = 数据异常 → 保守档
+}
+
 export function makeNode(input = {}, now = Date.now()) {
   // 盘上读回来的东西什么都可能是：null、字符串、被截断的对象。
   // 一个坏条不该让整本账读不进来。
@@ -435,11 +453,11 @@ export function makeNode(input = {}, now = Date.now()) {
      *  命名注意（2026-11-28 设计复审拍板）：这个 `private` 与受众档 audience:'private'
      *  （私聊场）是**两个词**——一个是「只进自己眼」，一个是「私聊这一场」；
      *  过滤时两道 AND，谁也不代表谁。不改字段名（盘上已有 private 节点，迁移不值）。 */
-    private: Boolean(src.private),
+    private: parseStoredBoolean(src.private, { conservative: true }),
     tags,
     refs,
     touches: Array.isArray(src.touches) ? src.touches.slice(-20) : [],
-    sealed: Boolean(src.sealed),
+    sealed: parseStoredBoolean(src.sealed, { conservative: true }),
     /**
      * 分区封存的可松开形态（都不设就是没封）：
      *   sealUntil —— 按住到某个时刻（毫秒）。读取时算：过了就自己松开，不用后台任务。

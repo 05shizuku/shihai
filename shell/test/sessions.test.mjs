@@ -23,7 +23,9 @@ function makeSessions(home) {
 
 test('sidFor：channel-scene 合成 + 文件名安全集 + 不合法拒收', () => {
   assert.equal(sidFor({ channel: 'qq', scene: 'private:u123' }), 'qq-private-u123')
-  assert.equal(sidFor({ channel: 'qq', scene: 'group:群A' }), 'qq-group-_A', '非安全字符 → 下划线（真 id 判定在账本侧，sid 只是册名）')
+  // R13-E1（工程审查包 A1）：非安全字符 → 下划线 + 16hex 消歧后缀——清洗丢信息的身份
+  // 必须与其它同清洗名身份分得开（真 id 判定在账本侧，sid 只是册名；无损族零变化）。
+  assert.match(sidFor({ channel: 'qq', scene: 'group:群A' }), /^qq-group-_A-[0-9a-f]{16}$/, '非安全字符 → 下划线化原名保留 + 16hex 消歧后缀（有损族）')
   assert.equal(sidFor({ channel: 'web', scene: 'solo' }), 'web-solo')
   assert.throws(() => sidFor({ channel: '', scene: '' }), /sid 不合法/)
 })

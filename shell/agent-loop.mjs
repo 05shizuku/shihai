@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/agent-loop.mjs —— 对话循环（R6 批 A，施工稿 §3.2「对话循环」行 / §2.1 #1-4）。
  *
  * **确定性状态机**（收话→组装→调模型→工具循环→回话→落账；无随机、无时钟依赖的状态迁移）：
@@ -163,7 +163,8 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
   if (!sessions || !prompt || !channel || !tools || !cfg) {
     throw new Error('agent-loop：sessions / prompt / channel / tools / cfg 缺一不立。')
   }
-    const seenEventIds = new Map() // sub-70 H1：压缩遮蔽兜底
+  // R13-E1（2026-12-13，工程审查包 A2）：seenEventIds 删除——它从建库起没有任何 .set() 写入点，
+  // 是永远为空的假缓存；判重统一走 sessions.hasEventId（原始账查询，压缩遮蔽后照样命中）。
   const threshold = cfg.compaction.thresholdRatio
   const keepTail = cfg.compaction.keepTail
 
@@ -242,10 +243,12 @@ export function createLoop({ sessions, prompt, channel, tools, cfg, log = () => 
     const sid = sessions.sidFor({ channel: event.channel, scene: event.scene })
     const bookAccess = bookAccessOf ? String(bookAccessOf(sid) || 'mind') : 'mind'
     // 批：接入范围闸——work 册只读识海（工具写面真话拒绝）。bookAccessOf 由接线层传（books-meta.json access 字段）。
-    // 会话内幂等：同 event.id 的 user 行已在账 = 这轮走过了（崩溃重放不双轮）。
-    const pre = sessions.deriveRows(sid)
-    if ((seenEventIds.get(sid) ?? new Set()).has(String(event.id ?? '')) || pre.rows.some((r) => r.kind === 'user' && r.event?.id === event.id)) {
-      return { v: 1, kind: 'reply', ok: false, code: 'DUPLICATE_EVENT', at: now(), scene: event.scene, payload: { text: '' }, originRefs: [event.id], note: '同一事件已经走过一轮（事件 id 幂等去重）。' }
+    // 会话内幂等：同 event.id 的 user 行已在**原始账** = 这轮走过了（崩溃重放不双轮）。
+    // R13-E1（工程审查包 A2）：改查 sessions.hasEventId——旧实现查 deriveRows 投影，
+    // 压缩（fold）把旧行遮掉后重投的事件在投影里看不见 → 重复执行；seenEventIds 又
+    // 从未写入（假缓存）。原始账 append-only 遮蔽不删除，压缩/重启后照样命中。
+    if (sessions.hasEventId(sid, event.id)) {
+      return { v: 1, kind: 'reply', ok: false, code: 'DUPLICATE_EVENT', at: now(), scene: event.scene, payload: { text: '' }, originRefs: [event.id], note: '同一事件已经走过一轮（事件 id 幂等去重，查原始账）。' }
     }
     // ---- R6 壳批 E 断供闸（十四⑥规则应答器）：旗标/竿在 → 不走模型 ----
     let outageOpenAtStart = false

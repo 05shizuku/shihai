@@ -24,6 +24,7 @@ import { atomicWriteJson, claimInstance } from '../dsh-remember/lib/store.js'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveDataHome, ensureDataHome, dataHomeFreeBytes } from './data-home.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const dshHome = join(homedir(), '.dsh')
@@ -296,11 +297,24 @@ export function createSupervisor({
 const argv1 = process.argv[1] ? import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()) && process.argv[1].toLowerCase().endsWith('supervisor.mjs') : false
 if (argv1 || process.argv[1]?.toLowerCase().endsWith('supervisor.mjs')) {
   const shellDir = join(here, '..', 'shell')
-  // R11 批 F：数据家（维护者「数据别堆系统盘，放 E:\大肥鱼\数据」）——SHIHAI_DATA_HOME 点名
-  // 数据家（缺省 E:\大肥鱼\数据），全家四件套的家从它级联：账本/册子/身体/桥全落数据盘，
-  // C 盘 .dsh 只留 DSH 自己的。迁移纪律：**拷贝后切换**（旧家原样留作回滚——环境变量改回去
-  // + 重启即回旧家，数据零丢失）。
-  const dataHome = (process.env.SHIHAI_DATA_HOME && process.env.SHIHAI_DATA_HOME.trim()) || 'E:\\大肥鱼\\数据'
+  // R11 批 F：数据家（维护者「数据别堆系统盘，放 E:\大肥鱼\数据」）。全家四件套的家从它级联：
+  // 账本/册子/身体/桥全落数据盘，C 盘 .dsh 只留 DSH 自己的。迁移纪律：**拷贝后切换**（旧家
+  // 原样留作回滚——环境变量改回去 + 重启即回旧家，数据零丢失）。
+  // R13-E5（2026-12-13，工程审查包 A9）：解析移入 data-home.mjs 单源——三层（env 显式 >
+  // service/data-home.json 部署声明 > 平台通用缺省）；本机拍板住在声明文件里，代码不再持
+  // 部署机字面量（换机改声明或设 env，不改代码）。就位校验 fail-fast：不可写 = 停止启动，
+  // 不偷偷回退到另一个家（两份分叉记忆比启动失败更糟）。
+  const dataHome = resolveDataHome({ env: process.env, configDir: here })
+  const ready = ensureDataHome(dataHome)
+  {
+    const bootLog = (m) => { try { console.log(m) } catch { /* 控制台不在场就算 */ } }
+    if (!ready.ok) {
+      bootLog(`[supervisor] 数据家就位失败：${ready.why}`)
+      process.exit(1)
+    }
+    const free = dataHomeFreeBytes(dataHome)
+    bootLog(`[supervisor] 数据家：${dataHome}${free !== null ? `（剩余 ${Math.round(free / 1024 / 1024 / 1024 * 10) / 10} GB）` : ''}`)
+  }
   const shihaiHome = join(dataHome, 'home')
   const bodyHome = join(shihaiHome, '.dsh-body')
   const bridgeHome = join(shihaiHome, '.dsh-qq-bridge')

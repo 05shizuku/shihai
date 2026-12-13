@@ -490,16 +490,23 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
    *  端点/模型级故障（EMPTY_RESPONSE/SERVER/TIMEOUT/TRANSPORT——200 都回来了，
    *  认证通过，key 是好的）**立即跳出池循环**走通道级 failover——换端点才是对症药，
    *  对着病端点烧完 6 把好 key 只会把游标推歪。 */
-  const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT', 'EMPTY_RESPONSE'])
+  // R13-E2（2026-12-13，工程审查包 A4）：EMPTY_RESPONSE 移出 key 级集合——本函数头注与
+  // :488 注释都明说它是端点/模型级故障（200 都回来了，key 无责），留在集合里会让空响应
+  // 烧完整 key 池。同通道瞬时抖动由 RETRY_CODES 的重试兜，池级轮换只留 AUTH/QUOTA/RATE_LIMIT。
+  const KEY_LEVEL_CODES = new Set(['AUTH', 'QUOTA', 'RATE_LIMIT'])
   async function attemptWithRetry(ch, input, deadlineMs = 0) {
     const pool = [ch.credential, ...(Array.isArray(ch.keyPool) ? ch.keyPool.filter((k) => typeof k === 'string' && k) : [])]
     const start = Math.min(keyCursor.get(ch.name) || 0, pool.length - 1)
     let lastFailure = null
+    let lastCredentialRef = null // R13-E2（A5）：实际失败的 key 引用——清凭清它，不清通道主凭据
+    const authFailedRefs = new Set() // R13-E2（A5）：本池内所有 AUTH 失败的引用——401 的全清，QUOTA/RATE_LIMIT 的不清
     for (let off = 0; off < pool.length; off++) {
       const ki = (start + off) % pool.length
       const cred = credentials.channels[pool[ki]]
       if (!cred) {
         lastFailure = { code: 'AUTH', truth: `通道 ${ch.name} 第 ${ki + 1} 把 key（${pool[ki]}）不在 credentials——跳过。` }
+        lastCredentialRef = pool[ki]
+        authFailedRefs.add(pool[ki])
         continue
       }
       const r = await attemptWithKey(ch, cred, input, deadlineMs)
@@ -508,6 +515,8 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         return r
       }
       lastFailure = r.failure
+      lastCredentialRef = pool[ki]
+      if (String(r.failure?.code ?? '') === 'AUTH') authFailedRefs.add(pool[ki])
       if (!KEY_LEVEL_CODES.has(String(r.failure?.code ?? ''))) {
         log(`key 池跳过（${ch.name}）：${r.failure?.code} 是端点/模型级故障（key 无责，HTTP 200 都回来了）——不烧好 key，直接通道级 failover`)
         break
@@ -515,7 +524,15 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
       if (off < pool.length - 1) log(`key 切换（${ch.name}）：第 ${ki + 1} 把失败（${r.failure.code}）——切同通道下一把（共 ${pool.length} 把）`)
     }
     if (lastFailure && KEY_LEVEL_CODES.has(String(lastFailure.code ?? ''))) keyCursor.delete(ch.name)
-    return { ok: false, failure: lastFailure ?? { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` } }
+    return {
+      ok: false,
+      failure: lastFailure ?? { code: 'AUTH', truth: `通道 ${ch.name} 的凭证缺（清凭后未补）——describe：缺。` },
+      // R13-E2（A5）：失败对象携带实际失败的凭据引用与作用域——上层清凭清它们（本池亲历
+      // 401 的每一把），多 key 池不再清错对象；RATE_LIMIT/QUOTA 的 key 不在清凭之列。
+      credentialRef: lastCredentialRef,
+      authFailedRefs: [...authFailedRefs],
+      scope: lastFailure && KEY_LEVEL_CODES.has(String(lastFailure.code ?? '')) ? 'credential' : 'endpoint',
+    }
   }
 
   /**
@@ -543,10 +560,15 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         const r = await attemptWithRetry(ch, input, Number(input?.deadlineMs) || 0)
         if (r.ok) {
           if (outageOn) {
-            outageOn = false
+            // R13-E2（A7）：恢复回调成功后才清内存旗——先清旗再回调，回调落盘失败时内存与
+            // 磁盘状态分叉（进程重启后断供旗还立着）。失败保留旗标，下一次成功调用继续补偿。
             try {
               onRecover?.()
-            } catch { /* 恢复回调出错不挡回话 */ }
+              outageOn = false
+              log('模型通道恢复：恢复状态已落盘。')
+            } catch (err) {
+              log(`模型通道恢复回调失败（回话不受影响，旗标保留待下次补偿）：${String(err?.message ?? err).slice(0, 160)}`)
+            }
           }
           if (preferLive) {
             // 册偏好调用：不动全局 failover 记忆（这本书的选择不是全链的意见）
@@ -574,14 +596,25 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         }
         restChannel(ch, r.failure)
         // 401 → 清凭 → outage 旗标（§0.6 / #19）：AUTH 且凭证还在时清一次，真话出声。
-        if (r.failure.code === 'AUTH' && ch.api === 'deepseek-account') {
-          if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401：凭证已清（credentials.json 去键，0600）——describe：缺。`)
-          outageOn = true
-          try {
-            onOutage?.('AUTH', `通道 ${ch.name} 凭证失效（401）——清凭完成，等补凭证。`)
-          } catch { /* 旗标回调出错不挡清凭 */ }
-        } else if (r.failure.code === 'AUTH') {
-          if (credentials.clear(ch.credential)) log(`通道 ${ch.name} HTTP 401/403：凭证已清——describe：缺。`)
+        // R13-E2（A5）：清的是**本池亲历 AUTH 失败的每一把**（r.authFailedRefs，key 池第 N 把也准）
+        // ——旧实现固定清 ch.credential，多 key 池场景会清错对象（好 key 被清、坏 key 留任）。
+        // 触发看「池里是否发生过 AUTH」（最终失败码可能是 RATE_LIMIT，但 c1 的 401 是事实）；
+        // RATE_LIMIT/QUOTA 本身不在清凭之列（额度/限流换 key 或等窗口，凭据没坏）。
+        const failedRefs = (Array.isArray(r.authFailedRefs) && r.authFailedRefs.length ? r.authFailedRefs : (r.failure.code === 'AUTH' ? [r.credentialRef ?? ch.credential] : [])).filter(Boolean)
+        if (failedRefs.length && ch.api === 'deepseek-account') {
+          for (const ref of failedRefs) {
+            if (credentials.clear(ref)) log(`通道 ${ch.name} HTTP 401：凭据 ${ref} 已清（credentials.json 去键，0600）——describe：缺。`)
+          }
+          if (r.failure.code === 'AUTH') {
+            outageOn = true
+            try {
+              onOutage?.('AUTH', `通道 ${ch.name} 凭证失效（401）——清凭完成，等补凭证。`)
+            } catch { /* 旗标回调出错不挡清凭 */ }
+          }
+        } else if (failedRefs.length) {
+          for (const ref of failedRefs) {
+            if (credentials.clear(ref)) log(`通道 ${ch.name} HTTP 401/403：凭据 ${ref} 已清——describe：缺。`)
+          }
         }
         switched++
         if (switched > cfg.maxSwitches) {

@@ -1765,9 +1765,10 @@ function ensureGroupNames(gids) {
       try { body = raw ? JSON.parse(raw) : null } catch { body = null }
       const sid = String(body?.sid ?? '')
       const access = String(body?.access ?? '')
-      if (!/^[A-Za-z0-9._-]{8,80}$/.test(sid)) {
-        // v1.7.1 复审 F4：sid 形状钉（家族 5 处 sid 端点同款）——脏 sid 不进 books-meta 键
-        sendJson(res, 400, { ok: false, error: 'sid 形状不对（8-80 位字母数字._-）。' })
+      if (!/^[A-Za-z0-9._-]{8,120}$/.test(sid)) {
+        // v1.7.1 复审 F4：sid 形状钉（家族 5 处 sid 端点同款）——脏 sid 不进 books-meta 键。
+        // R13-E1 复审 P2-4：上限 80 → 120 对齐 sidFor（消歧后缀使 ≤120 的 sid 成正规形态）。
+        sendJson(res, 400, { ok: false, error: 'sid 形状不对（8-120 位字母数字._-）。' })
         return true
       }
       if (!sid || !['mind', 'work'].includes(access)) {
