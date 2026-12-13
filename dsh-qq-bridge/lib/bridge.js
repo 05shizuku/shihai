@@ -784,22 +784,35 @@ export function looksLikeLeakedReasoning(text) {
     /\bI'll keep it\b/,
     /per the .{1,30}rule/,
     /Borderline\./,
+    // 2026-12-13 晚补：中文/混排泄漏的新特征（mua 事件真事）——正文以「对用户消息的
+    // 英文转述」开头（猫猫 @s me in group …— a …），或带写作指令残留（A warm brief reply）
+    /\w+ @s me in group \d+:/,
+    /@s me in group/,
+    /\bA warm brief reply\b/,
+    /\bmatching her (energy|tone)\b/,
+    /\bShe('| i)s (right|asking|pointing)\b/,
+    /\b(keep|keep it) (it )?(short|minimal)\b/i,
   ]
   let hits = 0
   for (const re of marks) if (re.test(t)) hits++
   return hits >= 2 || (hits >= 1 && /["“][^"”]{20,}["”]\s*[—–]\s*["“]/.test(t))
 }
 
-/** 从泄漏正文里提取真正要发的那句：最后一个 @ 开头的行；否则最后一段非推理行。 */
+/** 从泄漏正文里提取真正要发的那句：全局找 @ 段（跨行），从后往前取第一段
+ * 「短且无英文叙述痕迹」的；都没有就取最后一段非推理行。 */
 export function extractFromLeakedReasoning(text) {
-  const lines = String(text ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
-  const strip = (s) => s.replace(/^["“”]|["“”]$/g, '').trim()
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const ln = strip(lines[i])
-    if (/^@\S/.test(ln) && ln.length > 3) return ln
+  const t = String(text ?? '')
+  const narrative = /says:|@s me in group|A warm|matching her|Borderline\.|The response:|Hmm\s*[—–-]|Let me\b|Actually\s*[—–]/
+  const ats = []
+  for (const m of t.matchAll(/@[^\n]{1,140}/g)) ats.push(m[0].trim())
+  for (let i = ats.length - 1; i >= 0; i--) {
+    const a = ats[i].replace(/^["“”]|["“”]$/g, '').trim()
+    if (a.length >= 4 && a.length <= 120 && !narrative.test(a)) return a
   }
+  if (ats.length) return ats[ats.length - 1].replace(/^["“”]|["“”]$/g, '').trim()
+  const lines = t.split('\n').map((s) => s.trim()).filter(Boolean)
   for (let i = lines.length - 1; i >= 0; i--) {
-    const ln = strip(lines[i])
+    const ln = lines[i]
     if (!ln || ln.length < 8) continue
     if (/^(Hmm|Let|Actually|The response|Short\.|That's|Okay|OK|Borderline)/.test(ln)) continue
     if (/^["“]/.test(ln)) continue
