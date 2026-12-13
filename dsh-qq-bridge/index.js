@@ -1940,7 +1940,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 冷却防刷：同人 wakeCooldownMinutes 内只递第一次。沉默=不发送（她回「（沉默）」时桥不出手）。
       const atMeHit = atMe(ev, selfUinEffective())
       const wakeWords = Array.isArray(cfg.wakeWords) ? cfg.wakeWords : (cfg.wakeWords ? [String(cfg.wakeWords)] : ['Amikar'])
-      const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
+      // 2026-12-13（猫猫：Amikar 提示词不管用了）：群主豁免同人冷却——她连发的唤醒词
+      // 只递第一条、其余被 3 分钟冷却吃进群流的形状修掉。冷却防刷是对群友的，不是对她的。
+      const isOwner = String(ev.user_id ?? '') === String((cfg.allowUsers ?? [])[0] ?? '')
+      const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: isOwner ? 0 : Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
       if (wakeHit) {
         // 2026-12-10 全量审核修③：冷却账顺手清过期项 —— Map 原先只进不出，
         // 每个说 过话的用户占一条，长期运行内存慢漏（条目小但无界）。
