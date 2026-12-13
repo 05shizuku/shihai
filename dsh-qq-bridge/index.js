@@ -44,6 +44,7 @@ import {
   userText
 } from './lib/bridge.js'
 import { createTransport, buildEvent } from './lib/transport.js' // R11 换轴接线①（§0.11 挂载位；彩排 step 4/6 同款）
+import { createClaimChain } from './lib/claim-chain.mjs' // R13-E8：认领链状态机单实现（资格队/turn 映射/echo 旗/清扫——从 createBridge 闭包抽出）
 import { OnebotClient } from './lib/onebot.js'
 import { normalizeRoots, scopeOk } from './lib/scope.js'
 import { applyConfigPatch } from './lib/report.js'
@@ -1436,84 +1437,21 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 的 assistant 首步也会 shift 走一条 —— 群友 16:14 点名的扩展榜挂起就是这么被
   // 中间轮吃掉又作废的。owed = 「有句话还没回」的资格名单：只有资格在，认领才
   // 发生；没资格的转（GUI 小结、环境更新、没认上号的）一个挂起都碰不到。
-  const owedReplies = []
-  const PRIMED_MAX = 32
-  // 资格的新鲜窗：认下超过 15 分钟还没被认领，资格作废（挂起本体还在，由
-  // 过期判定和 sweep 管）。兜底认领沿用 v0.8.6 的 5 分钟窗。
-  const OWED_FRESH_MS = 15 * 60 * 1000
-  const PRIMED_FALLBACK_MS = 5 * 60 * 1000
-  const turnPendingMap = new Map()
-  // 重启/热重载后回填资格：刚认下没多久（兜底窗内）的挂起，重新给认领资格 ——
-  // 2026-11-10 早上真事：宿主重启把内存队列清空，她 08:15 的「早～」没了认领人，
-  // 回话静默丢。老挂起（几小时前的）不回填 —— 过期判定会拦，别把旧账翻出来发。
-  // 回填过的记入 seededKeys：这些挂起的递话本来就带过 echo，发送闸给它们放行。
-  const seededKeys = new Set()
-  for (const it of pending.entries()) {
-    const stamp = Number.isFinite(it.boundAt) ? it.boundAt : it.primedAt
-    if (Number.isFinite(stamp) && Date.now() - stamp <= PRIMED_FALLBACK_MS) {
-      owedReplies.push({ key: it.key, at: stamp })
-      seededKeys.add(it.key)
-    }
-  }
-  owedReplies.sort((a, b) => a.at - b.at)
-  // 从资格队取一条：过期的资格直接丢（挂起本体还在，sweep 会收），取到就给。
-  const takeOwed = () => {
-    while (owedReplies.length) {
-      const head = owedReplies[0]
-      owedReplies.shift()
-      if (Date.now() - head.at > OWED_FRESH_MS) {
-        // [v0.12.3 结算看门狗②]（根因报告 report-settlement-gap.md）丢弃 stale 资格
-        // 必须可见 —— 2026-12-12 02:16 claimOwed(110) 把滞留 9 小时的资格整队静默排空，
-        // 「已认下却没人领」的账无声消失、精确认领路就此断掉，全程零日志。挂起本体
-        // 还在（sweep 才收），这行就是断点证据：丢的哪条资格、认下多久了。
-        log(`回话资格过期丢弃：${head.key}（认下已 ${Math.round((Date.now() - head.at) / 60000)} 分钟，超 ${OWED_FRESH_MS / 60000} 分钟新鲜窗）——资格没了，挂起本体还在（等侧门/换壳兜底）`)
-        continue
-      }
-      return head.key
-    }
-    return null
-  }
-  // assistant 首步用：把资格记到这一转名下（turn/end 走「认领」路要查这张表）。
-  // R13-E7（桥专项审查 P2-3）：value 从裸 key 升为 { key, at }——turn/end 是唯一
-  // 删除点，断流时条目永存；带登记时间，心跳 sweepTurnMaps 按龄清扫（24h，对齐
-  // 挂起保留期口径）。
-  const claimOwed = (turn) => {
-    const k = takeOwed()
-    if (k && Number.isFinite(turn)) turnPendingMap.set(turn, { key: k, at: Date.now() })
-    return k
-  }
-  // 资格去重后再入队（同一条挂起在队里只留一份，防 GUI 轮放回 + 重绑后双份）。
-  const reOwe = (key, front) => {
-    const i = owedReplies.findIndex((o) => o.key === key)
-    if (i >= 0) owedReplies.splice(i, 1)
-    const entry = { key, at: Date.now() }
-    if (front) owedReplies.unshift(entry)
-    else owedReplies.push(entry)
-  }
-  // 这一转带没带我们的递话（user/message echo）：带的才许把认领到的挂起发出去 ——
-  // GUI 打字/环境更新开的转没带 echo，认领了也只许放回（2026-11-10 真事：GUI
-  // 轮的「干活的小结」差点当回话发进她私聊；群友的扩展榜挂起被中间轮吃掉）。
-  // R13-E7（桥专项审查 P1）：旗从全局布尔升级为**绑 turn 号**——旧实现是单旗、只在
-  // turn/end 复位：turn/end 丢失（断流/换壳，12-12 02:16 turn=110 那类现场）后旗残留，
-  // 下一转的 turn/end 借旧旗越过发送闸（跨转借旗）。现在立旗记「哪一转」：
-  // turn/end 只认同转的旗（sawPromptTurn === turn），跨转结构性读到 false；
-  // 无 turn 的 echo（旧形状）记 'any'，保持旧行为等价（立了就认，读完即清）。
-  let sawPromptTurn = null
-  // R13-E7（桥专项审查 P2-3）：断流残账清扫——turn/end 是 turnPendingMap/turnTexts
-  // 的唯一删除点，turn/end 丢失（断流/换壳）时条目永存（turnTexts 还滞留整轮正文）。
-  // 心跳每分钟调一次本函数，按登记年龄清扫（24h，对齐挂起保留期口径）；挂起本体
-  // 自有 pending 侧过期，这里只清桥内存的映射。返回清扫数供心跳日志出声。
-  const TURN_MAP_KEEP_MS = 24 * 60 * 60 * 1000
-  function sweepTurnMaps() {
+  // R13-E8：整段状态机（owedReplies/turnPendingMap/seededKeys/takeOwed/claimOwed/
+  // reOwe/echo 旗/清扫）抽出为 lib/claim-chain.mjs 单实现——六版事故史注释随函数
+  // 进模块，本处只留 chain 引用；行为逐字等价（155 钉+93 smoke 锁）。
+  const chain = createClaimChain({ pending, log })
+  const { turnPendingMap, seededKeys, owedReplies } = chain
+  // R13-E8：echo 旗（sawPromptTurn）在 chain 内；断流清扫拆两半——turn 映射归 chain.sweep()，
+  // turnTexts 归桥侧（它不在认领链里）。本包装保持心跳调用面不变。
+  const sweepTurnMaps = () => {
+    const sweptChain = chain.sweep()
     const nowMs = Date.now()
-    let swept = 0
-    for (const [t, entry] of turnPendingMap) {
-      if (nowMs - (entry?.at ?? 0) > TURN_MAP_KEEP_MS) { turnPendingMap.delete(t); swept += 1 }
-    }
+    let sweptTexts = 0
     for (const [t, entry] of turnTexts) {
-      if (nowMs - (entry?.at ?? 0) > TURN_MAP_KEEP_MS) { turnTexts.delete(t); swept += 1 }
+      if (nowMs - (entry?.at ?? 0) > 24 * 60 * 60 * 1000) { turnTexts.delete(t); sweptTexts += 1 }
     }
-    return swept
+    return sweptChain + sweptTexts
   }
   // 戳一戳的回音：同一人一分钟内只戳回去一次，防连戳刷屏。
   const pokeBackAt = new Map()
@@ -2277,11 +2215,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           if (bound && pending.isVerified(bound)) {
             // 这一转带我们的递话 —— turn/end 的发送闸看这面旗（GUI 轮不带）。
             // R13-E7：旗绑 turn 号（有 turn 精确绑定；无 turn 记 'any' 保旧行为）。
-            sawPromptTurn = Number.isFinite(turn) ? turn : 'any'
+            chain.bindEcho(turn)
             // 先记「刚认下的这条」的回话资格；等这一转的 assistant 首步来认领
             // （user/message 不带 turn，turn 要从 assistant 上拿）。
-            reOwe(bound, false)
-            while (owedReplies.length > PRIMED_MAX) owedReplies.shift()
+            chain.reOwe(bound, false)
+            chain.trimOwed()
             log(`认下我们的递话（${rpcId ? 'rpcId 精认' : '原文全等'} turn=${turn ?? '未知'}）`)
           } else if (bound) {
             // 兜底认领（占位等正主，不认 turn 不带宽窗）——闸不立、资格不重记。
@@ -2323,7 +2261,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 把队头那条记到这一转名下；后面再 prime 的是排队里的下一条，不抢。
         // 没资格就不认 —— GUI 轮、环境轮、没认上号的转，一个挂起都碰不到
         // （2026-11-10 真事：群友扩展榜的挂起被中间轮首步盲认领走又作废）。
-        if (!turnPendingMap.has(turn) && owedReplies.length) claimOwed(turn)
+        if (!turnPendingMap.has(turn) && owedReplies.length) chain.claimOwed(turn)
         const text = assistantText(data.message)
         if (text) {
           if (isToolCallMarker(text)) {
@@ -2343,11 +2281,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
 
       if (type === 'turn/end') {
         const turn = Number(data?.turn)
-        // 读走 echo 旗：这一转带没带我们的递话（GUI/环境轮没带，见 sawPromptTurn）。
+        // 读走 echo 旗：这一转带没带我们的递话（GUI/环境轮没带，见 chain 内 sawPromptTurn）。
         // R13-E7：旗绑 turn 号——只认同转的旗（跨转借旗结构性消除）；
         // 'any' = 无 turn 的旧形状 echo（旧行为等价）；读完即清。
-        const hadPrompt = sawPromptTurn !== null && (sawPromptTurn === 'any' || sawPromptTurn === turn)
-        sawPromptTurn = null
+        const hadPrompt = chain.hadPromptAndClear(turn)
         const texts = Number.isFinite(turn) ? (turnTexts.get(turn)?.texts ?? []) : []
         if (Number.isFinite(turn)) turnTexts.delete(turn)
         log(`整轮收尾 turn=${Number.isFinite(turn) ? turn : '未知'} 攒的正文=${texts.length} 段`)
@@ -2380,7 +2317,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // takeLatestPrimed 退役成测试用例。2026-11-10 真事：她 08:15「早～」
           // 的回话静默丢（重启把内存队列清空）—— 现在重启会回填资格（见
           // owedReplies 初始化），资格在就能接上。
-          const k = takeOwed()
+          const k = chain.takeOwed()
           if (k) {
             r = pending.takeByKey(k, Date.now())
             if (r) how = '兜底认领'
@@ -2464,7 +2401,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             log(`发送闸兜底：递话旗丢失（疑似换壳断链），${isGroup ? '正文有 @ 点名' : '正文为私聊正文'} 且挂起新鲜 → 放行（${r.userId}）`)
           } else {
             pending.revive(r)
-            reOwe(r.key, true)
+            chain.reOwe(r.key, true)
             log(`这转没带我们的递话（GUI/环境轮），挂起放回队首（${r.meta && r.meta.chatType === 'group' ? `群 ${r.meta.groupId}` : r.userId}）`)
             return
           }
@@ -2475,7 +2412,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // （下一轮真要发，还得过群点名闸/串台闸，不会发错门）。2026-11-10
           // 真事：中间轮把群友 16:14 点名的挂起领走又作废，扩展榜就没发进群。
           pending.revive(r)
-          reOwe(r.key, true)
+          chain.reOwe(r.key, true)
           log(`这轮没有人话（只有工具步），回话作废 → 挂起放回队首（${r.meta && r.meta.chatType === 'group' ? `群 ${r.meta.groupId}` : r.userId}）`)
           return
         }
