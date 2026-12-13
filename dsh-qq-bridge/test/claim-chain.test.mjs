@@ -43,11 +43,13 @@ test('echo 旗绑 turn：同转认、异转拒、无 turn 记 any（复审盲区
 
 test('sweep：超 24h 的 turn 映射按龄出清、未到期不动、返回清扫数（复审盲区④）', () => {
   const chain = createClaimChain({ pending: emptyPending(), sweepKeepMs: 24 * 60 * 60 * 1000 })
+  chain.reOwe('k1', false)
   chain.claimOwed(1) // at=now（新鲜）
   // 手工造一条超龄的：claimOwed 后回拨 at
   const entry = chain.turnPendingMap.get(1)
   entry.at = Date.now() - 25 * 60 * 60 * 1000
-  chain.claimOwed(2) // 新鲜的第二条
+  chain.reOwe('k2', false)
+  chain.claimOwed(2) // 新鲜的第二条（claimOwed 需要资格队有货，否则 takeOwed 空队不写映射）
   const swept = chain.sweep()
   assert.equal(swept, 1, '只清超龄那条')
   assert.equal(chain.turnPendingMap.has(1), false)
