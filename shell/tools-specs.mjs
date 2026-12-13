@@ -1,4 +1,4 @@
-/**
+﻿/**
  * shell/tools-specs.mjs —— 九工具静态规格（R6 批 A，施工稿 §3.2「工具面」行 / §0.7 契约 8）。
  *
  * **逐字副本**：name/description/parameters/output 逐字自 dsh-remember/index.js 的 toolSpecs
@@ -12,6 +12,7 @@
 
 import { KINDS } from '../core/memory.js'
 import { EMOTION_KINDS } from '../core/emotion.js'
+
 const defineTool = (spec) => spec
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -40,6 +41,7 @@ function toJsonSchema(dsl) {
   }
   return { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false }
 }
+
 const VIKARMA_REASONS = ['未触发', '语气偏离', '条件不成立']
 
 /**
@@ -83,6 +85,13 @@ function toolSpecs(executes) {
         description:
           'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）。默认 fact。',
       },
+      source: {
+        type: 'string',
+        required: false,
+        enum: ['user', 'tool', 'review', 'infer'],
+        description:
+          '这条从哪来（分层记忆 2026-12-09：条条带来源，出口会亮「来源·…」）：user 用户亲口说／tool 工具验证过／review 自己复盘掂出来的／infer 从残片推的（缝合）。不填=未标。原话、验证的条翻出来时可信度高于推断——写的时候顺手标一句，以后翻起来不用自己猜。',
+      },
       slot: {
         type: 'string',
         required: false,
@@ -116,7 +125,7 @@ function toolSpecs(executes) {
         type: 'string',
         required: false,
         description:
-          'kind=habit 时写情境：在什么场合下我会照着做（一句短语，如「他问起记忆架构时」「每晚收工前」）。同一个情境再写一次 = 这个习惯又发生了一次；第 2 次习惯成立，第 3 次起走快通路（单独一段送到开头，不参与竞争）。' +
+          'kind=habit 时写情境：在什么场合下我会照着做（一句短语，如「他问起记忆架构时」「每晚收工前」）。同一个情境再写一次 = 这个习惯又发生了一次；第 2 次习惯成立，第 3 次起走快通路（单独一段送到开头，不参与竞争；要真的挂上开头，这条至少得有一次答过四问——changes/conflicts/will_do/known 任一，一条没答过的到次数也不进开头。随手记习惯的话，顺手答一问就行）。' +
           'kind=curiosity 时写主题：这件事我想知道什么（一句短语）。同一个主题再写一次 = 我又惦记了一遍（次数 +1）。' +
           'kind=skill 时写名字：这门手艺叫什么（一句短语）。同一个名字再写一次 = 又成了一次；这次所在的工作目录会记进它的情境，两种**不同**的情境各成过一次，这条技能才成立（不是碰巧）。' +
           'kind=person 时写人名：记住的是谁（一句短语）。同一个人再记一次 = 画像更新：新画像顶上，旧画像退下（不删，翻得到）——最新画像代表现在的认识。',
@@ -478,4 +487,6 @@ function toolSpecs(executes) {
   }),
   ]
 }
+
 export { toolSpecs, toJsonSchema }
+
