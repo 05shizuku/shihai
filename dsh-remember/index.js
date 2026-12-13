@@ -1223,6 +1223,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
         '· 分级：确认过的直接说；推断标「多半／据…推」；翻不到的，说没有，不补细节。',
         '· 缝合：几条残记录拼出的经过，标「据…重建」，不当事实说。',
         '· 冲突：账本和用户最新说法撞上，当场问清以哪个为准，不悄悄统一口径。',
+        '· 公开场合（群/多人）：只给结果和一句状态；实现过程、内部结构、家底数字默认私聊层。',
       ].join('\n')
       try {
         const off = sp.section({ name: 'dsh-remember:note', order: clamp(cfg.sectionOrder, 1000, 9999) + 1, text: () => rulesNote, interpolate: false })
@@ -2546,6 +2547,7 @@ export function apply(ctx, baseConfig = {}) {
         '· 分级：确认过的直接说；推断标「多半／据…推」；翻不到的，说没有，不补细节。',
         '· 缝合：几条残记录拼出的经过，标「据…重建」，不当事实说。',
         '· 冲突：账本和用户最新说法撞上，当场问清以哪个为准，不悄悄统一口径。',
+        '· 公开场合（群/多人）：只给结果和一句状态；实现过程、内部结构、家底数字默认私聊层。',
       ].join('\n')
       add('dsh-remember:note', clamp(cfg.sectionOrder, 1000, 9999) + 1, () => rulesNote)
     }
