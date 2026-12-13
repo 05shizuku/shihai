@@ -57,6 +57,7 @@ import { fastRelTime, fastSummary, renderFastLine } from '../../core/fast.js'
 import { INTENT_LABEL, intentRelTime, renderIntentLine, summarizeIntents } from '../../core/intent.js'
 import { EMOTION_LABEL, emotionRelTime, renderEmotionNote } from '../../core/emotion.js'
 import { countLines, tailLines } from '../../core/protocol/io.js'
+import { statSync } from 'node:fs'
 import { noteDisplay } from '../../core/protocol/book.js'
 // R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1）：八段出口统一走 wrapUntrusted——
 // 出口包裹单实现住 core/protocol/trust.js（契约 1），包裹只挂出口渲染、不进账本（契约 2），
@@ -68,6 +69,28 @@ function clamp(n, lo, hi) {
   const v = Number(n)
   if (!Number.isFinite(v)) return lo
   return Math.max(lo, Math.min(hi, v))
+}
+
+/**
+ * R13-E6（2026-12-13，R1D-05 收尾）：行数计数的 (size, mtimeMs) 缓存。
+ * /status 每 5 秒被前端拉一次，每次 countLines ×4（fast/intent/lines/echo——峰值
+ * ~1.4MB/拍整文件 IO 只为数行数）。账本 jsonl 是 append-only（size 单调增）：
+ * size+mtime 没变 = 行数必然没变。stat 失败走原路（文件不存在等，countLines 自答）。
+ * 等价性：输出与 countLines 直调逐值相同——status 回执逐字不变红线不破。
+ */
+const _lineCountCache = new Map() // path → { key: `${size}:${mtimeMs}`, count }
+function countLinesCached(path) {
+  try {
+    const st = statSync(path)
+    const key = `${st.size}:${st.mtimeMs}`
+    const hit = _lineCountCache.get(path)
+    if (hit && hit.key === key) return hit.count
+    const count = countLines(path)
+    _lineCountCache.set(path, { key, count })
+    return count
+  } catch {
+    return countLines(path)
+  }
 }
 
 export function createStatusCommands({ book, log, cfg, now = () => Date.now(), pulls, ledger, emo, identity, editable, env }) {
@@ -449,7 +472,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         return {
           enabled: c.enabled && c.fastEnabled !== false,
           source,
-          copied: countLines(book.files.fast),
+          copied: countLinesCached(book.files.fast),
           ...sum,
           recent: book.fastIndex.slice(0, 5).map((ev) => ({
             id: ev.id,
@@ -476,7 +499,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
           sources,
           source: sources[0] ?? '',
           byGroup,
-          copied: countLines(book.files.intent),
+          copied: countLinesCached(book.files.intent),
           ...sum,
           recent: book.intentIndex.slice(0, 5).map((ev) => ({
             id: ev.id,
@@ -701,9 +724,10 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       sprout: { today: book.sproutAgg.today, total: book.sproutAgg.total },
       sealed,
       workspaces: env.listWorkspaces(),
-      // 计数走 countLines（只数行不 parse）—— status 每几秒被拉一次，别为它整本解析
-      rawLines: countLines(book.files.lines),
-      rawEchoes: countLines(book.files.echo),
+      // 计数走 countLines（只数行不 parse）—— status 每几秒被拉一次，别为它整本解析；
+      // R13-E6：再叠 (size,mtime) 缓存，账本只增不改，字节没变行数必没变（省掉每拍 4 次整文件 IO）
+      rawLines: countLinesCached(book.files.lines),
+      rawEchoes: countLinesCached(book.files.echo),
       // 统一时间锚的原始数据：上次写账本 / 上次有情绪（emotion.lastAt）/ 上次被叫醒（wake.lastWakeAt）
       lastLineAt: (() => {
         try {

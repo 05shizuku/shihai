@@ -585,6 +585,11 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
         }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
+        // R13-E7：心跳兜底清扫断流残账（turnPendingMap/turnTexts 超 24h 条目）
+        try {
+          const swept = bridge?.sweepTurnMaps?.()
+          if (swept) log(`断流残账清扫：turn 映射超 24h 条目 ${swept} 条（turn/end 丢失现场——挂起本体自有过期，只清桥内存映射）`)
+        } catch { /* 清扫失败不影响心跳 */ }
       } catch (err) {
         log(`心跳写不进去：${err?.message ?? err}`)
       }
@@ -1218,6 +1223,46 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       log(`群流结算失败且留证也失败（群 ${groupId}）：${dumpErr?.message ?? dumpErr}`)
     }
   }
+
+  /**
+   * R13-E7（桥专项审查 P1「发送失败黑洞」）：deliver 发送失败留证——挂起在认领时已消费，
+   * 发送失败=回话永久丢，旧实现只有一行日志（正撞「生成成功≠发送成功」红线）。照
+   * dumpFailedFlow 家族落 send-failed-<ts>.json（目标+正文截断+错误），只留最新 10 份。
+   * 不自动 revive（重发有重复打扰风险——宁可漏不可吵）；留证让「丢了什么、丢在哪」可查，
+   * 看门狗的滞留告警（primedWaiting）与之互补。
+   */
+  function dumpFailedSend(dest, kind, text, err) {
+    if (!homeDir) return
+    const file = join(homeDir, `send-failed-${Date.now()}.json`)
+    try {
+      atomicWriteJson(file, {
+        at: Date.now(),
+        dest: String(dest ?? ''),
+        kind: String(kind ?? 'text'),
+        target: String(dest ?? ''),
+        text: String(text ?? '').slice(0, 500),
+        error: String(err?.message ?? err ?? '').slice(0, 300),
+      })
+      let swept = 0
+      try {
+        const dumps = []
+        for (const name of readdirSync(homeDir)) {
+          const m = /^send-failed-(\d{13})\.json$/.exec(name)
+          if (m) dumps.push({ name, ts: Number(m[1]) })
+        }
+        dumps.sort((a, b) => b.ts - a.ts)
+        for (const d of dumps.slice(FAILED_FLOW_KEEP)) {
+          try {
+            rmSync(join(homeDir, d.name), { force: true })
+            swept += 1
+          } catch { /* 删不动留到下拍 */ }
+        }
+      } catch { /* 目录读不动就算了，留证本体已落 */ }
+      log(`回话发送失败留证 → ${file}${swept ? `；清扫旧留证 ${swept} 份（只留最新 ${FAILED_FLOW_KEEP} 份）` : ''}`)
+    } catch (dumpErr) {
+      log(`发送失败且留证也失败（${dest}）：${dumpErr?.message ?? dumpErr}`)
+    }
+  }
   async function flushTopicFlow(groupId, now = Date.now()) {
     const cache = topicFlowCache.get(String(groupId))
     topicFlowCache.delete(String(groupId))
@@ -1420,9 +1465,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     return null
   }
   // assistant 首步用：把资格记到这一转名下（turn/end 走「认领」路要查这张表）。
+  // R13-E7（桥专项审查 P2-3）：value 从裸 key 升为 { key, at }——turn/end 是唯一
+  // 删除点，断流时条目永存；带登记时间，心跳 sweepTurnMaps 按龄清扫（24h，对齐
+  // 挂起保留期口径）。
   const claimOwed = (turn) => {
     const k = takeOwed()
-    if (k && Number.isFinite(turn)) turnPendingMap.set(turn, k)
+    if (k && Number.isFinite(turn)) turnPendingMap.set(turn, { key: k, at: Date.now() })
     return k
   }
   // 资格去重后再入队（同一条挂起在队里只留一份，防 GUI 轮放回 + 重绑后双份）。
@@ -1436,7 +1484,28 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 这一转带没带我们的递话（user/message echo）：带的才许把认领到的挂起发出去 ——
   // GUI 打字/环境更新开的转没带 echo，认领了也只许放回（2026-11-10 真事：GUI
   // 轮的「干活的小结」差点当回话发进她私聊；群友的扩展榜挂起被中间轮吃掉）。
-  let sawPrompt = false
+  // R13-E7（桥专项审查 P1）：旗从全局布尔升级为**绑 turn 号**——旧实现是单旗、只在
+  // turn/end 复位：turn/end 丢失（断流/换壳，12-12 02:16 turn=110 那类现场）后旗残留，
+  // 下一转的 turn/end 借旧旗越过发送闸（跨转借旗）。现在立旗记「哪一转」：
+  // turn/end 只认同转的旗（sawPromptTurn === turn），跨转结构性读到 false；
+  // 无 turn 的 echo（旧形状）记 'any'，保持旧行为等价（立了就认，读完即清）。
+  let sawPromptTurn = null
+  // R13-E7（桥专项审查 P2-3）：断流残账清扫——turn/end 是 turnPendingMap/turnTexts
+  // 的唯一删除点，turn/end 丢失（断流/换壳）时条目永存（turnTexts 还滞留整轮正文）。
+  // 心跳每分钟调一次本函数，按登记年龄清扫（24h，对齐挂起保留期口径）；挂起本体
+  // 自有 pending 侧过期，这里只清桥内存的映射。返回清扫数供心跳日志出声。
+  const TURN_MAP_KEEP_MS = 24 * 60 * 60 * 1000
+  function sweepTurnMaps() {
+    const nowMs = Date.now()
+    let swept = 0
+    for (const [t, entry] of turnPendingMap) {
+      if (nowMs - (entry?.at ?? 0) > TURN_MAP_KEEP_MS) { turnPendingMap.delete(t); swept += 1 }
+    }
+    for (const [t, entry] of turnTexts) {
+      if (nowMs - (entry?.at ?? 0) > TURN_MAP_KEEP_MS) { turnTexts.delete(t); swept += 1 }
+    }
+    return swept
+  }
   // 戳一戳的回音：同一人一分钟内只戳回去一次，防连戳刷屏。
   const pokeBackAt = new Map()
   const POKE_COOLDOWN_MS = 60 * 1000
@@ -1967,8 +2036,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     if (!qm) return text
     try {
       const qmid = String(qm[1]).trim()
-      const candidates = groupId ? [join(homeDir, `messages-group-${groupId}.jsonl`)] : []
-      if (userId) candidates.push(join(homeDir, `messages-private-${userId}.jsonl`))
+      // R13-E7（桥专项审查 P2）：文件名 id 段过 safeIdPart——与写侧 fileFor 同一洗法
+      //（「校验结构性不靠记性」：怪值进不了文件名，读侧与写侧天然对齐）。
+      const candidates = groupId ? [join(homeDir, `messages-group-${safeIdPart(groupId)}.jsonl`)] : []
+      if (userId) candidates.push(join(homeDir, `messages-private-${safeIdPart(userId)}.jsonl`))
       candidates.push(join(homeDir, 'messages-misc.jsonl'), join(homeDir, 'messages.jsonl'))
       for (const logFile of candidates) {
         if (!existsSync(logFile)) continue
@@ -2113,6 +2184,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           log(`回话(${i + 1}/${bubbles.length}) 已发 → ${dest}：${bubbles[i].slice(0, 60)}${bubbles[i].length > 60 ? '…' : ''}`)
         } catch (err) {
           log(`回话发送失败 → ${dest}：${err?.message ?? err}`)
+          // R13-E7（发送失败黑洞）：挂起在认领时已消费，失败=回话永久丢——落证可查
+          dumpFailedSend(dest, 'text', bubbles[i], err)
         }
         if (i < bubbles.length - 1 || images.length) await new Promise((ok) => setTimeout(ok, 250))
       }
@@ -2124,6 +2197,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           log(`发图已发 → ${dest}：${images.length} 张（单独一条）`)
         } catch (err) {
           log(`发图失败 → ${dest}：${err?.message ?? err}`)
+          dumpFailedSend(dest, 'image', images.join(', '), err)
         }
       }
       // 2026-12-10 全量审核修②：管线级再兜一层 —— 管线里任何未被内层接住的意外
@@ -2174,7 +2248,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // v0.8.7 要防的事故类从闸的眼皮底下走过去了）。
           if (bound && pending.isVerified(bound)) {
             // 这一转带我们的递话 —— turn/end 的发送闸看这面旗（GUI 轮不带）。
-            sawPrompt = true
+            // R13-E7：旗绑 turn 号（有 turn 精确绑定；无 turn 记 'any' 保旧行为）。
+            sawPromptTurn = Number.isFinite(turn) ? turn : 'any'
             // 先记「刚认下的这条」的回话资格；等这一转的 assistant 首步来认领
             // （user/message 不带 turn，turn 要从 assistant 上拿）。
             reOwe(bound, false)
@@ -2199,6 +2274,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 不在这里认挂起：turn/start 分不清这一转是我们递的话开的还是 GUI
         // 打字开的，盲认会抢走别人的挂起（2026-11-05 turn 232 真抢过）。
         // 认领走 assistant 首步：见下面 assistant/message 分支。
+        // （R13-E7 曾试过在此复位 sawPrompt——smoke 的「串台闸」场景实锤不可行：
+        //  user echo 先于 turn/start 到的形状下，复位会把正当旗清掉、挂起改走
+        //  放回路，随后被 GUI 小结轮经别名认证放行。改旗绑 turn 号，见 sawPromptTurn。）
         return
       }
 
@@ -2224,9 +2302,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             // 工具步的标记不是人话（2026-11-08 真事：原样发进了她的私聊）
             log('工具调用标记不当回话（跳过）')
           } else {
-            const list = turnTexts.get(turn) ?? []
+            // R13-E7（桥专项审查 P2-3）：形态 { texts, at }——断流时 turn/end 不来，
+            // 心跳 sweepTurnMaps 按登记年龄清扫（正文滞留比挂起 key 更占内存）。
+            const entry = turnTexts.get(turn)
+            const list = entry?.texts ?? []
             list.push(text)
-            turnTexts.set(turn, list)
+            turnTexts.set(turn, { texts: list, at: entry?.at ?? Date.now() })
           }
         }
         return
@@ -2234,10 +2315,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
 
       if (type === 'turn/end') {
         const turn = Number(data?.turn)
-        // 读走 echo 旗：这一转带没带我们的递话（GUI/环境轮没带，见 sawPrompt）。
-        const hadPrompt = sawPrompt
-        sawPrompt = false
-        const texts = Number.isFinite(turn) ? (turnTexts.get(turn) ?? []) : []
+        // 读走 echo 旗：这一转带没带我们的递话（GUI/环境轮没带，见 sawPromptTurn）。
+        // R13-E7：旗绑 turn 号——只认同转的旗（跨转借旗结构性消除）；
+        // 'any' = 无 turn 的旧形状 echo（旧行为等价）；读完即清。
+        const hadPrompt = sawPromptTurn !== null && (sawPromptTurn === 'any' || sawPromptTurn === turn)
+        sawPromptTurn = null
+        const texts = Number.isFinite(turn) ? (turnTexts.get(turn)?.texts ?? []) : []
         if (Number.isFinite(turn)) turnTexts.delete(turn)
         log(`整轮收尾 turn=${Number.isFinite(turn) ? turn : '未知'} 攒的正文=${texts.length} 段`)
         // [v0.12.1 正门复归 2026-12-10] 退役试验一轮即止：显式发送的首次实战就漏按
@@ -2255,7 +2338,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         if (r && Number.isFinite(turn)) turnPendingMap.delete(turn) // 精认成功也清认领表（慢泄漏，2026-11-17 复核抓的）
         let how = '精认'
         if (!r) {
-          const k = Number.isFinite(turn) ? turnPendingMap.get(turn) : null
+          const entry = Number.isFinite(turn) ? turnPendingMap.get(turn) : null
+          const k = entry?.key ?? null
           if (Number.isFinite(turn)) turnPendingMap.delete(turn)
           if (k) {
             r = pending.takeByKey(k, Date.now())
@@ -2528,6 +2612,8 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     get groupFlowEnabled() {
       return groupFlowEnabled
     },
+    // R13-E7：断流残账清扫（心跳每分钟调；turn/end 丢失时 turnPendingMap/turnTexts 的条目按龄出清）
+    sweepTurnMaps,
     dispose() {
       disposed = true
       writeLastEventAt(Date.now()) // 停机时刻落盘——下次起来才算得出停了多久
