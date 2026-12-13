@@ -2,9 +2,10 @@
  * 照片三件套（v0.7.0）：收图落盘、递话时给本地路径（会话那头能 read_image 真看见）、
  * 回话里 [发图:xxx] 拆出来转成 OneBot 图片段。
  *
- * 存图边界：只存明确交给我的（私聊发我的、群里 @ 我发我的）；
- * 群里没 @ 我的图只留直链在消息流里，我不主动扒群相册。
- * 人像要本人点头 —— 这条纪律比功能重要，别拿「存了方便看」当借口。
+ * 存图边界（R12 更新，2026-12-13 头注对齐）：私聊发我的、群里 @ 我发我的照存；
+ * R12 起**群里未 @ 我的图/文件也落盘预取**（直链 57 分钟 TTL——不预取就永久丢，
+ * 本地副本是持久形态，readDoc 优先读；index.js 媒体预取前移批）。仍不主动扒群相册——
+ * 只存消息里带直链的。人像要本人点头——这条纪律比功能重要，别拿「存了方便看」当借口。
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'

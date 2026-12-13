@@ -569,7 +569,6 @@ export function apply(ctx, baseConfig = {}) {
     // [v0.12.3 挂起滞留看门狗]（根因报告 report-settlement-gap.md 建议①）：
     // 滞留告警阈值 30 分钟；同一波滞留私聊提醒最多每 30 分钟一次（ERROR 日志每拍都打）。
     const STALL_ALERT_MS = 30 * 60 * 1000
-    let lastStallAlertAt = 0
     const beat = () => {
       try {
         const arr = readJson(pendingFile, null)
@@ -582,12 +581,8 @@ export function apply(ctx, baseConfig = {}) {
 writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pending: list.length, primedWaiting: stall.count, ws: livenessBox.current?.isWsAlive() ? 1 : 0, silentMs: livenessBox.current?.wsSilentMs(), lastEventAt: livenessBox.current?.lastIncomingAt ?? null }))
         if (stall.shouldAlert) {
           log(`ERROR 挂起滞留 ${stall.count} 条，最老已 ${stall.minutes} 分钟没人领（宿主回合链断了？回话会静默丢——看 heartbeat.json 的 primedWaiting，侧门可补发）`)
-          // [v0.12.3] warnOps 私聊推送已停（2026-12-12，猫猫：运维警报不该占我的聊天框）
-          // —— ERROR 日志留着（bridge.log 可查），不再推到 allowUsers 的私聊。
-          // if (Date.now() - lastStallAlertAt >= STALL_ALERT_MS) {
-          //   lastStallAlertAt = Date.now()
-          //   bridge?.warnOps?.(`[桥看门狗] 有 ${stall.count} 条 QQ 回话挂起已滞留 ${stall.minutes} 分钟没人领（宿主回合链断了，回话会静默丢），可用侧门补发`)?.catch(() => { })
-          // }
+          // warnOps 私聊推送 2026-12-12 拍板移除（R13-E8 删死方法）——运维警报只进
+          // bridge.log，不占猫猫的聊天框。
         }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
@@ -1144,7 +1139,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 群参与 v1（2026-11-21，规格：amikar\docs\group-participation.md）：
   // @ 开话题窗——窗内非 @ 消息攒进缓存、不唤醒；窗关闭打包一轮递入
   //（若窗群里恰有活跃群挂起，那轮回话照常走，群流下一窗再并——不叠加唤醒）。
-  // 刹车（规格硬编码）：窗长 8 分钟写死、窗内不逐条唤醒、缓存上限 20 条、
+  // 刹车（规格硬编码）：窗长 6 分钟写死（R12 起；头注旧写 8 分钟为漂移，2026-12-13 对齐）、窗内不逐条唤醒、缓存上限 20 条、
   // 总开关 cfg.groupFlow 默认关。
   const groupFlowEnabled = cfg.groupFlow === true
   const GROUP_WINDOW_MS = 6 * 60 * 1000   // R12：8→3→1→6 分钟（维护者 2026-12-08 拍板——重装后改 6 分钟一窗，降噪省 token）
@@ -2177,7 +2172,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const sid = String(session?.id ?? session?.header?.id ?? '')
       const data = event?.data ?? {}
       const type = String(event?.type ?? '')
-      if (type === 'user/message' || type === 'assistant/message') {
+      if (type === 'user/message') {
+        // R13-E8 日志降噪：assistant/message 一步一条（思考/工具/正文），全打会把 512KB
+        // 轮转刷穿（审查 P3）——中间步不打（turn/end 有「整轮收尾」收口日志），只留
+        // user/message（递话锚点）。
         log(`会话事件 ${type} sid=${sid || '(空)'} target=${targetSid || '(未定)'}`)
       }
       if (!sid) return
@@ -2446,7 +2444,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             // 本身是 @/唤醒词点名递话 → 从挂起原文提取昵称，自动补在末段回复前。
             // 闸拦「内部小结」的原职能保留：没认领递话的轮照旧作废不补。
             // 夜的教训：评审类长回复四次漏 @，纪律救不了结构——桥自己补。
-            const nick = nicknameFromDelivery(r.text ?? '')
+            const nick0 = nicknameFromDelivery(r.text ?? '')
+            // R13-E8（审查 P3）：nick 滤 @/换行——伪造 @ 或断行补进正文会畸形（余地面窄，结构性封死）
+            const nick = nick0 ? String(nick0).replace(/[@\r\n]/g, '').trim() : ''
             if (nick) {
               const lastSeg = String(texts[texts.length - 1] ?? '')
               text = `@${nick} ` + splitBubbles(lastSeg, { maxBubbles: 999 }).join('\n\n')
@@ -2514,23 +2514,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     /** 冒烟/调试用：手动喂一条会话事件 */
     onSessionEvent,
     /**
-     * 运维私聊告警口（v0.12.3 挂起滞留看门狗，根因报告 report-settlement-gap.md 建议①）：
-     * 用桥自己的 send_private_msg 发给白名单第一人（allowUsers[0]）。只给看门狗/
-     * 自检类告警用 —— 回话正路走 deliver + 发送闸，别从这里绕（绕过闸 = 串台风险）。
-     * 发不出去（OneBot 不在）只记日志，绝不抛 —— 告警不许把心跳炸了。
+     * [R13-E8 删除] warnOps 运维私聊告警口——2026-12-12 拍板停用（运维警报不该占
+     * 猫猫的聊天框），告警只进 bridge.log（ERROR 每拍在案）；本批移除死方法与
+     * onebot.sendPrivate/sendGroup 两个零引用退役件（git 历史可溯）。
      */
-    async warnOps(text) {
-      const to = Number(Array.isArray(cfg.allowUsers) ? cfg.allowUsers[0] : NaN)
-      if (!Number.isFinite(to) || to <= 0) return false
-      try {
-        await onebot.sendPrivate(String(to), String(text ?? ''))
-        log(`运维告警已发 → ${to}：${String(text ?? '').slice(0, 80)}`)
-        return true
-      } catch (err) {
-        log(`运维告警发送失败 → ${to}：${err?.message ?? err}`)
-        return false
-      }
-    },
     targetSessionId,
     addCleanup,
     /** 表情库重读（她新分享了表情包，不用重启桥） */

@@ -172,6 +172,9 @@ export class OnebotClient {
   async call(action, params = {}, { timeoutMs = 30000 } = {}) {
     const res = await fetch(`${this.httpUrl}/${action}`, {
       method: 'POST',
+      // R13-E8（审查 P3「重定向 SSRF 微缝」）：带 token 的 POST 不跟随重定向——被劫持/
+      // 异常协议端把 token 重定向到别处的面封死；正常端点永 2xx，行为零变化。
+      redirect: 'manual',
       headers: {
         'content-type': 'application/json',
         ...(this.httpToken ? { authorization: `Bearer ${this.httpToken}` } : {})
@@ -187,15 +190,9 @@ export class OnebotClient {
     return out
   }
 
-  /** 把回话发回私聊。（R1B-09：生产零调用、仅测试存活——退役候选） */
-  async sendPrivate(userId, text) {
-    return this.sendPrivateSegments(userId, [{ type: 'text', data: { text } }])
-  }
-
-  /** 群里 @ 我的，回进群里。（R1B-09：生产零调用、仅测试存活——退役候选） */
-  async sendGroup(groupId, text) {
-    return this.sendGroupSegments(groupId, [{ type: 'text', data: { text } }])
-  }
+  /** [R13-E8 删除] sendPrivate/sendGroup 文本快捷版——R1B-09 起生产零调用（唯一调用者
+   *  warnOps 已于 2026-12-12 拍板停用、R13-E8 移除），段落版 sendPrivateSegments/
+   *  sendGroupSegments 在役。git 历史可溯。 */
 
   /** 私聊发消息段（文字 + 图片，v0.7.0 的照片三件套用这个）。 */
   async sendPrivateSegments(userId, segments) {
