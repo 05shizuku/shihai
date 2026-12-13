@@ -1,4 +1,4 @@
-# 识海 (shihai)
+﻿# 识海 (shihai)
 
 ![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.32.1-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.896%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
 
@@ -177,7 +177,6 @@ graph TB
 `shell/` 原生工作台已加入多智能体协作批次：主控（当前 Amikar 会话）协调调研、执行、测试、审查四个首轮岗位；测试与审查在执行结束后并行；自愈只能人工触发且最多两轮。岗位沿用 `sub_task`、`subtasks.json`、`usage.jsonl` 与预算闸，并有工具白名单及命令/写入路径二次授权。页面入口在 Web 工作台「协作工作台」。
 
 v1.1 已补强岗位工具隔离、符号链接路径防逃逸、后台超时任务保护、自愈后重新测试/审查及正式验收 API。完整实现与已知限制见 [`docs/多智能体协作工作台-v1.1-实现说明.md`](./docs/多智能体协作工作台-v1.1-实现说明.md)；源码复核记录见 [`docs/代码复核与修复记录-v1.1.md`](./docs/代码复核与修复记录-v1.1.md)。
-源码覆盖更新与首次只读验收步骤见 [`INSTALL-协作工作台试用说明.md`](./INSTALL-协作工作台试用说明.md)。
 
 ## 审计与分享面
 
