@@ -2064,10 +2064,20 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       for (const logFile of candidates) {
         if (!existsSync(logFile)) continue
         const rows = readFileSync(logFile, 'utf8').split('\n').filter(Boolean)
-        for (let i = rows.length - 1; i >= 0; i--) {
+        // 先定位本条消息自己在册里的行——册子是乱序追加的（事件到达序≠对话序），
+        // 盲扫册尾会撞上本条之后的行。定位到再往更早的方向扫。
+        let start = rows.length - 1
+        if (selfMid) {
+          for (let i = rows.length - 1; i >= 0; i--) {
+            try {
+              const row = JSON.parse(rows[i])
+              if (String(row.mid ?? '') === String(selfMid)) { start = i - 1; break }
+            } catch { /* 坏行跳过 */ }
+          }
+        }
+        for (let i = start; i >= 0; i--) {
           try {
             const row = JSON.parse(rows[i])
-            if (selfMid && String(row.mid ?? '') === String(selfMid)) continue
             const who = String(row.nickname ?? row.userId ?? '某人')
             const what = String(row.text ?? '')
               .replace(/\[图片直链\][^\n]*/g, '')
