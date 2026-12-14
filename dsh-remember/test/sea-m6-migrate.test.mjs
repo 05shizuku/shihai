@@ -65,7 +65,7 @@ test('organs.body：机制键全搬，isolation 四键剔除（organ 键优先�
   }
 })
 
-test('organs.reach：deny/allow 剔除由并集接管；targetRoot 失效值保留在 organ 层（行为零变化，是否复活交猫猫拍板）', () => {
+test('organs.reach：deny/allow 剔除由并集接管；targetRoot 失效值被自愈清洗（2026-12-13 猫猫拍板「弄成自动恢复」——原钉「原样保留待拍板」的拍板已落地）', () => {
   const { sea, report } = buildSeaConfigFromOlds({
     reachCfg: {
       enabled: true,
@@ -77,7 +77,7 @@ test('organs.reach：deny/allow 剔除由并集接管；targetRoot 失效值保�
   })
   const organ = sea.organs.reach
   assert.equal(organ.enabled, true)
-  assert.equal(organ.targetRoot, 'session-[removed]', '失效怪值原样保留（reach 维持现状）')
+  assert.equal(organ.targetRoot, '', '失效占位符被自愈清洗（猫猫 2026-12-13 拍板自动恢复；真机实锤：reach 拿着占位符主动性全废）')
   assert.equal(organ.checkInEveryMinutes, 360)
   assert.ok(!('denyRoots' in organ), 'deny 由并集接管（从严：reach 多隔离一项）')
   assert.ok(!('allowRoots' in organ))
