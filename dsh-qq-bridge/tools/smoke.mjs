@@ -116,7 +116,10 @@ async function main() {
       allowGroups: [111111111],
       selfUin: 20002,
       sessionId: 'session-x',
-      promptPrefix: '【QQ】'
+      promptPrefix: '【QQ】',
+      // 旧行为保留区（v0.13.0）：本段钉的是正文结算直发群的老路（点名闸/自动补点名/
+      // 去重重放）——群回合侧门-only 的出厂默认钉在本文件末尾的独立段。
+      groupSideDoorOnly: false
     })
 
     ok(typeof bridge?.dispose === 'function', 'apply 返回桥（带 dispose）')
@@ -770,7 +773,9 @@ async function main() {
       allowGroups: [111111111],
       selfUin: 20002,
       sessionId: 'session-x',
-      promptPrefix: '【QQ】'
+      promptPrefix: '【QQ】',
+      // 旧行为保留区（v0.13.0）：本段钉发图拆段/白名单闸在群结算里的老路（同上）
+      groupSideDoorOnly: false
     })
 
     // 群里 @ 我带图：也存（没 @ 我的群图只留直链，不存）
@@ -1044,6 +1049,117 @@ async function main() {
   } finally {
     http5.close()
     rmSync(dir5, { recursive: true, force: true })
+  }
+
+  // —— 群回合侧门-only（v0.13.0，出厂默认）：群正文结算只拦记不直发；私聊照常 ——
+  const dir6 = join(tmpdir(), `dsh-qq-bridge-smoke6-${process.pid}`)
+  rmSync(dir6, { recursive: true, force: true })
+  mkdirSync(dir6, { recursive: true })
+  process.env.DSH_HOME = dir6
+  const sent6 = []
+  const http6 = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      sent6.push({ action: req.url.replace(/^\//, ''), body: body ? JSON.parse(body) : {} })
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ status: 'ok', retcode: 0, data: null }))
+    })
+  })
+  await new Promise((r) => http6.listen(0, '127.0.0.1', r))
+  const port6 = http6.address().port
+  try {
+    const { ctx, prompted } = makeCtx()
+    // 不配 groupSideDoorOnly = 出厂默认开（猫猫拍板的方向，2026-12-14）
+    const bridge = apply(ctx, {
+      onebotHttp: `http://127.0.0.1:${port6}`,
+      onebotWs: '',
+      allowUsers: [10001],
+      allowGroups: [111111111],
+      selfUin: 20002,
+      sessionId: 'session-x',
+      promptPrefix: '【QQ】'
+    })
+    const logText = () => {
+      try { return readFileSync(join(dir6, '.dsh-qq-bridge', 'bridge.log'), 'utf8') } catch { return '' }
+    }
+    ok(logText().includes('群回合侧门-only：正文结算不再直发群'), '启动模式行在场（bridge.log 一眼看出侧门-only）')
+
+    // 群 @ → 递话 → 回话轮：正文被拦，群里一个字不发
+    await bridge.handleOnebotEvent({
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 111111111,
+      message_id: 9801,
+      user_id: 77004,
+      sender: { nickname: '群友甲' },
+      message: [{ type: 'at', data: { qq: 20002 } }, { type: 'text', data: { text: '在吗？' } }]
+    })
+    await TICK()
+    ok(prompted.length === 1, '群 @ 照常递进会话（拦的是回话不是递话）')
+    const gLine6 = String(prompted[0]?.content?.[0]?.text ?? '')
+    ctx.__emit({ id: 'session-x' }, {
+      type: 'user/message',
+      seq: 40,
+      time: Date.now(),
+      data: {
+        message: { role: 'user', content: [{ type: 'text', text: gLine6 }] },
+        source: { kind: 'user', rpcId: prompted[0]?.requestId }
+      }
+    })
+    ctx.__emit({ id: 'session-x' }, { type: 'turn/start', seq: 40, time: Date.now(), data: { turn: 40 } })
+    ctx.__emit({ id: 'session-x' }, {
+      type: 'assistant/message',
+      seq: 41,
+      time: Date.now(),
+      data: { turn: 40, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '@群友甲 在的' }] } }
+    })
+    ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 42, time: Date.now(), data: { turn: 40, reason: 'completed' } })
+    await TICK(300)
+    ok(!sent6.some((s) => s.action === 'send_group_msg'), '侧门-only：群回合正文不直发（send_group_msg 零次）')
+    const blocked6 = logText()
+    ok(blocked6.includes('群回合正文已拦（侧门模式）'), '拦记录在场（bridge.log）')
+    ok(blocked6.includes('若要回话请走侧门'), '拦记录带「若要回话请走侧门」提示')
+    ok(bridge.pendingSize === 0, '挂起照常消费（不重排队，防侧门补发双发）')
+
+    // 私聊不受影响：老路照发
+    await bridge.handleOnebotEvent({
+      post_type: 'message',
+      message_type: 'private',
+      message_id: 9802,
+      user_id: 10001,
+      sender: { nickname: '同伴' },
+      message: [{ type: 'text', data: { text: '在吗' } }]
+    })
+    await TICK()
+    const pLine6 = String(prompted[1]?.content?.[0]?.text ?? '')
+    ctx.__emit({ id: 'session-x' }, {
+      type: 'user/message',
+      seq: 43,
+      time: Date.now(),
+      data: {
+        message: { role: 'user', content: [{ type: 'text', text: pLine6 }] },
+        source: { kind: 'user', rpcId: prompted[1]?.requestId }
+      }
+    })
+    ctx.__emit({ id: 'session-x' }, { type: 'turn/start', seq: 43, time: Date.now(), data: { turn: 41 } })
+    ctx.__emit({ id: 'session-x' }, {
+      type: 'assistant/message',
+      seq: 44,
+      time: Date.now(),
+      data: { turn: 41, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '在的，怎么了？' }] } }
+    })
+    ctx.__emit({ id: 'session-x' }, { type: 'turn/end', seq: 45, time: Date.now(), data: { turn: 41, reason: 'completed' } })
+    await TICK(300)
+    ok(
+      sent6.some((s) => s.action === 'send_private_msg' && String(s.body?.message?.[0]?.data?.text ?? '') === '在的，怎么了？'),
+      '私聊回合正文照发（私聊没有泄漏史，走老路）'
+    )
+
+    bridge.dispose()
+  } finally {
+    http6.close()
+    rmSync(dir6, { recursive: true, force: true })
   }
 
   console.log(`dsh-qq-bridge 冒烟：${passed} 项通过`)
