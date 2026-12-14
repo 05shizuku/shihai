@@ -119,6 +119,13 @@ export function normalizeSeaConfig(raw, defaults = defaultSeaConfig()) {
       ...o,
       enabled: typeof o.enabled === 'boolean' ? o.enabled : def.enabled !== false,
     }
+    // ★ 自愈（2026-12-13 迁移事故）：M6 配置迁移曾把 reach 的 targetRoot 写成
+    // "session-[removed]" 占位符（读丢原值时的产物）——organ 拿着它永远找不到目标
+    // 会话（真机实锤：reach 每拍都报「范围里没有够安静的会话」，主动性全废）。
+    // scrub：任何 organ 的 targetRoot 含 [removed] 占位符 → 视为缺失（回落链接管）。
+    if (typeof organs[name].targetRoot === 'string' && /\[removed\]/i.test(organs[name].targetRoot)) {
+      organs[name].targetRoot = ''
+    }
   }
   // 出厂表之外的器官（新器官先落配置后落代码的窗口期）：结构保住，enabled 缺省 true。
   for (const [name, o] of Object.entries(organsSrc)) {

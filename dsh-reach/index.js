@@ -323,7 +323,22 @@ export function apply(ctx, baseConfig = {}) {
     const out = {}
     if (!bcHas('allowRoots') && cfg.sea.isolation.allowRoots.length) out.allowRoots = cfg.sea.isolation.allowRoots
     if (!bcHas('denyRoots') && cfg.sea.isolation.denyRoots.length) out.denyRoots = cfg.sea.isolation.denyRoots
-    if (!bcHas('targetRoot') && cfg.sea.isolation.targetRoot) out.targetRoot = cfg.sea.isolation.targetRoot
+    // ★ 2026-12-13 自愈（猫猫：弄成自动恢复）：targetRoot 含 [removed] 占位符或为空
+    // = 无效（迁移事故产物）→ 视为缺失：先回落 sea.isolation.targetRoot，再回落
+    // 统一 sessions.targetSessionIds[0]（那边住着真会话）。config.json 里的坏值不再赢。
+    const bcTarget = String(bc.targetRoot ?? '').trim()
+    const bcTargetOk = bcHas('targetRoot') && !/\[removed\]/i.test(bcTarget)
+    if (!bcTargetOk) {
+      const seaIso = String(cfg.sea.isolation.targetRoot ?? '').trim()
+      const seaSessions = Array.isArray(cfg.sea.sessions.targetSessionIds) ? cfg.sea.sessions.targetSessionIds.filter(Boolean) : []
+      const healed = seaIso && !/\[removed\]/i.test(seaIso) ? seaIso : (seaSessions[0] ?? '')
+      if (healed) {
+        out.targetRoot = healed
+        if (/\[removed\]/i.test(bcTarget)) log(`targetRoot 自愈：config.json 里的占位符（${bcTarget}）→ 回落统一配置（${healed}）`)
+      }
+    } else {
+      out.targetRoot = bc.targetRoot
+    }
     for (const [k, v] of Object.entries(organ)) {
       if (k === 'enabled') {
         // reach 有旧的总开关键（config.json 可写）——与记忆同款「只关不抬」：
