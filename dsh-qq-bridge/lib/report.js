@@ -52,6 +52,10 @@ export const VALIDATORS = {
   // 以前白名单不认这个键，设置页改了也存不住）
   groupFlow: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
 
+  // 群回合侧门-only（v0.13.0，猫猫拍板的治本方向）：群正文结算不直发群、只拦记，
+  // 群消息只走显式 send_group_msg（侧门直发）。默认 true；设 false 回退旧行为。
+  groupSideDoorOnly: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
+
   // 0.10.3 审查补：DEFAULTS/README 承诺可配、但设置页白名单一直不认的键——
   // POST 过来全被「白名单外的键」拒掉，只能手改 config.json。补齐校验器
   //（改完仍是热重载/重启后生效，跟别的键一个口径）：

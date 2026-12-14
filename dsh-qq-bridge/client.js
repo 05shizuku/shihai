@@ -159,6 +159,8 @@ window.__ModuleLoader__.load({
         allowUsers: (c.allowUsers ?? []).join('\n'),
         allowGroups: (c.allowGroups ?? []).join('\n'),
         groupFlow: c.groupFlow === true,
+        // 侧门-only（v0.13.0）：默认开——缺省按开算，只有显式 false 才显示为关
+        groupSideDoorOnly: c.groupSideDoorOnly !== false,
         wakeWords: (c.wakeWords ?? ['Amikar']).join('\n'),
         wakeCooldownMinutes: String(c.wakeCooldownMinutes ?? 10),
         // ③ 目标会话
@@ -203,6 +205,7 @@ window.__ModuleLoader__.load({
         allowUsers: splitLines(form.allowUsers),
         allowGroups: splitLines(form.allowGroups),
         groupFlow: form.groupFlow,
+        groupSideDoorOnly: form.groupSideDoorOnly,
         wakeWords: splitLines(form.wakeWords),
         wakeCooldownMinutes: form.wakeCooldownMinutes,
         pokeBack: form.pokeBack,
@@ -450,6 +453,8 @@ window.__ModuleLoader__.load({
           '关了桥整个待机（收发全停），设置页还能看。'),
         checkRow('有人戳我时戳回去', form.pokeBack, set('pokeBack'),
           '同一人同一分钟只回一次——群友问「为什么戳你不理我」，这是给她的回音。'),
+        checkRow('群回合侧门-only（正文结算不直发群）', form.groupSideDoorOnly, set('groupSideDoorOnly'),
+          '默认开（v0.13.0）：群回合的攒正文只记日志不群发，群消息只走显式 send_group_msg（侧门直发）；拦下的正文带「若要回话请走侧门」提示。关掉 = 回退旧行为（正文结算照发群）。私聊不受影响。'),
         numRow('回话最长多少字', form.replyMaxChars, set('replyMaxChars'),
           '超了截短，免得刷屏。'),
         numRow('等回话多久算过期（秒）', form.staleSeconds, set('staleSeconds'),

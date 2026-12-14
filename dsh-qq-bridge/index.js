@@ -99,6 +99,16 @@ export const DEFAULTS = {
    *（_expired 的「宁可不回，不翻旧账」照守，这个键绝不放宽它）。
    */
   fallbackWindowMinutes: 3,
+  /**
+   * [v0.13.0 群回合侧门-only 2026-12-14]（猫猫拍板的治本方向）：
+   * 群回合的正文结算不再直接发送——攒出的正文只写日志（附「若要回话请走侧门」提示），
+   * 群消息只走显式 send_group_msg（侧门直发，如 send.mjs/_grp.mjs 工具）。
+   * 根由：glm 偶发把思考混进正文（turn 256 八条直播、戳事件、mua 事件），
+   * 泄漏守卫三补四补仍在打地鼠——治本是让正文结算根本碰不到群发送。
+   * 挂起照常消费（等同（沉默）语义：看过即答、不重排队——重排队会和侧门补发双发）。
+   * 私聊回合不受影响（私聊没有泄漏史，走老路）。设 false = 回退旧行为（正文结算照发群）。
+   */
+  groupSideDoorOnly: true,
   /** 把我收到的消息结构化记一份（意图层的事件源；不写记忆） */
   messageLogEnabled: true,
   /** 消息流最多留多少行（超了裁旧的） */
@@ -1144,6 +1154,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 刹车（规格硬编码）：窗长 6 分钟写死（R12 起；头注旧写 8 分钟为漂移，2026-12-13 对齐）、窗内不逐条唤醒、缓存上限 20 条、
   // 总开关 cfg.groupFlow 默认关。
   const groupFlowEnabled = cfg.groupFlow === true
+  // [v0.13.0 群回合侧门-only]（猫猫拍板，2026-12-14）：默认开——缺省/坏值都按开算，
+  // 只有显式 false 才回退旧行为。deliver 的群出口在侧门模式下整体焊死（见 deliver），
+  // 正文结算（turn/end 主路、串台改道、shell 群@/群流）谁也碰不到群发送。
+  const groupSideDoorOnly = cfg.groupSideDoorOnly !== false
+  if (groupSideDoorOnly) log('群回合侧门-only：正文结算不再直发群（只拦记），群消息只走显式 send_group_msg；设 groupSideDoorOnly=false 可回退旧行为')
   const GROUP_WINDOW_MS = 6 * 60 * 1000   // R12：8→3→1→6 分钟（维护者 2026-12-08 拍板——重装后改 6 分钟一窗，降噪省 token）
   const GROUP_FLOW_CACHE_MAX = 20
   // R6 顺延（R3A-005，2026-11-30）：失败留证只留最新 10 份 —— dumpFailedFlow 落证时顺手清扫
@@ -2046,6 +2061,18 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
    *  （发群）和正常回话（发挂起对应的门）走同一条路，行为才一致。 */
   function deliver(toGroup, groupId, userId, raw) {
     const dest = toGroup ? `群 ${groupId}` : userId
+    /* [v0.13.0 群回合侧门-only 2026-12-14]（猫猫拍板的治本方向——真事故链：glm 偶发把
+     * 思考混进正文，turn 256 八条直播/戳事件/mua 事件，守卫三补四补仍在打地鼠）：
+     * 侧门模式下 deliver 的群出口整体焊死——正文结算（turn/end 主路、串台改道、
+     * shell 群@/群流）谁都不许再碰群发送；群消息只走显式 send_group_msg（侧门直发）。
+     * 返回 false = 没发出去（调用方可据此跳过「回话后开话题窗」一类的后续）。
+     * 私聊出口（toGroup=false）不受影响。挂起的消费语义由各调用点自理
+     *（turn/end 主路认领时挂起已出队 = （沉默）语义：看过即答，不重排队防双发）。 */
+    if (toGroup && groupSideDoorOnly) {
+      const head = String(raw ?? '').slice(0, 80)
+      log(`群回合正文已拦（侧门模式）→ ${dest}：${head}${String(raw ?? '').length > 80 ? '…' : ''} —— 群消息只走显式 send_group_msg（侧门直发），若要回话请走侧门`)
+      return false
+    }
     /* 2026-12-02 去重护栏 v4「一轮一出口」：侧门工具（_grp.mjs）发完写 tool-sent.json。
      * 同目标 120 秒内侧门已发过 → 本轮正文认领**整轮跳过**（不逐气泡比对——
      * 「工具发原文+正文写摘要复述」内容不同，指纹比对拦不住，必须按轮拦）。
@@ -2069,7 +2096,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 完全换措辞的复述可能双发一次——宁可双发可回溯，不可误杀真消息。
         const normText = (s) => String(s ?? '').replace(/\[CQ:[^\]]+\]/g, '').replace(/@[^\s]+\s*/g, '').replace(/\s+/g, '')
         const markNorm = normText(mark.text)
-        const replyNorm = normText(Array.isArray(texts) ? texts[texts.length - 1] : '')
+        // 2026-12-14 修（随侧门-only 批）：这里原先引用的 texts 是 turn/end 分支的局部变量，
+        // deliver 里根本不可见 —— 每次走到这一行都 ReferenceError、被本 try 的 catch 整个吞掉，
+        // 去重护栏 v4 自 [v0.12.2] 内容化改写起就是死的（tool-sent.json 一存在就哑，测试没钉到）。
+        // 本来就该比的是「这回要发的话」= 入参 raw（改道路是群答复原文，主路是点名正文——
+        // 自动补 @ 的差异会被 normText 抹掉，语义与 v0.12.2 想比的最后一段正文一致）。
+        const replyNorm = normText(raw)
         const sameContent = markNorm.length > 0 && replyNorm.length > 0 &&
           (markNorm === replyNorm || (markNorm.length >= 20 && replyNorm.length >= 20 && markNorm.slice(0, 20) === replyNorm.slice(0, 20)))
         if (fresh && sameSession && mark.target === target && sameContent) {
@@ -2079,7 +2111,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
             appendFileSync(join(homeDir, 'dedup-skipped.jsonl'), JSON.stringify({ at: new Date().toISOString(), target, windowMs: 120 * 1000, via: 'side-door-fresh' }) + '\n', 'utf8')
           } catch { /* 留证账尽力而为 */ }
           log(`去重v4：同目标 120 秒内侧门已发（${String(mark.text ?? "").slice(0, 40)}…）→ ${dest}，本轮正文认领整轮跳过（留证 dedup-skipped.jsonl）`)
-          return
+          return false // 没发出去（v0.13.0：调用方拿返回值决定要不要开话题窗）
         }
       }
     } catch { /* 标记读不了不挡发送 */ }
@@ -2142,7 +2174,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       }
       bubbles.push(b)
     }
-    if (!bubbles.length && !images.length) return
+    if (!bubbles.length && !images.length) return false // 没发出去（v0.13.0：调用方拿返回值决定要不要开话题窗）
     void (async () => {
       for (let i = 0; i < bubbles.length; i++) {
         try {
@@ -2169,6 +2201,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 2026-12-10 全量审核修②：管线级再兜一层 —— 管线里任何未被内层接住的意外
       // 都降级为日志，rejection 不许无人认领（unhandledRejection = 杀宿主）。
     })().catch((err) => log(`回话发送管线出错：${err?.message ?? err}`))
+    return true // 已交发送管线（v0.13.0：调用方拿返回值决定要不要开话题窗）
   }
 
   function onSessionEvent(session, event) {
@@ -2494,8 +2527,16 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           if (groupAnswer.trim() && !atSelf) {
             const g = pending.takeWaitingGroup(Date.now())
             if (g) {
-              log(`串台改道：这轮攒着群答复（@ 开头），挂起是私聊的 → 群答复改道发群 ${g.meta.groupId}（v0.9.1）`)
-              deliver(true, g.meta.groupId, g.userId, groupAnswer)
+              // [v0.13.0 侧门-only] 改道发群也是正文结算的群发送——侧门模式下只拦记不群发
+              //（群挂起已被 takeWaitingGroup 消费：等同（沉默）语义，不重排队防双发；
+              // deliver 的群出口另有焊死闸，这里不调它，日志一行讲清）。
+              if (groupSideDoorOnly) {
+                const head = String(groupAnswer).slice(0, 80)
+                log(`串台改道·侧门拦：群答复（群 ${g.meta.groupId}）只记日志不群发：${head}${String(groupAnswer).length > 80 ? '…' : ''} —— 挂起已消费不重排队；若要回话请走侧门`)
+              } else {
+                log(`串台改道：这轮攒着群答复（@ 开头），挂起是私聊的 → 群答复改道发群 ${g.meta.groupId}（v0.9.1）`)
+                deliver(true, g.meta.groupId, g.userId, groupAnswer)
+              }
             } else {
               log(`串台留存：这轮攒着群答复但没有等着回的群挂起，群答复先记在日志里等侧门补：\n${groupAnswer}`)
             }
@@ -2515,9 +2556,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           }
         }
         if (!text.trim()) return
-        deliver(toGroup, r.meta?.groupId ?? '', r.userId, text)
-        // 群参与 v1：群回话发出 = 话题还在继续，重开窗（回话后的讨论窗内继续攒）
-        if (toGroup && r.meta?.groupId) openTopicWindow(r.meta.groupId)
+        // [v0.13.0 侧门-only] 群正文的拦截在 deliver 的群出口焊死闸里（此处调用点不管
+        // 模式，闸统一认）——挂起在上面认领时已出队 = 照常消费（（沉默）语义，不重排队）。
+        const sentOut = deliver(toGroup, r.meta?.groupId ?? '', r.userId, text)
+        // 群参与 v1：群回话发出 = 话题还在继续，重开窗（回话后的讨论窗内继续攒）——
+        // 侧门模式被拦（或去重跳过/空气泡）= 没发出去 = 不开窗（sentOut 为假）。
+        if (toGroup && r.meta?.groupId && sentOut) openTopicWindow(r.meta.groupId)
       }
     } catch (err) {
       log(`处理会话事件出错：${err?.message ?? err}`)
@@ -2573,6 +2617,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           allowUsers: cfg.allowUsers,
           allowGroups: cfg.allowGroups,
           groupFlow: cfg.groupFlow,
+          groupSideDoorOnly: cfg.groupSideDoorOnly !== false,
           sessionId: cfg.sessionId ?? '',
         },
       }
