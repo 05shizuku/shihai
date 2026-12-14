@@ -797,10 +797,14 @@ export function looksLikeLeakedReasoning(text) {
     /\bmatching her (energy|tone)\b/,
     /\bShe('| i)s (right|asking|pointing)\b/,
     /\b(keep|keep it) (it )?(short|minimal)\b/i,
+    // 2026-12-14 补：短版泄漏（戳事件真事）——@s me 不带 in group、The reply: 开头
+    /\b@s me\b/,
+    /^The reply:/,
+    /\bThe reply: brief\b/,
   ]
   let hits = 0
   for (const re of marks) if (re.test(t)) hits++
-  return hits >= 2 || (hits >= 1 && /["“][^"”]{20,}["”]\s*[—–]\s*["“]/.test(t))
+  return hits >= 2 || (hits >= 1 && /["“][^"”]{1,}["”]\s*[—–]\s*(a|an|the|Simple|Affectionate)\b/.test(t))
 }
 
 /** 从泄漏正文里提取真正要发的那句：全局找 @ 段（跨行），从后往前取第一段
