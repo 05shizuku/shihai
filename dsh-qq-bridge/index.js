@@ -1871,7 +1871,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       }
       const sid = await targetSessionId()
       if (!sid) return
-      const line = formatPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, text: resolveQuoteText(text, '', String(ev.user_id ?? '')) }) + mediaLines(media0, String(mid ?? '')) + photoLines(saved0)
+      const line = formatPrompt({ prefix, nickname: ev.sender?.nickname, userId: ev.user_id, text: resolveQuoteText(text, '', String(ev.user_id ?? ''), String(mid ?? '')) }) + mediaLines(media0, String(mid ?? '')) + photoLines(saved0)
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——私聊递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样：forward 内先挂起再递话（meta.requestId 跟着挂起走——宿主把
       //   prompt 的 requestId 当 source.rpcId 回显，回话靠它精确认主），失败 pending.fail +
@@ -1982,7 +1982,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 群里只递 @ 那句（她定的规矩，m15408/m15586）：上下文不自动挂——
       // @ 那句没说清目的，会话那边自己拿 OneBot HTTP get_group_msg_history 拉（README「群话带上下文」节）。
       const wakePrefix = wakeHit && !atMeHit ? WAKE_PROMPT_PREFIX : prefix
-      const line = formatGroupPrompt({ prefix: wakePrefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? '')) }) + mediaLines(mediaG, String(midG ?? '')) + photoLines(savedG) + (wakeHit && !atMeHit ? '\n\n（唤醒词命中——没@你。读完上下文后自己判断要不要说话：值得就正常回复；不值得就只回「（沉默）」两个字，我不会把它发出去。沉默不是失礼，是分寸。）' : '')
+      const line = formatGroupPrompt({ prefix: wakePrefix, nickname: ev.sender?.nickname, userId: ev.user_id, groupId: ev.group_id, text: resolveQuoteText(text, String(ev.group_id ?? ''), '', String(midG ?? '')) }) + mediaLines(mediaG, String(midG ?? '')) + photoLines(savedG) + (wakeHit && !atMeHit ? '\n\n（唤醒词命中——没@你。读完上下文后自己判断要不要说话：值得就正常回复；不值得就只回「（沉默）」两个字，我不会把它发出去。沉默不是失礼，是分寸。）' : '')
       // R11 换轴接线③（§0.11 挂载位；彩排 step 4/6 同款）——群 @ 递话按 transport.mode 分流：
       //   dsh（缺省）= 现行为原样（挂起带 meta chatType/groupId，回话才知道发回哪个群）；
       //   shell = 同步应答制（origin='group'——群内他人档），任务对象 → 拆气泡群发；话题窗照开。
@@ -2012,7 +2012,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   /** R11 批 F：引用原文回填——[引用:<mid>] 只带 id 太干（bridge.js v0.10.1 设计注释说的
    * 「拿 id 去消息流册子翻」，这批补实现）：拿 mid 去本群消息册从尾往前翻原文，翻到就带
    * 昵称+原文（截 200 字）挂进递话；翻不到保持原样（不编）。私聊同款（log 文件名换 private）。 */
-  function resolveQuoteText(text, groupId, userId = '') {
+  function resolveQuoteText(text, groupId, userId = '', selfMid = '') {
     const qm = /\[引用[:：]([^\]］]+)\]/.exec(String(text ?? ''))
     if (!qm) return text
     try {
@@ -2053,6 +2053,33 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         }
       }
     } catch { /* 翻册失败不影响递话——引用保持 id 原样（不编造原文） */ }
+    // ★ 2026-12-14（猫猫：引用和实际上下文对不上，查一下）：协议层两套 id 空间对不上
+    //（引用段里的 message_id ≠ 消息事件里的 message_id——后者有的还溢出成负数），
+    // 严格匹配永远翻空 → 回填静默放弃 → 她拿到的递话只有干巴巴的 [引用:id]。
+    // 近邻回退：从册尾扫，跳过本条消息，取最近一条他人消息当被引用内容。
+    // 打「近邻回退」标记——启发式结果，可能不是真被引用的那条，读时自己掂量。
+    try {
+      const candidates = groupId ? [join(homeDir, `messages-group-${safeIdPart(groupId)}.jsonl`)] : []
+      if (userId) candidates.push(join(homeDir, `messages-private-${safeIdPart(userId)}.jsonl`))
+      for (const logFile of candidates) {
+        if (!existsSync(logFile)) continue
+        const rows = readFileSync(logFile, 'utf8').split('\n').filter(Boolean)
+        for (let i = rows.length - 1; i >= 0; i--) {
+          try {
+            const row = JSON.parse(rows[i])
+            if (selfMid && String(row.mid ?? '') === String(selfMid)) continue
+            const who = String(row.nickname ?? row.userId ?? '某人')
+            const what = String(row.text ?? '')
+              .replace(/\[图片直链\][^\n]*/g, '')
+              .replace(/\[图片已存\][^\n]*/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 200)
+            return String(text).replace(qm[0], `${qm[0]}（引用原文·近邻回退，可能不是真被引那条：${who} 说：「${what || '（无正文/仅媒体）'}」）`)
+          } catch { /* 坏行跳过 */ }
+        }
+      }
+    } catch { /* 回退失败不影响递话 */ }
     return text
   }
 
