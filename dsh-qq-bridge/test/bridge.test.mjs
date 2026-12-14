@@ -550,10 +550,10 @@ test('applyConfigPatch：httpToken/wsToken 收任意字符串（trim），sessio
   assert.equal(r.overrides.promptPrefix, '【QQ】')
 })
 
-test('VALIDATORS 白名单 30 键，一个不多（0.10.3：照片/媒体保留/唤醒词/transport 系列进白名单）', () => {
+test('VALIDATORS 白名单 31 键，一个不多（0.13.0：群回合侧门-only 进白名单）', () => {
   assert.deepEqual(Object.keys(VALIDATORS).sort(), [
     'allowGroups', 'allowRoots', 'allowUsers', 'denyRoots', 'enabled',
-    'fileStoreEnabled', 'groupFlow', 'httpToken', 'mediaRetentionDays', 'messageLogEnabled',
+    'fileStoreEnabled', 'groupFlow', 'groupSideDoorOnly', 'httpToken', 'mediaRetentionDays', 'messageLogEnabled',
     'messageLogMaxLines', 'onebotHttp', 'onebotWs', 'photoMaxBytes', 'photoMaxPerMessage',
     'photoStoreEnabled', 'pokeBack', 'promptPrefix', 'replyMaxChars', 'selfUin',
     'sessionId', 'shellUrl', 'staleSeconds', 'stickerEnabled', 'syncTimeoutMs',
