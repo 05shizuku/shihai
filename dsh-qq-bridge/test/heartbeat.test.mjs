@@ -11,12 +11,39 @@ import {
   heartbeatInfo,
   heartbeatVerdict,
   readHeartbeat,
+  stallAlertInfo,
   writeHeartbeat,
 } from '../lib/heartbeat.js'
 
 function tmpDir() {
   return mkdtempSync(join(tmpdir(), 'hb-'))
 }
+
+test('stallAlertInfo：群流知悉件（meta.groupFlow）不进回话滞留告警口径（R13-E9 现场实证钉）', () => {
+  const now = Date.now()
+  const groupFlow = {
+    key: 'q-groupflow', userId: '2316650553', text: '【QQ】[群流·仅供知悉|群 781084960] …',
+    turn: null, at: now - 20 * 60 * 60 * 1000, primedAt: now - 20 * 60 * 60 * 1000, boundAt: now - 20 * 60 * 60 * 1000,
+    meta: { chatType: 'group', groupId: '781084960', groupFlow: true },
+  }
+  const realReply = {
+    key: 'q-real', userId: '10001', text: '【QQ】同伴（10001）说：早～',
+    turn: null, at: now - 40 * 60 * 1000, primedAt: now - 40 * 60 * 1000, boundAt: now - 40 * 60 * 1000,
+    meta: { chatType: 'private' },
+  }
+  // 只有群流知悉件滞留 20 小时 → 不告警（知悉件没有「要回的话」可丢）
+  const onlyFlow = stallAlertInfo({ items: [groupFlow], now, thresholdMs: 30 * 60 * 1000 })
+  assert.equal(onlyFlow.count, 0, '群流知悉件不计入 primedWaiting')
+  assert.equal(onlyFlow.shouldAlert, false, '知悉件滞留不触发告警')
+  // 真回话件滞留 40 分钟 → 照常告警（原口径不松动）
+  const onlyReal = stallAlertInfo({ items: [realReply], now, thresholdMs: 30 * 60 * 1000 })
+  assert.equal(onlyReal.count, 1)
+  assert.equal(onlyReal.shouldAlert, true, '真回话滞留照旧告警')
+  // 混合：告警只数真回话件
+  const mixed = stallAlertInfo({ items: [groupFlow, realReply], now, thresholdMs: 30 * 60 * 1000 })
+  assert.equal(mixed.count, 1, '混合时只数真回话件')
+  assert.equal(mixed.oldestAt, realReply.primedAt, 'oldest 取真回话件的 primedAt')
+})
 
 test('heartbeatInfo：时间戳/版本/活了多久/队列条数都收成干净值', () => {
   const info = heartbeatInfo({ version: '0.8.3', startedAt: 1000, now: 61_000, pending: 2 })

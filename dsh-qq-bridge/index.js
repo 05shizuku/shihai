@@ -598,6 +598,15 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
         }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
+        // R13-E9（2026-12-15 现场实证）：心跳兜底清过保留期的挂起——sweep 原本只在新
+        // 挂起 mark 时懒触发，群里安静时过期挂起永不清（实锤：群流知悉件滞留 20 小时、
+        // 看门狗 ERROR 每分钟刷屏）。keepMs 判定在 pending 侧（24h 后认领窗全关，清的是
+        // 「久到不可能再有人认领」的），心跳每分钟兜一拍，清掉的条数出声。
+        try {
+          const before = pending.size
+          pending.sweep(Date.now())
+          if (pending.size < before) log(`挂起超保留期被心跳清扫：${before - pending.size} 条（久到不可能再有人认领——留证在 pending.json 历史）`)
+        } catch { /* 清扫失败不影响心跳 */ }
         // R13-E7：心跳兜底清扫断流残账（turnPendingMap/turnTexts 超 24h 条目）
         try {
           const swept = bridge?.sweepTurnMaps?.()

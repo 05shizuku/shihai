@@ -50,7 +50,11 @@ export function heartbeatInfo({ version = '', startedAt = 0, now = Date.now(), p
  */
 export function stallAlertInfo({ items = [], now = Date.now(), thresholdMs = 30 * 60 * 1000 } = {}) {
   const list = Array.isArray(items) ? items : []
-  const primed = list.filter((it) => it && it.turn === null && Number.isFinite(it.primedAt))
+  // R13-E9（2026-12-15 现场实证）：群流知悉件（meta.groupFlow）不进「回话滞留」告警口径——
+  // 群流是「看见不等于要回应」的输入件，没有「要回的话」可丢；滞留的代价是知悉缺失，
+  // 不是回话静默丢。实锤：一条群流挂起滞留 20 小时、ERROR 每分钟刷屏（bridge.log 轮转
+  // 被挤占），而它连 v0.13.0 侧门-only 下都无可结算的输出。回话滞留告警只看真回话件。
+  const primed = list.filter((it) => it && it.turn === null && Number.isFinite(it.primedAt) && it.meta?.groupFlow !== true)
   let oldest = Infinity
   for (const it of primed) {
     if (it.primedAt < oldest) oldest = it.primedAt
@@ -59,7 +63,7 @@ export function stallAlertInfo({ items = [], now = Date.now(), thresholdMs = 30 
   const stalledMs = Number.isFinite(oldest) ? Math.max(0, (Number.isFinite(at) ? at : Date.now()) - oldest) : 0
   const win = Math.max(1, Math.floor(Number(thresholdMs) || 30 * 60 * 1000))
   return {
-    /** 滞留挂起条数（= primedWaiting） */
+    /** 滞留挂起条数（= primedWaiting，群流知悉件不计） */
     count: primed.length,
     /** 最老一条的 primedAt（无滞留 = null） */
     oldestAt: Number.isFinite(oldest) ? oldest : null,
