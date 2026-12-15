@@ -1,4 +1,4 @@
-/**
+﻿/**
  * dsh-qq-bridge —— QQ 薄桥。
  *
  * 收：SnowLuma（OneBot v11）WS 口的私聊事件，白名单过滤。
@@ -2290,6 +2290,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // 宿主把我们 prompt 的 requestId 回显成 source.rpcId（app.asar :364116）—— 精确认主
           const rpcId = String(data.source?.rpcId ?? data.message?.source?.rpcId ?? '')
           const bound = pending.bindTurn(matchedPrefix ?? prefix, text, turn, Date.now(), rpcId)
+          log(`[钉诊断] user/message: oursPrefix=${oursPrefix} text=${String(text).slice(0,50)} rpcId=${rpcId} turn=${turn} bound=${String(bound)} sid=${sid} targetSid=${targetSid}`)
           // 发送闸的证据只认「证实是我们的」（2026-11-28 审核修复）：rpcId 精认或原文全等。
           // 以前前缀开头就立旗（sawPrompt=true）——GUI 打字以【QQ】开头就能借闸：兜底认领
           // 把挂起吃到自己的转上、turn/end 放行，GUI 正文原样发进她的私聊（端到端复现过，
