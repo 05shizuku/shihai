@@ -29,6 +29,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -271,8 +272,15 @@ export function scan(repoRoot, git, allow, { emailAnchorHash = GIT_EMAIL_ANCHOR_
       // R3（2026-11-29 维护者指示）：接受集 = @users.noreply.github.com（lead 通道）
       //   + 维护者 QQ 邮箱（GHD 通道，维护者明示可用，接受集外置 allowlist.gitAuthorAllow）
       //   —— 第三方邮箱仍违规；config 现值查撤销（该值归 GHD 管，lead 提交走 -c 覆盖闸不 infect）
+      // R13-E12（2026-12-15 脱敏改造）：接受集条目支持 sha256:<hex> 形——开源仓不落
+      // 真邮箱原文，比对时对作者邮箱算同款哈希（R3「邮箱哈希锚」家族同款手法）。
+      const aeHash = createHash('sha256').update(String(ae ?? '').toLowerCase()).digest('hex').slice(0, 32)
       const okAuthor = /^[^@\s]+@users\.noreply\.github\.com$/i.test(ae ?? '')
-        || (allow.gitAuthorAllow?.emails ?? []).some((e) => String(e).toLowerCase() === String(ae ?? '').toLowerCase())
+        || (allow.gitAuthorAllow?.emails ?? []).some((e) => {
+          const t = String(e)
+          return t.toLowerCase() === String(ae ?? '').toLowerCase()
+            || (t.startsWith('sha256:') && t.slice(7) === aeHash)
+        })
       if (!okAuthor) {
         checks.push({ check: '⑦-git邮箱', file: '(git log)', line: 0, match: `${ae}（锚后提交）` })
       }
