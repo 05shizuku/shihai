@@ -1,4 +1,4 @@
-﻿/**
+/**
  * dsh-qq-bridge —— QQ 薄桥。
  *
  * 收：SnowLuma（OneBot v11）WS 口的私聊事件，白名单过滤。
@@ -598,15 +598,10 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
         }
         // 群参与 v1：心跳兜底结算过期话题窗（安静群里缓存不滞留）
         try { bridge?.flushExpiredFlows?.() } catch { /* 结算失败不影响心跳 */ }
-        // R13-E9（2026-12-15 现场实证）：心跳兜底清过保留期的挂起——sweep 原本只在新
-        // 挂起 mark 时懒触发，群里安静时过期挂起永不清（实锤：群流知悉件滞留 20 小时、
-        // 看门狗 ERROR 每分钟刷屏）。keepMs 判定在 pending 侧（24h 后认领窗全关，清的是
-        // 「久到不可能再有人认领」的），心跳每分钟兜一拍，清掉的条数出声。
-        try {
-          const before = pending.size
-          pending.sweep(Date.now())
-          if (pending.size < before) log(`挂起超保留期被心跳清扫：${before - pending.size} 条（久到不可能再有人认领——留证在 pending.json 历史）`)
-        } catch { /* 清扫失败不影响心跳 */ }
+        // R13-E12 修正（2026-12-15 现场复检）：R13-E9 的 sweep 兜底原直呼 `pending.sweep`——
+        // pending 在 createBridge 闭包、beat 在 apply 作用域，ReferenceError 被本 try 吞掉、
+        // 兜底从未执行（现场实证：群流知悉件过线 41 分钟仍未清）。改走桥对象方法（同款模式）。
+        try { bridge?.sweepExpiredPendings?.() } catch { /* 清扫失败不影响心跳 */ }
         // R13-E7：心跳兜底清扫断流残账（turnPendingMap/turnTexts 超 24h 条目）
         try {
           const swept = bridge?.sweepTurnMaps?.()
@@ -2646,6 +2641,21 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     /** 群参与 v1：窗过期结算（心跳每分钟兜底调用；测试可传未来时刻强制过期） */
     flushExpiredFlows(now) {
       flushExpiredFlows(Number.isFinite(now) ? now : Date.now())
+    },
+    /**
+     * R13-E12 修正（2026-12-15 现场复检）：心跳兜底清过保留期（24h）的挂起——
+     * R13-E9/E10 的 sweep 兜底原写在 apply 的 beat 里、直呼 `pending.sweep`，
+     * 但 pending 在 createBridge 闭包、beat 在 apply 作用域——ReferenceError 被
+     * beat 自己的 try/catch 吞掉，兜底从未执行（现场实证：群流知悉件过线 41 分钟
+     * 仍未清）。改为桥对象方法，心跳改调 `bridge?.sweepExpiredPendings?.()`（与
+     * flushExpiredFlows 同款模式）。清掉的条数由本方法 log 出声。
+     */
+    sweepExpiredPendings() {
+      const before = pending.size
+      pending.sweep(Date.now())
+      const swept = before - pending.size
+      if (swept) log(`挂起超保留期被心跳清扫：${swept} 条（久到不可能再有人认领——留证在 pending.json 历史）`)
+      return swept
     },
     /** R12 终审测试面：当前窗的到期时刻（未开窗 = null）——「已开的窗不重置」的回归断言用 */
     topicWindowExpiresAt(groupId) {

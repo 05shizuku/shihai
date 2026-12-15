@@ -217,3 +217,29 @@ test('坏值按开算：groupSideDoorOnly 字符串 "false" ≠ false → 闸照
   assert.ok(logs.some((m) => m.includes('侧门')), '坏值按开算：闸照拦（fail-safe 方向）')
   assert.ok(!hits.some((x) => x.path === '/send_group_msg'), '坏值下群发送零次')
 })
+
+test('sweepExpiredPendings：过保留期(24h)挂起被心跳方法清掉并出声（R13-E12 修正的现场钉）', async (t) => {
+  const { bridge, logs, home, pendingFile } = makeBridge(t, {
+    pendingItems: [{
+      key: 'q-e15-expired',
+      userId: '10002',
+      text: '【QQ】同伴（10002）说：早',
+      turn: null,
+      at: Date.now() - 25 * 60 * 60 * 1000, // 25h 前——超 24h 保留期
+      primedAt: Date.now() - 25 * 60 * 60 * 1000,
+      meta: { chatType: 'private', requestId: 'rpc-e15-exp' },
+    }],
+  })
+  assert.equal(bridge.pendingSize, 1, '预置挂起在场')
+  const swept = bridge.sweepExpiredPendings()
+  assert.equal(swept, 1, '清扫数=1')
+  assert.equal(bridge.pendingSize, 0, '过保留期挂起被清')
+  assert.ok(logs.some((m) => m.includes('挂起超保留期被心跳清扫')), '清扫出声')
+  // 未到期挂起不动（对拍）
+  writeFileSync(join(home, 'pending.json'), JSON.stringify({ savedAt: Date.now(), items: [{
+    key: 'q-e15-fresh', userId: '10002', text: '【QQ】同伴（10002）说：还在期', turn: null,
+    at: Date.now(), meta: { chatType: 'private' },
+  }] }))
+  const fresh = bridge.sweepExpiredPendings()
+  assert.equal(fresh, 0, '未到期不清')
+})
