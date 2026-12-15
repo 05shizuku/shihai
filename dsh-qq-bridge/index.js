@@ -1260,7 +1260,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
    */
   function dumpFailedSend(dest, kind, text, err) {
     if (!homeDir) return
-    const file = join(homeDir, `send-failed-${Date.now()}.json`)
+        const file = join(homeDir, `send-failed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`)
     try {
       atomicWriteJson(file, {
         at: Date.now(),
@@ -1274,7 +1274,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       try {
         const dumps = []
         for (const name of readdirSync(homeDir)) {
-          const m = /^send-failed-(\d{13})\.json$/.exec(name)
+          const m = /^send-failed-(\d{13})-[0-9a-z]{4}\.json$/.exec(name)
           if (m) dumps.push({ name, ts: Number(m[1]) })
         }
         dumps.sort((a, b) => b.ts - a.ts)

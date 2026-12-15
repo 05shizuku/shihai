@@ -58,7 +58,7 @@ import { createIntentStore } from './proactive-intent.mjs' // R12 批 B：主动
 import { createObserver } from './proactive-observer.mjs' // R12 批 B：主动理由观察器（三新源只读）
 import { createDecision } from './proactive-decision.mjs' // R12 批 B：主动决策引擎（十硬规则）
 import { createAudit } from './proactive-audit.mjs' // R12 批 B：决策专账与状态面
-import { readBooksMeta } from './lib/bookshelf.mjs' // R11 册级模型：册架元数据读面（绑定住 books-meta.json 0600 账）
+import { readBooksMeta, writeBooksMeta } from './lib/bookshelf.mjs' // R11 册级模型：册架元数据读面（绑定住 books-meta.json 0600 账）；R13-E12 加写面（建册登记 channel——taskRunner 反解权威源）
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -581,10 +581,18 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
   // 不 await（claim 响应立回，执行在后台跑，运行态看 /web/session 的 busy 旗）。
   taskRunner: (text, targetSid) => {
     // v1.8.1 派给会话：targetSid（web 家族 sid）→ channel 反推（web-<nonce> / web）——
-    // 空目标 = 默认同伴册；QQ 册只读不派（syncComposer 同款语义，任务执行只在可聊册）
+    // 空目标 = 默认同伴册；QQ 册只读不派（syncComposer 同款语义，任务执行只在可聊册）。
+    // R13-E12（P2-1 修复面复审）：反解权威源 = books-meta 登记的 channel（R13-E1 消歧后
+    // 有损族 sid 含哈希后缀，正则反推失效——中文册任务卡曾静默改跑默认册）；旧正则只对
+    // 无损族兜底。
     let channel = 'web'
-    const m = String(targetSid ?? '').match(/^web-(.+)-private-companion$/)
-    if (m) channel = `web-${m[1]}`
+    let metaChannel = null
+    try { metaChannel = readBooksMeta(shellDir)[String(targetSid ?? '')]?.channel } catch { /* meta 读不出走兜底 */ }
+    if (metaChannel) channel = String(metaChannel)
+    else {
+      const m = String(targetSid ?? '').match(/^web-(.+)-private-companion$/)
+      if (m) channel = `web-${m[1]}`
+    }
     const evt = {
       v: 1,
       id: `task-run-${Date.now()}-${randomBytes(4).toString('hex')}`,
@@ -766,7 +774,21 @@ async function startShellBody({ opts, home, shellDir, lock, log }) {
             origin: 'companion',
           }
         }
-        if (webBook) body.channel = `web-${webBook}`
+        if (webBook) {
+          body.channel = `web-${webBook}`
+          // R13-E12（P2-1 修复面复审）：新册登记 channel 到 books-meta——taskRunner 反解
+          // sid→channel 的权威来源。sidFor 消歧后（R13-E1）有损族 sid≠可逆编码，正则反推
+          // 对中文册名失效（复审实锤：任务卡静默改跑默认册）；建册即登记，反解零猜。
+          // 登记失败不挡递话——taskRunner 有无损族正则兜底。
+          try {
+            const sid0 = sessions.sidFor({ channel: body.channel, scene: body.scene })
+            const meta0 = readBooksMeta(shellDir)
+            if (!meta0[sid0]?.channel) {
+              meta0[sid0] = { ...(meta0[sid0] ?? {}), channel: body.channel }
+              writeBooksMeta(shellDir, meta0)
+            }
+          } catch { /* 登记失败不挡递话 */ }
+        }
         // R11 批 F 修复（她实测「图我这边读不出来」）：QQ 图片消息的占位符归一——桥把图存盘后
         // 写「[图片已存] E:\…\photos\p-xxx.png」纯文本行，图片管线认的是「[图:photos/p-xxx.png]」
         // 占位符（rowsToHistory → imageOf → base64 进模型）。ingest 侧把前者翻译成后者，

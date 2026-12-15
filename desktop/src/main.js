@@ -129,13 +129,20 @@ async function ensureFamilyInner({ timeoutMs = 120000, onStatus = () => {} } = {
   }
   onStatus('服务不在——拉起监督器…')
   try {
+    // R13-E12（复审 P3-2 修正）：「设置是否等于缺省」的判据改为**声明文件值**——
+    // 部署字面量不再进代码（A9 单源闭环的另一半）：settings.dataHome 与
+    // service/data-home.json 的 dataHome 不同才下传 env；相同（或声明缺失）时 defer
+    // 到声明文件，部署换家只改声明一处。
+    let declaredHome = null
+    try {
+      declaredHome = JSON.parse(readFileSync(join(serviceDir(), 'data-home.json'), 'utf8'))?.dataHome ?? null
+    } catch { /* 声明不在 = 无基准，settings 有值即传 */ }
     const child = spawn(resolveNode(), ['supervisor.mjs'], {
       cwd: serviceDir(), detached: true, stdio: 'ignore', windowsHide: true,
-      // R13-E5（审查包 A9 接线补全）+ R13-E1 复审 P2-2：桌面设置里的 dataHome **仅在用户
-      // 显式改过**（≠ 内置缺省）时才下传 env——缺省时 defer 到 service/data-home.json 声明
-      // 文件（解析序：env 显式 > 声明 > 平台缺省，见 data-home.mjs），「单源」闭环：
-      // 部署换家只改声明文件一处，不被桌面缺省字面量遮蔽。
-      env: { ...process.env, ...(settings.dataHome && settings.dataHome !== 'E:\\大肥鱼\\数据' ? { SHIHAI_DATA_HOME: settings.dataHome } : {}) },
+      env: {
+        ...process.env,
+        ...(settings.dataHome && settings.dataHome !== declaredHome ? { SHIHAI_DATA_HOME: settings.dataHome } : {}),
+      },
     })
     child.unref()
     supervisorPid = child.pid

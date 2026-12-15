@@ -1,4 +1,4 @@
-﻿/**
+/**
  * shell/tools-specs.mjs —— 九工具静态规格（R6 批 A，施工稿 §3.2「工具面」行 / §0.7 契约 8）。
  *
  * **逐字副本**：name/description/parameters/output 逐字自 dsh-remember/index.js 的 toolSpecs

@@ -355,7 +355,7 @@ export function makeNode(input = {}, now = Date.now()) {
      * transformedBy = 智的 id（w_ 前缀）；transformedAt = 转化时刻。
      * 原话层一字不动；一种子一旗；智本身可以再转（链式升华）。
      */
-    transformed: Boolean(src.transformed),
+    transformed: parseStoredBoolean(src.transformed),
     transformedBy: cleanText(src.transformedBy, 40),
     transformedAt: Number(src.transformedAt) || 0,
     text,
@@ -376,7 +376,7 @@ export function makeNode(input = {}, now = Date.now()) {
      */
     anchor:
       ['self', 'person'].includes(normKind(src.kind))
-        ? Boolean(src.anchor) && Boolean(cleanText(src.anchorWhy ?? src.anchor_why))
+        ? parseStoredBoolean(src.anchor) && Boolean(cleanText(src.anchorWhy ?? src.anchor_why))
         : false,
     /** 挂锚时答的三年问：这条三年后我还认不认、凭什么。没答就是没挂锚。
      *  R9 记忆人物类（P0-4 锚例外通道）：锚从 self 专用通用化到 self + person 两类——
@@ -434,7 +434,7 @@ export function makeNode(input = {}, now = Date.now()) {
      * 只有 kind='curiosity' 有意义：这个好奇已经解答了。
      * 解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。
      */
-    answered: normKind(src.kind) === 'curiosity' ? Boolean(src.answered) : false,
+    answered: normKind(src.kind) === 'curiosity' ? parseStoredBoolean(src.answered) : false,
     weight: clampWeight(src.weight, 0.5),
     changes: cleanText(src.changes, 400),
     conflicts: cleanText(src.conflicts, 400),
@@ -466,9 +466,9 @@ export function makeNode(input = {}, now = Date.now()) {
      */
     sealUntil: Number(src.sealUntil) || 0,
     sealCond: cleanText(src.sealCond, 40),
-    faded: Boolean(src.faded),
+    faded: parseStoredBoolean(src.faded),
     /** 被同槽位的新值顶下来了：不删、不参与「我」这一段，但翻得到 */
-    superseded: Boolean(src.superseded),
+    superseded: parseStoredBoolean(src.superseded),
     supersededBy: cleanText(src.supersededBy, 40),
     supersededAt: Number(src.supersededAt) || 0,
   }
@@ -594,8 +594,19 @@ export function renderLine(node, now, { byId } = {}) {
  */
 export function activeSelfNodes(nodes, now = Date.now()) {
   const dir = indexNodes(nodes)
+  // R13-E12（全量审查路 B·P2）：三态闸补自我段——unverified 的自我陈述不进【我】、
+  // 不替槽位说话（R13.1 隔离语义此前只在 rankNodes/searchNodes/翻身位三口生效，
+  // 自我段是漏网的第四口：unverified 的「我是谁」照样自称）。unchecked/unset 不受影响
+  // （生产 548 节点全 unset/unchecked，零行为变化；verified/unverified 的三态由
+  // verification 工具显式迁移，不自动判定）。
   const list = (Array.isArray(nodes) ? nodes : []).filter(
-    (n) => n && normKind(n.kind) === 'self' && !isSealed(n, now, dir) && !n.superseded && hasThought(n),
+    (n) =>
+      n &&
+      normKind(n.kind) === 'self' &&
+      !isSealed(n, now, dir) &&
+      !n.superseded &&
+      hasThought(n) &&
+      verificationStatusOf(n) !== 'unverified',
   )
   const best = new Map()
   for (const n of list) {
@@ -651,7 +662,10 @@ export function anchorSelfNode(nodes, slot, now = Date.now()) {
         normSlot(n.slot) === key &&
         Boolean(n.anchor) &&
         !n.superseded &&
-        !isSealed(n, now, dir),
+        !isSealed(n, now, dir) &&
+        // R13-E12（全量审查路 B·P2）：unverified 的锚不替槽位说话（隔离语义第四口补齐，
+        // 同 activeSelfNodes；锚的三年问三年后还会再问，verify 之后锚照常在位）。
+        verificationStatusOf(n) !== 'unverified',
     ) ?? null
   )
 }

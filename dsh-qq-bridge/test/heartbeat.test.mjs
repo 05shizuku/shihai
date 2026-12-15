@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,9 +22,9 @@ function tmpDir() {
 test('stallAlertInfo：群流知悉件（meta.groupFlow）不进回话滞留告警口径（R13-E9 现场实证钉）', () => {
   const now = Date.now()
   const groupFlow = {
-    key: 'q-groupflow', userId: '2316650553', text: '【QQ】[群流·仅供知悉|群 781084960] …',
+    key: 'q-groupflow', userId: '10002', text: '【QQ】[群流·仅供知悉|群 60001] …',
     turn: null, at: now - 20 * 60 * 60 * 1000, primedAt: now - 20 * 60 * 60 * 1000, boundAt: now - 20 * 60 * 60 * 1000,
-    meta: { chatType: 'group', groupId: '781084960', groupFlow: true },
+    meta: { chatType: 'group', groupId: '60001', groupFlow: true },
   }
   const realReply = {
     key: 'q-real', userId: '10001', text: '【QQ】同伴（10001）说：早～',

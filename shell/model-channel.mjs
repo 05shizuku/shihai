@@ -560,7 +560,7 @@ export function createChannel({ cfg, credentials, log = () => {}, onOutage = nul
         const r = await attemptWithRetry(ch, input, Number(input?.deadlineMs) || 0)
         if (r.ok) {
           if (outageOn) {
-            // R13-E2（A7）：恢复回调成功后才清内存旗——先清旗再回调，回调落盘失败时内存与
+            // R13-E2（A7）：恢复回调成功后才清内存旗——若反过来「先清旗再回调」，回调落盘失败时内存与
             // 磁盘状态分叉（进程重启后断供旗还立着）。失败保留旗标，下一次成功调用继续补偿。
             try {
               onRecover?.()
