@@ -1,4 +1,4 @@
-# 身体 v2 · 真机观测（首拍 2026-12-10）
+﻿# 身体 v2 · 真机观测（首拍 2026-12-10）
 
 > 与 `test/v2-observation.md`（30 天合成观测，node --test 自动再生成）分开存放：
 > 那份是重放权威（每次跑测试逐字节重写），这份是**真机核对记录**，手写只增不改。
@@ -8,7 +8,7 @@
 
 | 项 | 值 | 来源 |
 |---|---|---|
-| `v2.enabled` | `true` | `C:\Users\10113\.dsh\.dsh-body\config.json`（2026-12-09 23:51 写入） |
+| `v2.enabled` | `true` | `<home>\.dsh\.dsh-body\config.json`（2026-12-09 23:51 写入） |
 | 状态文件版本 | `v: 2` | `state.json`（v2 核在跑，v1→v2 迁移已完成） |
 | 记忆→身体通路 | mood-events.jsonl 现存 5 行 sprout，source 全为 `dsh-remember` | 同目录 mood-events.jsonl |
 

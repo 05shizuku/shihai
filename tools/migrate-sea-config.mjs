@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * tools/migrate-sea-config.mjs —— 识海统一化 M6：三份旧 config.json → 一份 sea-config.json。
  * （sea-unified-design.md §2.2 / §四 M6 / §六.6）
@@ -139,7 +139,7 @@ export function buildSeaConfigFromOlds({ rememberCfg = null, bodyCfg = null, rea
  * 各器官旧配置路径缺省 = <dshHome>/<器官目录>/config.json；
  * **可用 --remember-cfg 等单独覆盖**——部署里器官的 dataDir 由各自 cordis patch 的 config.dataDir
  * 定（与 dsh-home 无关，如记忆的 dataDir 常住 E:\大肥鱼\数据\home\.dsh-remember），迁移前先核对
- * 真实数据家，别把废弃副本当输入（2026-12-12 实测：C:\Users\10113\.dsh\.dsh-remember 下无
+ * 真实数据家，别把废弃副本当输入（2026-12-12 实测：<home>\.dsh\.dsh-remember 下无
  * config.json，真配置在数据家——漏了它，deny 并集就少一项隔离，organs.remember 的 60 键全丢）。
  * @returns {{ done: boolean, skipped: boolean, file: string, report: Array }}
  */

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * tools/backup.mjs —— 识海数据家每日备份（R13-E12，2026-12-15，全量审查路 B·P1「备份
  * 停摆 7 天」的收编：原写侧是 amikar 侧 backup.mjs，器官退役后备份随之停摆——
  * backup-status.json 停 12-08、20.6MB 情绪账 + 主账一周无灾备）。
@@ -85,7 +85,7 @@ try {
       if (rc >= 8) throw new Error(`${d} robocopy 失败 exit=${rc}`)
     }
   }
-  // 桥：现役数据家（缺省 C:\Users\10113\.dsh\.dsh-qq-bridge；env SHIHAI_BRIDGE_HOME 点名）
+  // 桥：现役数据家（缺省 <home>\.dsh\.dsh-qq-bridge，homedir() 派生；env SHIHAI_BRIDGE_HOME 点名）
   const bridgeHome = resolve(process.env.SHIHAI_BRIDGE_HOME || join(homedir(), '.dsh', '.dsh-qq-bridge'))
   if (existsSync(bridgeHome)) {
     const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '')

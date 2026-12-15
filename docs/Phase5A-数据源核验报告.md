@@ -1,4 +1,4 @@
-# Phase 5-A 数据源核验报告
+﻿# Phase 5-A 数据源核验报告
 
 > 执行日期：2026-12-06
 > 前置基线：`9056fdf`（Phase 1-4 完成）
@@ -9,8 +9,8 @@
 
 全部结论来自**实际文件读取**（非猜测）：
 - `E:\大肥鱼\数据\home\shihai-shell\usage.jsonl`（shihai 壳的用量账本）
-- `C:\Users\10113\.dsh\sessions\--E-~5927~80A5~9C7C-Plugin--\session-bb00f425-.../session.v4.jsonl.zstd`（Lead 会话日志，zstd 解压后解析）
-- `C:\Users\10113\.dsh\sessions\`（DSH 全部会话目录）
+- `<home>\.dsh\sessions\--E-~5927~80A5~9C7C-Plugin--\session-bb00f425-.../session.v4.jsonl.zstd`（Lead 会话日志，zstd 解压后解析）
+- `<home>\.dsh\sessions\`（DSH 全部会话目录）
 
 ## 二、核验结果表（施工总图 §5.2-D）
 
