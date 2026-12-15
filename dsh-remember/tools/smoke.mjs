@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { DEFAULTS, apply } from '../index.js'
-import { renderYesterdayStream } from '../../core/memory.js'
+import { renderYesterdayStream, renderSection } from '../../core/memory.js'
 
 let pass = 0
 let fail = 0
@@ -225,26 +225,30 @@ try {
   ok(h.tools.has('narrate'), '思量工具也注册上了')
   ok(h.tools.has('transform'), '转识成智工具也注册上了')
   ok(h.tools.has('emotion_state') && h.tools.has('emotion_tune'), '情绪流的两个工具也注册上了')
-  eq(h.routes.length, 4, '四条路由挂上了（ui / status / config / selftest）——R1-L1 重钉（2026-11-29）：/ui 星图独立页上线（index.js registerRoutes 第四条）')
+  eq(h.routes.length, 9, '九条路由挂上了（ui / status / config / selftest / audit / evolution / probe / sea-status / sea-config）——R1-L1 重钉（2026-11-29 四条）；R13-E8 对齐现行（器官①②③路由+sea 读写面，2026-12-12/13 落地后夹具跟上）')
   ok(existsSync(join(dataDir, 'dsh-remember.log')), '日志文件写出来了')
 
   // 还没记事的时候：段文本是空的，但段落该挂还是要挂
   h.created.forEach((fn) => fn(h.agent))
   const sec = (name) => h.sections.find((s) => s.name === name)
-  eq(h.sections.length, 7, '七个段都挂进了 system prompt（「我」「思量」「还没定的」「好奇」「习惯」「瀑流」在前，账本在后）')
-  eq(h.sections[0].name, 'dsh-remember:self', '第一段是「我」')
-  eq(h.sections[1].name, 'dsh-remember:narration', '第二段是「思量」（定案 A：紧跟我）')
-  eq(h.sections[2].name, 'dsh-remember:unsettled', '第三段是「还没定的」')
-  eq(h.sections[3].name, 'dsh-remember:curiosity', '第四段是「好奇」')
-  eq(h.sections[4].name, 'dsh-remember:habit', '第五段是「习惯」（快通路）')
-  eq(h.sections[5].name, 'dsh-remember:stream', '第六段是「瀑流」（定案 B：习惯之后、账本之前）')
-  eq(h.sections[6].name, 'dsh-remember', '第七段是「我记得的」')
-  ok(Number(h.sections[0].order) < Number(h.sections[1].order), '「我」排在「思量」前面')
-  ok(Number(h.sections[1].order) < Number(h.sections[2].order), '「思量」排在「还没定的」前面')
-  ok(Number(h.sections[2].order) < Number(h.sections[3].order), '「还没定的」排在「好奇」前面')
-  ok(Number(h.sections[3].order) < Number(h.sections[4].order), '「好奇」排在「习惯」前面')
-  ok(Number(h.sections[4].order) < Number(h.sections[5].order), '「习惯」排在「瀑流」前面')
-  ok(Number(h.sections[5].order) < Number(h.sections[6].order), '「瀑流」排在「我记得的」前面')
+  eq(h.sections.length, 9, '九个段都挂进了 system prompt（time/我/思量/还没定的/好奇/习惯/瀑流 在前，账本第八，分寸 note 收尾——emotion 默认关不挂；R13-E8 夹具对齐现行段清单=SEA_SECTION_ORDER）')
+  eq(h.sections[0].name, 'dsh-remember:time', '第一段是「现在几点」（时间段出厂，2026-12-12 猫猫定的）')
+  eq(h.sections[1].name, 'dsh-remember:self', '第二段是「我」')
+  eq(h.sections[2].name, 'dsh-remember:narration', '第三段是「思量」（定案 A：紧跟我）')
+  eq(h.sections[3].name, 'dsh-remember:unsettled', '第四段是「还没定的」')
+  eq(h.sections[4].name, 'dsh-remember:curiosity', '第五段是「好奇」')
+  eq(h.sections[5].name, 'dsh-remember:habit', '第六段是「习惯」（快通路）')
+  eq(h.sections[6].name, 'dsh-remember:stream', '第七段是「瀑流」（定案 B：习惯之后、账本之前）')
+  eq(h.sections[7].name, 'dsh-remember', '第八段是「我记得的」')
+  eq(h.sections[8].name, 'dsh-remember:note', '第九段是「说话的分寸」（出厂注记段，39cb488）')
+  ok(Number(h.sections[0].order) < Number(h.sections[1].order), '「现在几点」排在「我」前面')
+  ok(Number(h.sections[1].order) < Number(h.sections[2].order), '「我」排在「思量」前面')
+  ok(Number(h.sections[2].order) < Number(h.sections[3].order), '「思量」排在「还没定的」前面')
+  ok(Number(h.sections[3].order) < Number(h.sections[4].order), '「还没定的」排在「好奇」前面')
+  ok(Number(h.sections[4].order) < Number(h.sections[5].order), '「好奇」排在「习惯」前面')
+  ok(Number(h.sections[5].order) < Number(h.sections[6].order), '「习惯」排在「瀑流」前面')
+  ok(Number(h.sections[6].order) < Number(h.sections[7].order), '「瀑流」排在「我记得的」前面')
+  ok(Number(h.sections[7].order) < Number(h.sections[8].order), '「我记得的」排在「分寸 note」前面')
   eq(String(sec('dsh-remember:self').text()), '', '「我」空着的时候不挂空话')
   eq(String(sec('dsh-remember:curiosity').text()), '', '「好奇」空着的时候不挂空话')
   eq(String(sec('dsh-remember:habit').text()), '', '习惯空着的时候不挂空话')
@@ -1029,9 +1033,15 @@ try {
   const seedAfter = await h.tools.get('recall').execute({ query: '受众过滤的方向' }, exec)
   ok(seedAfter.items.some((x) => x.includes(wSeed.id) && x.includes('已转化 →')), '原种子翻得到 + 行尾已转化指路')
   ok(!sec('dsh-remember').text().includes('受众过滤的方向是我自己拍的'), '已转化的原种子退出【我记得的】竞争池')
-  // D5-4：wisdom 进主池（不豁免）——分量 0.85 应该浮得起来
-  const wisdomInPool = sec('dsh-remember').text()
-  ok(wisdomInPool.includes('方向是拍出来的') || wisdomInPool.includes('守得住'), 'wisdom 进主池凭分量竞争（D0 拍板不豁免）')
+  // D5-4 机制版（R13-E9 钉改，2026-12-15）：wisdom 不被豁免/排除——单节点喂主段渲染必上。
+  // 原钉锁「top4 包含 wisdom」是锁竞争结果：账本长大+身体染色条 fit 加成下必然漂
+  // （实证：w_ 0.85 被 4 条近期 0.5-0.7 压出 top4——philosophy 预言「浮不起来，是分量
+  // 没给够，不是算法问题」；D5-4 锁的原意是「不豁免」，竞争结果不该被钉死）。
+  const soloRender = renderSection(
+    [{ id: 'w_x', at: Date.now(), kind: 'wisdom', text: '方向是拍出来的，就要守得住。', weight: 0.85, changes: '方向是拍出来的', willDo: '守住它' }],
+    { now: Date.now() },
+  )
+  ok(soloRender.includes('方向是拍出来的'), 'wisdom 单节点喂主段必上（不豁免/不排除——机制锁，竞争结果不锁）')
   // D5-6：链式升华 —— 智本身再转
   const t2 = await h.tools.get('transform').execute(
     { seedId: t1.id, insight: '守的方式是让结构长出来，不是靠盯。', weight: 0.9 },

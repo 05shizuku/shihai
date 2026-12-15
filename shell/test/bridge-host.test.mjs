@@ -172,8 +172,10 @@ test('桥托管④：群流结算 shell 模式走 transport 递话（R12 改版�
       const hookHit = hits.find((x) => x.path === '/hook/qq' && JSON.stringify(x.body).includes('群流'))
       assert.ok(hookHit, '群流走壳协议递话（transport.forward）')
       assert.ok(JSON.stringify(hookHit.body).includes('闲聊一句'), '群流内容进递话（合并批完整）')
-      // 回话投递到群（她决定说话了）
-      assert.ok(hits.some((x) => x.path === '/send_group_msg' && JSON.stringify(x.body).includes('嗯')), '她的回话投到群')
+      // R13-E9 期望对齐 v0.13.0（群回合侧门-only，猫猫拍板治本）：群正文结算不直发群——
+      // 拦记+提示「若要回话请走侧门」；send_group_msg 只认显式侧门直发。
+      assert.ok(!hits.some((x) => x.path === '/send_group_msg' && JSON.stringify(x.body).includes('嗯')), '侧门-only：群回话不直发（v0.13.0 拦记）')
+      assert.ok(logs.some((m) => m.includes('侧门')), '拦记录带侧门提示（日志在场）')
     } finally {
       host.dispose()
     }
