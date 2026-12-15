@@ -310,6 +310,13 @@ export function makeSeenFile(homeDir, scoped = null, opts = {}) {
   }
   /** 递话失败时把 mid 从 seen 里摘掉（批 D8①）：prompt 抛错的那条要给重发让路——
    *  否则账在消息流里、话却永远没递出去，协议端重发还被去重拦住。 */
+  seenFn.peek = function peekRecently(mid) {
+    // 只查不记（2026-12-15 账号交接实验）：自账号消息要区分「桥自己发的」（账内→拦）
+    // 和「人手动打的」（账外→放行走正常去重流程）——用 seenRecently 会顺手记账，
+    // 把该放行的也标记成已见。peek 不动账。
+    const map = load()
+    return map[mid] !== undefined && Date.now() - Number(map[mid]) <= SEEN_MS
+  }
   seenFn.unsee = function unseeRecently(mid) {
     const map = load()
     if (map[mid] === undefined) return false
@@ -1604,13 +1611,25 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     const send = (segs) => (kind === 'group'
       ? onebot.sendGroupSegments(target, segs)
       : onebot.sendPrivateSegments(target, segs))
+    // ★ 2026-12-15（账号交接实验）：发出去的消息把 message_id 记进去重账——
+    // 自账号消息的事件回来时 peek 命中即拦（防环）；人手动打的不在账上，放行。
+    const markSent = (res) => {
+      try {
+        const mid = String(res?.data?.message_id ?? '')
+        if (mid) seenRecently(mid, Date.now())
+      } catch { /* 记账失败不影响发送本身 */ }
+    }
     try {
-      return await send(segments)
+      const res = await send(segments)
+      markSent(res)
+      return res
     } catch (err) {
       const inlined = inlineBase64Segments(segments)
       if (JSON.stringify(inlined) === JSON.stringify(segments)) throw err
       log(`图片段发不动（${err?.message ?? err}），改 base64 再试一次`)
-      return await send(inlined)
+      const res2 = await send(inlined)
+      markSent(res2)
+      return res2
     }
   }
 
@@ -1793,7 +1812,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     }
     const text = extractText(ev.message)
     if (!text) return
-    if (selfUinEffective() && String(ev.user_id) === selfUinEffective()) return
+    if (selfUinEffective() && String(ev.user_id) === selfUinEffective()) {
+      // ★ 2026-12-15（猫猫账号交接实验）：本账号消息不再无差别拦——桥自己发的
+      // （发送时已记进去重账，peek 命中）照旧拦；人手动打的（不在账上）放行，
+      // 走下面正常去重流程。没有 message_id 的保守起见仍然拦（无法去重=防环优先）。
+      const midSelf = String(ev.message_id ?? '')
+      if (!midSelf || seenFn.peek(midSelf)) return
+    }
 
     if (isAllowedPrivate(ev, cfg.allowUsers)) {
       // 同一条 QQ 消息只递一次：消息 id 记在共享文件里，几个实例一起看这本账
