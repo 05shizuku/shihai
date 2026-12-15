@@ -62,7 +62,8 @@ function loadAllowlist() {
   // （2026-11-29 拍板「维护者 QQ 邮箱 = GHD 通道明示可用」）在 allowlist 里写了 26 天，
   // 但本函数从未把带出去，⑦查对着空接受集跑，维护者邮箱一直被当第三方邮箱报。
   const gitAuthorAllow = raw?.gitAuthorAllow ?? null
-  return { ports, exact, patterns, masked, gitAuthorAllow }
+  const secretLineAllow = new Set((raw?.secretLineAllow?.values ?? []).map((v) => String(v)))
+  return { ports, exact, patterns, masked, gitAuthorAllow, secretLineAllow }
 }
 
 /** 数字令牌是否在白名单内（先收独立 token，再过滤） */
@@ -125,11 +126,16 @@ function checkLine(checks, file, lineNo, line, allow) {
   }
 }
 
-function checkSecretLine(checks, file, lineNo, line) {
+function checkSecretLine(checks, file, lineNo, line, secretLineAllow = new Set()) {
   // ⑥ 密钥形值（.json/.md 专用；只抓值不抓键名）
   for (const m of line.matchAll(SECRET_KEY_VALUE_RE)) {
     const keyName = m[2] ?? ''
     const value = m[3] ?? ''
+    // R13-E14（审查 P3 误咬）：单值精确豁免（allowlist.secretLineAllow）——
+    // 实咬案 = superagent 参考文档的全大写常量名 DSH_SUPERAGENT_WEBHOOK_CONVERSATION
+    //（标识符不是秘密）。不做「全大写即豁免」的宽豁免——真 API key 也常是全大写下划线形
+    //（selftest 的 credentials 夹具实锤），宽豁免=漏报真密钥。
+    if (secretLineAllow.has(value)) continue
     if (SECRET_KEY_NAME_RE.test(keyName) && value.length >= 16) {
       checks.push({ check: '⑥-密钥形值', file, line: lineNo, match: `${keyName}=<${value.length} 位字面量>` })
     }
@@ -239,6 +245,9 @@ export function scan(repoRoot, git, allow, { emailAnchorHash = GIT_EMAIL_ANCHOR_
     try {
       const buf = readFileSync(join(repoRoot, file))
       if (buf.slice(0, 8000).includes(0)) {
+        // R13-E14：二进制资源（icon/图片/压缩包等）头部含 NUL 是**正常形态**，不再报
+        // 编码异常（⑩ 的本意是抓「UTF-16 文本混进仓」——二进制扩展名白名单跳过）。
+        if (/\.(ico|png|jpg|jpeg|gif|webp|bmp|zst|gz|zip|woff2?|ttf|eot|mp3|mp4)$/i.test(file)) continue
         checks.push({ check: '⑩-编码异常', file, line: 0, match: '文件头部含 NUL（UTF-16 形）——七查扫不了它，人工过目或转 UTF-8' }) // R3A-007：不再静默跳过
         continue
       }
@@ -251,7 +260,9 @@ export function scan(repoRoot, git, allow, { emailAnchorHash = GIT_EMAIL_ANCHOR_
     for (let i = 0; i < lines.length; i++) {
       checkLine(checks, file, i + 1, lines[i], allow) // ①③：全部文本面
       checkMaskedLine(checks, file, i + 1, lines[i], maskedRegexes) // ②：全部文本面
-      if (isJsonOrMd) checkSecretLine(checks, file, i + 1, lines[i])
+      if (isJsonOrMd) checkSecretLine(checks, file, i + 1, lines[i], allow.secretLineAllow)
+      // R13-E14(审查 P3):全大写下划线常量名(如 DSH_SUPERAGENT_WEBHOOK_CONVERSATION)是标识符不是秘密——⑥查的 35 位字面量误咬豁免
+      // (superagent 参考文档实咬案,2026-12-15)。
     }
   }
 
