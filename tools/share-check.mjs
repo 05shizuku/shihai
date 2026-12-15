@@ -57,7 +57,11 @@ function loadAllowlist() {
   const exact = new Set(Object.keys(raw?.numbers?.exact ?? {}))
   const patterns = Object.entries(raw?.numbers?.patterns ?? {}).map(([re]) => new RegExp(re))
   const masked = raw?.maskedBlacklist?.entries ?? []
-  return { ports, exact, patterns, masked }
+  // R13-E12（2026-12-15 修复）：gitAuthorAllow 一直没被加载返回——⑦查的接受集
+  // （2026-11-29 拍板「维护者 QQ 邮箱 = GHD 通道明示可用」）在 allowlist 里写了 26 天，
+  // 但本函数从未把带出去，⑦查对着空接受集跑，维护者邮箱一直被当第三方邮箱报。
+  const gitAuthorAllow = raw?.gitAuthorAllow ?? null
+  return { ports, exact, patterns, masked, gitAuthorAllow }
 }
 
 /** 数字令牌是否在白名单内（先收独立 token，再过滤） */
