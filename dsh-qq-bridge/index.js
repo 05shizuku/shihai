@@ -2082,6 +2082,29 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         }
       }
     } catch { /* 翻册失败不影响递话——引用保持 id 原样（不编造原文） */ }
+    // ★ 2026-12-16（猫猫：SnowLuma 闭源了，问题咱自己处理）：SnowLuma 的 OneBot 载荷
+    // 丢 reply 段（显示层有、载荷没有——闭源修不了），但它的**日志是明文**且 ID 空间
+    // 与引用一致（实测 ID:103779554 = [引用:103779554]）。日志兜底：翻 SnowLuma 当日
+    // 与前一日日志，按 ID 匹配被引内容。
+    try {
+      const snowLogsDir = 'E:/大肥鱼/Plugin/snowluma/logs'
+      for (const dayOffset of [0, 1]) {
+        const d = new Date(Date.now() - dayOffset * 86400000)
+        const logFile = join(snowLogsDir, `snowluma-${d.toISOString().slice(0, 10)}.log`)
+        if (!existsSync(logFile)) continue
+        const lines = readFileSync(logFile, 'utf8').split('\n').filter(Boolean)
+        for (let i = lines.length - 1; i >= 0; i--) {
+          const mm = /\[Event\].*?ID:(-?\d+)\s+(.*)$/.exec(lines[i])
+          if (!mm || mm[1] !== qmid) continue
+          const what = String(mm[2] ?? '')
+            .replace(/\[图片直链\][^\n]*/g, '')
+            .replace(/\[图片已存\][^\n]*/g, '')
+            .trim()
+            .slice(0, 200)
+          return String(text).replace(qm[0], `${qm[0]}（引用原文·SnowLuma日志回填：${what || '（无正文/仅媒体）'}）`)
+        }
+      }
+    } catch { /* 日志兜底失败不影响递话 */ }
     // ★ 2026-12-14（猫猫：引用和实际上下文对不上，查一下）：协议层两套 id 空间对不上
     //（引用段里的 message_id ≠ 消息事件里的 message_id——后者有的还溢出成负数），
     // 严格匹配永远翻空 → 回填静默放弃 → 她拿到的递话只有干巴巴的 [引用:id]。
