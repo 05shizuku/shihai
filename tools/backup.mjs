@@ -1,4 +1,4 @@
-﻿/**
+/**
  * tools/backup.mjs —— 识海数据家每日备份（R13-E12，2026-12-15，全量审查路 B·P1「备份
  * 停摆 7 天」的收编：原写侧是 amikar 侧 backup.mjs，器官退役后备份随之停摆——
  * backup-status.json 停 12-08、20.6MB 情绪账 + 主账一周无灾备）。
@@ -53,7 +53,10 @@ const KEEP = Math.max(1, Number(argOf('--keep', 14)) || 14)
 const dataHome = resolveDataHomeLite()
 const shihaiHome = join(dataHome, 'home')
 const destRoot = resolve(argOf('--dest', dataHome))
-const stamp = `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}`
+  // R13-E17：统一**本地时间**——toISOString 是 UTC（北京 03:00 = UTC 前一天 19:00），
+  // 曾把 12-16 03:00 的备份命名成 20261215-030002（日期 UTC/时刻本地混合）。
+  const localStamp = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`
+  const stamp = localStamp(new Date())
 const dest = join(destRoot, `backup-${stamp}`)
 
 const t0 = Date.now()
@@ -118,7 +121,7 @@ try {
 
 const durationMs = Date.now() - t0
 const status = {
-  day: new Date().toISOString().slice(0, 10),
+  day: localStamp(new Date()).slice(0, 8).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'),
   ok,
   files,
   bytes,
