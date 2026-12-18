@@ -66,6 +66,10 @@ export const EDITABLE = {
   wakeCooldownMinutes: 'number',
   /** 受众过滤（借自晴猫，2026-11-17）：群轮/私聊轮不翻别的场的账。off=现状；soft=别的场排尾上；hard=不翻出来 */
   recallAudience: 'enum:off,soft,hard',
+  /** 群里这位段（WP3）：群消息 @ 到时把说话人的画像带进该回合（order 紧跟分寸段） */
+  personEnabled: 'boolean',
+  /** 「这回合的人」窗口（分钟）：超窗的老 @ 不算这回合的 */
+  personWindowMinutes: 'number',
   /** 众缘和合的非线性跃升——识别海路线图五 */
   conditionsEnabled: 'boolean',
   /** 同伴的名字：星图中心那颗是谁（随部署而异，不写死；留空显示「我」） */

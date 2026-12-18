@@ -1,4 +1,4 @@
-﻿/**
+/**
  * test/p02-c.test.mjs —— 权限门 P0② 批 P②-C 的钉组（挡下契约化与收口，
  * 施工稿 docs/权限门-P02-施工稿.md §0 契约 8-9 / §2.3 挡下精确语义全文 / §三批 P②-C 行 / §四红线）。
  *
@@ -47,7 +47,7 @@ const DENY_GUARD_NOTE = '这本账不在这条会话的目录里（设置页里�
 const SERVICE_YIELD_503 = '单例闸：账本已由别的实例接管，本服务让位（§0.7 不许同 dataDir 同跑）。'
 
 const NINE = ['remember', 'recall', 'forget', 'memory_list', 'emotion_state', 'emotion_tune', 'vikarma', 'narrate', 'transform']
-/** 九段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1）。 */
+/** 十段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1；2026-12-18 WP3 加第十段「群里这位」dsh-remember:person，order = 账本段 + 2，紧跟分寸段）。 */
 const SECTION_NAMES = [
   'dsh-remember:time', 'dsh-remember:self',
   'dsh-remember:narration',
@@ -58,6 +58,7 @@ const SECTION_NAMES = [
   'dsh-remember:emotion',
   'dsh-remember',
   'dsh-remember:note',
+  'dsh-remember:person',
 ]
 
 // ---------------------------------------------------------------- rig（dual-mode.e2e.test.mjs 同款假宿主）

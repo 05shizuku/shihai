@@ -341,6 +341,11 @@ export const DEFAULTS = {
   streamEnabled: true,
   streamSectionOrder: 8715,
   streamSectionMaxChars: 360,
+  /** 群里这位（WP3，像真人陪伴改造之三）：群消息 @ 到时把说话人的 person 画像带进该回合——
+   *  群友不该是一串 QQ 号。段名 dsh-remember:person，order = 账本段 + 2（紧跟说话的分寸段）。 */
+  personEnabled: true,
+  /** 「这回合的人」窗口（分钟）：@ 事件从落册到注入渲染的等待余量；超窗的老 @ 不算这回合的 */
+  personWindowMinutes: 10,
   /** recall 的缘起链投影（行尾 + 机读 origins） */
   recallOrigin: true,
   /** 执受（定案 C，2026-11-18）：身心互绑是反射弧——带情绪的现行通知身体 */
@@ -1239,6 +1244,11 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
       } catch (err) {
         log(`说话的分寸段挂不上（service 模式）：${String(err?.message ?? err).slice(0, 200)}`)
       }
+    }
+    // [WP3 群里这位段·service 模式补注册] 与 inline attachSection 同款（note 段 2026-12-10
+    // 的审核缺口先例）：切 service 模式时该段会静默消失。渲染源走 /sections 缓存的 person 键。
+    if (cfg.personEnabled !== false) {
+      add('dsh-remember:person', clamp(cfg.sectionOrder, 1000, 9999) + 2, 'person')
     }
     if (!offs.length) return false
     attached.set(agent, offs)
@@ -2580,6 +2590,12 @@ export function apply(ctx, baseConfig = {}) {
         '· 回合收尾自检：队列里有没有没回的 @/戳——有就侧门补一句再收工；工具轮结束不等于下班。',
       ].join('\n')
       add('dsh-remember:note', clamp(cfg.sectionOrder, 1000, 9999) + 1, () => rulesNote)
+    }
+    // 群里这位段（WP3，像真人陪伴改造之三）：群消息 @ 到时，说话人的画像跟着进回合——
+    // 群友不该是一串 QQ 号。order 紧跟分寸段（note = 账本段 + 1，本段再 + 1）：
+    // 先记得什么、再对齐怎么说、然后是谁在说话。决策本体在 commands/status.mjs（七段同源）。
+    if (cfg.personEnabled !== false) {
+      add('dsh-remember:person', clamp(cfg.sectionOrder, 1000, 9999) + 2, () => statusCommands.currentPersonSection(Date.now()))
     }
     // 全部登记完，基座按 order 升序一次挂进 system prompt；off 全收，收口语义不变
     const offs = seaInjection.attach(sp)

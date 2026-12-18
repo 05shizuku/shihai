@@ -17,7 +17,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,6 +63,8 @@ const CFG = () => ({
   narrationSectionMaxChars: 800,
   streamEnabled: true,
   streamSectionMaxChars: 800,
+  /** 群里这位段（WP3）：窗口默认 10 分钟（enabled 缺省 true，不写也是开） */
+  personWindowMinutes: 10,
 })
 
 function rig() {
@@ -326,6 +328,102 @@ test('八段出口钉：思量段（链头面与 due 空摊位）都尾挂包裹
   // 零思量条：先早退 → 空串（契约 3 空面不挂的早退分支同款）
   const { status: noneStatus } = rig()
   assert.equal(noneStatus.currentNarrationSection(T0), '', '零思量条 → 段空（早退分支零挂）')
+})
+
+// ------------------------------------------------- WP3 群里这位段：群 @ 到时画像跟着进回合
+
+/** 往意图层塞一条事件（trust rig 走整读旧路 readJsonLines(book.files.intent)）。默认 @ 我。 */
+function intentOf(book, extra = {}) {
+  const ev = {
+    id: extra.id ?? `i_${Math.random().toString(36).slice(2, 8)}`,
+    at: T0 - 60_000,
+    kind: 'chat',
+    intensity: 2,
+    text: '群里来话',
+    source: 'qq-bridge',
+    from: '20001',
+    chatType: 'group',
+    nickname: '山那边的猫',
+    groupId: '222',
+    atMe: true,
+    ...extra,
+  }
+  appendFileSync(book.files.intent, JSON.stringify(ev) + '\n')
+  return ev
+}
+
+test('WP3 群里这位段：@ 事件的说话人画像进段（QQ号/昵称双键命中），出口尾挂包裹', () => {
+  const { book, status } = rig()
+  intentOf(book, { from: '20001', nickname: '山那边的猫' })
+  // 画像按 QQ 号字符串记的（身份键=context）
+  book.nodes.push(nodeOf('r_pic1', '山那边的猫：群里话不多，戳他就会认真答', { kind: 'person', context: '20001' }))
+  const sec = status.currentPersonSection(T0)
+  assert.ok(sec.startsWith('【群里这位】'), '段头在前')
+  assert.ok(sec.includes('山那边的猫'), '带昵称（不让她看到一串 QQ 号）')
+  assert.ok(sec.includes('r_pic1'), '带画像 id（她要 recall/forget 有处下手）')
+  assert.ok(sec.includes('群里话不多'), '带画像原文')
+  assert.ok(sec.endsWith(MEMORY_NOTE), '信任包裹尾挂（昵称是桥递进来的外部字）')
+  // 画像按昵称记的也能对上（双键）
+  const { book: b2, status: s2 } = rig()
+  intentOf(b2, { from: '30002', nickname: '山那边的猫' })
+  b2.nodes.push(nodeOf('r_pic2', '山那边的猫：画手，周末出片', { kind: 'person', context: '山那边的猫' }))
+  assert.ok(s2.currentPersonSection(T0).includes('周末出片'), 'context=昵称也命中（双键）')
+})
+
+test('WP3 群里这位段：非 @ 群流/私聊/窗外/无人画像一律空面（段空不硬凑，不编）', () => {
+  const { book, status } = rig()
+  // 无事件
+  assert.equal(status.currentPersonSection(T0), '', '零事件 → 段空')
+  // 群流（没 @ 我）不触发——普通群流不递话，没有「这回合」
+  const { book: b1, status: s1 } = rig()
+  intentOf(b1, { atMe: undefined })
+  assert.equal(s1.currentPersonSection(T0), '', '非 @ 群流 → 段空')
+  // 私聊不触发（私聊对象本就在会话里，不需要画像递话）
+  const { book: b2, status: s2 } = rig()
+  intentOf(b2, { chatType: 'private', atMe: undefined })
+  assert.equal(s2.currentPersonSection(T0), '', '私聊事件 → 段空')
+  // 窗外（11 分钟前的 @ 不算这回合的人）
+  const { book: b3, status: s3 } = rig()
+  intentOf(b3, { at: T0 - 11 * 60_000 })
+  b3.nodes.push(nodeOf('r_pic3', '山那边的猫：很久以前记的', { kind: 'person', context: '20001' }))
+  assert.equal(s3.currentPersonSection(T0), '', '超窗老 @ → 段空')
+  // @ 了但账上没这个人 → 空面，不编（翻不到的不补细节）
+  const { book: b4, status: s4 } = rig()
+  intentOf(b4)
+  assert.equal(s4.currentPersonSection(T0), '', '有 @ 无画像 → 段空（不编）')
+})
+
+test('WP3 群里这位段：只给最新画像；退下/按住/私账的画像不冒出来；开关关得掉', () => {
+  const { book, status } = rig()
+  intentOf(book, { from: '20001' })
+  book.nodes.push(
+    nodeOf('r_old_pic', '山那边的猫：初见画像（已退下）', { kind: 'person', context: '20001', superseded: true, supersededBy: 'r_new_pic', supersededAt: T0 }),
+    nodeOf('r_new_pic', '山那边的猫：现在的画像', { kind: 'person', context: '20001' }),
+  )
+  const sec = status.currentPersonSection(T0)
+  assert.ok(sec.includes('现在的画像'), '最新画像注入')
+  assert.ok(!sec.includes('初见画像'), 'superseded 旧画像不冒充现在的认识')
+  // 按住的画像不注入
+  const { book: b2, status: s2 } = rig()
+  intentOf(b2, { from: '20001' })
+  b2.nodes.push(nodeOf('r_seal_pic', '山那边的猫：被按住的画像', { kind: 'person', context: '20001', sealed: true, sealUntil: T0 + 86400_000 }))
+  assert.equal(s2.currentPersonSection(T0), '', 'sealed 画像 → 段空（按住就是不被翻出来）')
+  // 私账画像不进群轮
+  const { book: b3, status: s3 } = rig()
+  intentOf(b3, { from: '20001' })
+  b3.nodes.push(nodeOf('r_prv_pic', '山那边的猫：深观层的私账画像', { kind: 'person', context: '20001', private: true }))
+  assert.equal(s3.currentPersonSection(T0), '', 'private 画像 → 段空（深观层不进群轮）')
+  // 开关
+  const offRig = rig()
+  const offStatus = createStatusCommands({
+    book: offRig.book, log: () => {}, cfg: () => ({ enabled: true, personEnabled: false }), now: () => T0, pulls: offRig.emo, ledger: offRig.ledger, emo: offRig.emo,
+    identity: { name: 'dsh-remember', version: '0.0.0', dataDir: offRig.dir },
+    editable: {},
+    env: { wakeSnapshot: () => ({}), listWorkspaces: () => [] },
+  })
+  intentOf(offRig.book, { from: '20001' })
+  offRig.book.nodes.push(nodeOf('r_off_pic', '山那边的猫：关掉就不该见', { kind: 'person', context: '20001' }))
+  assert.equal(offStatus.currentPersonSection(T0), '', 'personEnabled=false → 段空（关档）')
 })
 
 // ------------------------------------------------- memory_list note 钉（契约 4/§1.2③）

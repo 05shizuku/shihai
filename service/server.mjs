@@ -927,6 +927,7 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           stream: statusCommands.currentStreamSection(t),
           narration: statusCommands.currentNarrationSection(t),
           emotion: statusCommands.currentEmotionSection(t),
+          person: statusCommands.currentPersonSection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
         // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。

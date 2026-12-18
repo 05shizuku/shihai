@@ -31,6 +31,8 @@ import {
   clipSection,
   curiosityStats,
   cutByCodePoints,
+  contextKey,
+  normContext,
   fastHabits,
   habitState,
   hasThought,
@@ -319,6 +321,64 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       return wrapUntrusted(text)
     } catch (err) {
       log(`瀑流段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /* ---------------- 群里这位段（WP3，像真人陪伴改造之三） ----------------
+   * 数据流（两插件配合；桥侧零改动——落册 row 本就带 userId/nickname/atMe）：
+   *   群消息 @ 桥 → 桥落册 messages-group-<gid>.jsonl → remember 意图层增量抄
+   *   （intent 事件带 from=QQ号 / nickname / atMe / chatType）→ 宿主回合渲染注入时本段：
+   *     ① pullIntent 先抄一遍新册（抄不动就看现有的——桥册读不到不该让整段挂掉）；
+   *     ② 「这回合在说话的人」= 最新一条 chatType==='group' && atMe===true 且落在窗口内
+   *        （personWindowMinutes，缺省 10 分钟）的意图事件——@ 才递话，递话回合的触发
+   *        消息必是 atMe 群事件；普通群流不触发，私聊不触发；
+   *     ③ 查画像：kind==='person' && !superseded && !sealed && !private，
+   *        contextKey(context) 命中 from（QQ 号字符串）或 nickname（双键——身份键是
+   *        context（人名），QQ 号和昵称都可能被记成那个名字）；
+   *     ④ 命中 → 段文本（出口 wrapUntrusted——昵称是桥递进来的外部字）；
+   *        未命中 → ''（段不出现，不编——翻不到的不补细节）。
+   *   竞态如实说：她处理 A 的 @ 时 B 又 @ 上来，渲染会看到 B——「最新」是尽力而为的
+   *   提示，不是硬事实闸；段文本写「刚 @ 你的人」，分寸她自己拿。
+   */
+  function currentPersonSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.personEnabled === false) return ''
+    try {
+      try {
+        pullIntent(t)
+      } catch {
+        /* 抄不动就看现有的 */
+      }
+      const win = Math.max(1, Number(c.personWindowMinutes) || 10) * 60_000
+      const hit = (intentAllEvents(t) ?? [])
+        .filter((ev) => ev && ev.chatType === 'group' && ev.atMe === true && t - Number(ev.at ?? 0) <= win)
+        .sort((a, b) => Number(b.at ?? 0) - Number(a.at ?? 0))[0]
+      if (!hit) return ''
+      const keys = new Set([contextKey(hit.from), contextKey(hit.nickname)].filter(Boolean))
+      if (!keys.size) return ''
+      const dir = indexNodes(book.nodes)
+      const pic = book.nodes
+        .filter(
+          (n) =>
+            normKind(n.kind) === 'person' &&
+            !n.superseded &&
+            !isSealed(n, t, dir) &&
+            !n.private &&
+            keys.has(contextKey(n.context)),
+        )
+        .sort((a, b) => Number(b.at ?? 0) - Number(a.at ?? 0))[0]
+      if (!pic) return ''
+      const who = normContext(hit.nickname || hit.from || '')
+      const body = cutByCodePoints(String(pic.text ?? ''), 200)
+      const lines = [
+        '【群里这位】',
+        `· ${who || '群里的人'}（${pic.id}）：${body}`,
+        '（刚 @ 你的人。画像是我记的账，说给谁听、说多少，你自己拿分寸。）',
+      ]
+      return wrapUntrusted(lines.join('\n'))
+    } catch (err) {
+      log(`群里这位段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
     }
   }
@@ -759,6 +819,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentEmotionSection,
     currentNarrationSection,
     currentStreamSection,
+    currentPersonSection,
     hardAudNodes,
   }
 }
