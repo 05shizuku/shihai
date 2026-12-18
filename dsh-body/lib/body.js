@@ -510,7 +510,31 @@ function moodNote(state, nowMs) {
   return `${stripDigits(ev.reason)}，还在心里。`
 }
 
-export function renderBody(state, nowMs = Date.now()) {
+/**
+ * 行为提示（「像真人陪伴」改造 WP1，猫猫拍板）：身体数值落到行为上——
+ * 心情差别硬撑元气、饿了别接重活、困了答从简。数值本身不出现在文字里
+ * （沿用「只描述感觉，不报数字」的硬线），阈值由调用方配，缺省同设计稿：
+ *   mood < 0          → 情绪低落提示
+ *   hunger > 60       → 饿了提示
+ *   energy < 30       → 精力不足提示
+ * 数值缺失/非法（NaN 等）一律不提示——宁可少说一句，不瞎说。
+ */
+export function behaviorHintLines(state, thresholds = {}) {
+  const s = state || {}
+  const moodBelow = Number.isFinite(thresholds.moodBelow) ? thresholds.moodBelow : 0
+  const hungerAbove = Number.isFinite(thresholds.hungerAbove) ? thresholds.hungerAbove : 60
+  const energyBelow = Number.isFinite(thresholds.energyBelow) ? thresholds.energyBelow : 30
+  const out = []
+  const mood = Number(s.mood)
+  if (Number.isFinite(mood) && mood < moodBelow) out.push('（今天情绪低落，说话短一点，别强行元气）')
+  const hunger = Number(s.hunger)
+  if (Number.isFinite(hunger) && hunger > hungerAbove) out.push('（饿了，别安排重活）')
+  const energy = Number(s.energy)
+  if (Number.isFinite(energy) && energy < energyBelow) out.push('（精力不足，回答从简）')
+  return out
+}
+
+export function renderBody(state, nowMs = Date.now(), hintThresholds = {}) {
   const s = state || {}
   const lines = [
     '身体的此刻：',
@@ -525,6 +549,8 @@ export function renderBody(state, nowMs = Date.now()) {
   if (missed) lines.push(`· ${missed}`)
   const mood = moodNote(s, nowMs)
   if (mood) lines.push(`· ${mood}`)
+  // 行为提示追加在段尾（兜底句之前）：先具体怎么做，后总的态度声明
+  for (const hint of behaviorHintLines(s, hintThresholds)) lines.push(hint)
   lines.push('（这些是感觉，不是指标。不要念数字，也不要给自己或关系打分。饿了、困了、心里不好受，都照常说话、照常写字——它们拦不住你。）')
   return `<dsh-body>\n${lines.join('\n')}\n</dsh-body>`
 }

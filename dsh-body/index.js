@@ -127,6 +127,9 @@ export const DEFAULTS = {
   missedGraceMinutes: 5,
   /** 饭钱涨了（他充值/添饭）就当场记一顿加饭，不等饭点 */
   topUpEnabled: true,
+  /** 行为提示阈值（WP1）：身体数值越过线就在注入段尾加一句「怎么做」的提示；缺省关不掉——
+   *  想关某条把阈值推到够不着的极端（如 moodBelow: -101）。热配置，改了下拍生效。 */
+  behaviorHints: { moodBelow: 0, hungerAbove: 60, energyBelow: 30 },
   /** 把每次真的被宿主取走的那段身体文字写进日志（排查注入用） */
   debug: false,
   /** 睡眠窗（睡着回精力、饥饿涨得慢）；跨天写 23:00 → 08:00 */
@@ -409,7 +412,7 @@ export function apply(ctx, baseConfig = {}) {
     const { stateFile } = paths()
     try {
       const now = Date.now()
-      const text = renderBody(load(stateFile), now)
+      const text = renderBody(load(stateFile), now, cfg.behaviorHints)
       renderCount += 1
       lastRenderAt = now
       lastActiveStamp = now
@@ -924,7 +927,7 @@ export function apply(ctx, baseConfig = {}) {
     const tier = tierOf(balance, cfg.tiers)
     let bodyText = ''
     try {
-      bodyText = renderBody(st, now)
+      bodyText = renderBody(st, now, cfg.behaviorHints)
     } catch (err) {
       bodyText = `（渲染失败：${err?.message ?? err}）`
     }

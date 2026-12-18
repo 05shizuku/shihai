@@ -9,6 +9,7 @@ import {
   advance,
   applyMoodEvent,
   applyTopUp,
+  behaviorHintLines,
   clamp,
   classify,
   defaultState,
@@ -363,4 +364,64 @@ test('R2 钉（R1C-17）：sprout level=0 不写 lastMoodEvent；带 level 的�
   // 渲染面：幻影行不产「还在心里」
   const phantomText = renderBody(zero, at(9, 30).getTime())
   assert.ok(!phantomText.includes('还在心里'), phantomText)
+})
+
+// ---- WP1 行为提示：身体数值落到行为上（猫猫「像真人陪伴」改造） ----
+
+test('行为提示：心情差（mood<0）就别硬撑元气', () => {
+  const low = { ...defaultState(at(9, 0).getTime()), mood: -12 }
+  assert.ok(renderBody(low, at(9, 0).getTime()).includes('（今天情绪低落，说话短一点，别强行元气）'))
+  const zero = { ...defaultState(at(9, 0).getTime()), mood: 0 }
+  assert.ok(!renderBody(zero, at(9, 0).getTime()).includes('情绪低落'), 'mood=0 在线上，不提示')
+  const fine = { ...defaultState(at(9, 0).getTime()), mood: 30 }
+  assert.ok(!renderBody(fine, at(9, 0).getTime()).includes('情绪低落'))
+})
+
+test('行为提示：饿了（hunger>60）别接重活，线上不触发', () => {
+  const hungry = { ...defaultState(at(9, 0).getTime()), hunger: 61 }
+  assert.ok(renderBody(hungry, at(9, 0).getTime()).includes('（饿了，别安排重活）'))
+  const edge = { ...defaultState(at(9, 0).getTime()), hunger: 60 }
+  assert.ok(!renderBody(edge, at(9, 0).getTime()).includes('别安排重活'), 'hunger=60 严格大于才触发')
+})
+
+test('行为提示：困了（energy<30）答从简，线上不触发', () => {
+  const tired = { ...defaultState(at(9, 0).getTime()), energy: 29 }
+  assert.ok(renderBody(tired, at(9, 0).getTime()).includes('（精力不足，回答从简）'))
+  const edge = { ...defaultState(at(9, 0).getTime()), energy: 30 }
+  assert.ok(!renderBody(edge, at(9, 0).getTime()).includes('回答从简'), 'energy=30 严格小于才触发')
+})
+
+test('行为提示：三条全中就三行都在；数值缺失/非法宁可不说', () => {
+  const all = { ...defaultState(at(9, 0).getTime()), mood: -5, hunger: 90, energy: 10 }
+  const text = renderBody(all, at(9, 0).getTime())
+  for (const hint of ['（今天情绪低落，说话短一点，别强行元气）', '（饿了，别安排重活）', '（精力不足，回答从简）']) {
+    assert.ok(text.includes(hint), `缺提示：${hint}\n${text}`)
+  }
+  // 数值缺失（刚出厂的状态）不提示
+  const fresh = defaultState(at(9, 0).getTime())
+  const freshText = renderBody(fresh, at(9, 0).getTime())
+  assert.ok(!freshText.includes('别强行元气') && !freshText.includes('别安排重活') && !freshText.includes('回答从简'), freshText)
+  // 非法数值不抛、不提示
+  const broken = { mood: NaN, hunger: undefined, energy: '不是数' }
+  assert.deepEqual(behaviorHintLines(broken), [])
+})
+
+test('行为提示：阈值可配——推线就换行为，极端值等于关掉那一条', () => {
+  const st = { ...defaultState(at(9, 0).getTime()), mood: -10 }
+  assert.ok(behaviorHintLines(st, { moodBelow: -20 }).length === 0, 'mood=-10 没到 -20 的线，不提示')
+  assert.ok(behaviorHintLines(st, { moodBelow: -5 }).length === 1, '推到 -5 就触发')
+  const off = behaviorHintLines(st, { moodBelow: -101, hungerAbove: 101, energyBelow: -1 })
+  assert.deepEqual(off, [], '阈值推到极端 = 那条关闭')
+  // 默认阈值不用传参也照旧
+  assert.deepEqual(behaviorHintLines(st), ['（今天情绪低落，说话短一点，别强行元气）'])
+})
+
+test('行为提示：追加在段尾（兜底句之前），且不引入阿拉伯数字', () => {
+  const st = { ...defaultState(at(9, 0).getTime()), mood: -5, hunger: 90, energy: 10 }
+  const text = renderBody(st, at(9, 0).getTime())
+  const iHint = text.indexOf('（今天情绪低落')
+  const iFooter = text.indexOf('（这些是感觉，不是指标')
+  assert.ok(iHint > 0 && iFooter > iHint, '提示行在兜底句之前，位于段尾\n' + text)
+  assert.ok(text.indexOf('</dsh-body>') > iHint, '提示在闭合标签内')
+  assert.ok(!/[0-9]/.test(text), `行为提示不许带数字：\n${text}`)
 })
