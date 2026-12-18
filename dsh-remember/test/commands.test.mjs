@@ -371,3 +371,81 @@ test('R6 钉（R1D-15 修）：query+kind 组合检索不再欠额——kind 命
   assert.equal(out.ok, true)
   assert.ok(out.items.some((l) => l.startsWith('r_l1 ')), 'kind 命中条翻得到（旧行为欠额为空）')
 })
+
+// ------------------------------------------------- WP2 联想记忆：命中条带 refs 就把指向的条一并带出（标「（关联）」）
+
+function recallRig(cfgOver = {}) {
+  const base = rig({ enabled: true, recallAudience: 'off', ...cfgOver })
+  const cfg = () => ({ enabled: true, recallAudience: 'off', ...cfgOver })
+  const ledger = createLedgerCommands({ book: base.book, log: () => {}, cfg, now: () => T0, pulls: base.commands })
+  const recall = createRecallCommands({ book: base.book, log: () => {}, cfg, now: () => T0, pulls: base.commands, ledger, emo: base.commands })
+  return { ...base, recall }
+}
+
+test('WP2 联想：命中条 refs 指向的条一并带出，行尾标（关联），紧跟主条', () => {
+  const { book, recall } = recallRig()
+  book.nodes.push(
+    nodeOf('r_hit', '海边看日出的那个傍晚', 'any', { refs: ['r_assoc1', 'r_assoc2'] }),
+    nodeOf('r_assoc1', '那天他说想再看一次海', 'any'),
+    nodeOf('r_assoc2', '回去的路上买了两串烤鱿鱼', 'any'),
+  )
+  const out = recall.recall({ query: '海边看日出' }, { cwd: 'D:\\work', sessionId: 's-wp2' })
+  assert.equal(out.ok, true)
+  const iHit = out.items.findIndex((l) => l.startsWith('r_hit '))
+  assert.ok(iHit >= 0, '命中条在')
+  assert.ok(out.items[iHit + 1]?.startsWith('r_assoc1 ') && out.items[iHit + 1].endsWith('（关联）'), `关联一紧跟主条（${out.items[iHit + 1]}）`)
+  assert.ok(out.items[iHit + 2]?.startsWith('r_assoc2 ') && out.items[iHit + 2].endsWith('（关联）'), '关联二紧跟其后')
+})
+
+test('WP2 容错：refs 指向已删/不存在的条——跳过不炸，其余关联照带', () => {
+  const { book, recall } = recallRig()
+  book.nodes.push(
+    nodeOf('r_hit2', '山顶看星星的那个晚上', 'any', { refs: ['r_gone', 'r_alive'] }),
+    nodeOf('r_alive', '下山时说了句「下次还来」', 'any'),
+  )
+  const out = recall.recall({ query: '山顶看星星' }, { cwd: 'D:\\work', sessionId: 's-wp2' })
+  assert.equal(out.ok, true)
+  assert.ok(out.items.some((l) => l.startsWith('r_hit2 ')), '命中条照常返回')
+  assert.ok(out.items.some((l) => l.startsWith('r_alive ') && l.endsWith('（关联）')), '活着的关联条照带')
+  assert.ok(!out.items.some((l) => l.includes('r_gone')), '不存在的引用不带（也不补细节）')
+})
+
+test('WP2 红线：sealed/superseded/private（普通轮）不经关联翻出来', () => {
+  const { book, recall } = recallRig()
+  book.nodes.push(
+    nodeOf('r_hit3', '老屋翻修的那阵子', 'any', { refs: ['r_sealed', 'r_oldval', 'r_prv', 'r_ok'] }),
+    nodeOf('r_sealed', '被按住的那条', 'any', { sealed: true, sealUntil: T0 + 86400_000 }),
+    nodeOf('r_oldval', '被新画像顶下的旧值', 'any', { superseded: true, supersededBy: 'r_new', supersededAt: T0 }),
+    nodeOf('r_prv', '深观层的私账', 'any', { private: true }),
+    nodeOf('r_ok', '正常关联条', 'any'),
+  )
+  const out = recall.recall({ query: '老屋翻修' }, { cwd: 'D:\\work', sessionId: 's-wp2' })
+  assert.ok(out.items.some((l) => l.startsWith('r_ok ') && l.endsWith('（关联）')), '正常关联照带')
+  assert.ok(!out.items.some((l) => l.includes('被按住的那条')), '按住的条不经关联翻出来')
+  assert.ok(!out.items.some((l) => l.includes('被新画像顶下的旧值')), 'superseded 旧值不冒充现在的认识')
+  assert.ok(!out.items.some((l) => l.includes('深观层的私账')), '普通轮不带 private（deep 才见）')
+  // deep 轮：private 经关联可见（深观是她自己的权利）
+  const deep = recall.recall({ query: '老屋翻修', deep: true }, { cwd: 'D:\\work', sessionId: 's-wp2' })
+  assert.ok(deep.items.some((l) => l.startsWith('r_prv ') && l.endsWith('（关联）')), 'deep 轮 private 关联带出')
+})
+
+test('WP2 限额与去重：refs 超 3 只带 3；多命中同引/引回命中条不重复', () => {
+  const { book, recall } = recallRig()
+  book.nodes.push(
+    nodeOf('r_a', '春季档的画展筹备', 'any', { refs: ['r_x1', 'r_x2', 'r_x3', 'r_x4', 'r_x5'] }),
+    nodeOf('r_b', '画展筹备的预算表', 'any', { refs: ['r_x1', 'r_a'] }),
+    nodeOf('r_x1', '场地订在滨江仓库', 'any'),
+    nodeOf('r_x2', '预算上限写进了备忘', 'any'),
+    nodeOf('r_x3', '海报周五要定稿', 'any'),
+    nodeOf('r_x4', '布展志愿名单还没齐', 'any'),
+    nodeOf('r_x5', '开幕式请柬待印', 'any'),
+  )
+  const out = recall.recall({ query: '画展筹备', limit: 5 }, { cwd: 'D:\\work', sessionId: 's-wp2' })
+  const assocLines = out.items.filter((l) => l.endsWith('（关联）'))
+  assert.equal(assocLines.filter((l) => l.startsWith('r_x1 ')).length, 1, 'r_x1 被两条命中引用也只带一次')
+  assert.ok(!out.items.some((l) => l.startsWith('r_a ') && l.endsWith('（关联）')), '关联指回命中条本身不重复带')
+  const assocIds = assocLines.map((l) => l.split(' ')[0])
+  assert.ok(new Set(assocIds).size <= 5, `关联总条数有限不失控（${assocIds.join('、')}）`)
+  const aAssoc = out.items.slice(out.items.findIndex((l) => l.startsWith('r_a ')), out.items.findIndex((l) => l.startsWith('r_b ')))
+  assert.equal(aAssoc.filter((l) => l.endsWith('（关联）')).length, 3, '单条命中的关联限 3 条')
+})

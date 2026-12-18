@@ -57,6 +57,8 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
 
   /** 一笔回声/一次染色最多带几条（跟 recall 的默认 limit 对齐；noteEcho 在 core/protocol 另持一份同值） */
   const RECALL_ECHO_MAX = 5
+  /** 联想记忆（WP2）：每条命中最多带几条 refs 关联条 */
+  const RECALL_ASSOC_MAX = 3
   /** 染色层限流：一条一周最多染一次 */
   const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
   /** 染色层：情绪明显变了才染 */
@@ -177,7 +179,37 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     }
     let clipped = 0
     const origins = {} // 缘起链的机读投影（定案 B）：id → 最近一次现行的 {lastSproutAt, lastQuery, with}
-    const items = list.map((n) => {
+    // 联想记忆（WP2，猫猫「像真人陪伴」改造）：命中条带 refs（指向其他条目 id）就把指向的条
+    // 一并带出，行尾标「（关联）」，紧跟主条之后。容错与红线：
+    //   · refs 指向的条已删/不存在（findNode 落空）→ 静默跳过，不炸不补细节；
+    //   · 被按住（sealed）的条不经关联翻出来——按住就是不参与、不被翻出来；
+    //   · superseded 条是被顶下的旧值（self 槽/person 画像），带出会冒充「现在的认识」→ 跳过；
+    //   · private 条只在 deep 轮经关联带出——普通轮带出正文 = 漏了深观层（先例=缘起链 deep 打码）；
+    //   · 已在命中名单或已带出的不重复带；只走一层 refs（关联的关联不递归）。
+    //   · 关联是被顺带看见，不是被查询命中：不进回声/染色/情绪流/翻身位，节点状态零触碰。
+    const assocTaken = new Set(list.map((n) => n.id))
+    const assocRowsFor = (n) => {
+      const rows = []
+      for (const rid of Array.isArray(n.refs) ? n.refs : []) {
+        if (rows.length >= RECALL_ASSOC_MAX) break
+        const key = String(rid ?? '').trim()
+        if (!key || assocTaken.has(key)) continue
+        const w = findNode(key)
+        if (!w || w.superseded || isSealed(w, t, dir)) continue
+        if (w.private && !wantDeep) continue
+        assocTaken.add(key)
+        const atext = String(w.text ?? '')
+        const aLen = Array.from(atext).length
+        const aCut =
+          itemMax && aLen > itemMax
+            ? { ...w, text: `${cutByCodePoints(atext, itemMax)}…（原文还有 ${aLen - itemMax} 字，要全文说 full=true）` }
+            : w
+        if (aCut !== w) clipped += 1
+        rows.push(`${w.id} ${renderLine(aCut, t, { byId: dir })}（关联）`)
+      }
+      return rows
+    }
+    const items = list.flatMap((n) => {
       const text = String(n.text ?? '')
       const recolor = recolors.get(n.id)
       const recolorSuffix = recolor ? `\n（现在想起它：${recolor}）` : ''
@@ -226,9 +258,9 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
         // 判断和切都按码点 —— UTF-16 的 length/slice 会把 emoji 当两个字，劈出半个代理对
         const remaining = Math.max(0, Array.from(text).length - itemMax)
         const cut = { ...n, text: `${cutByCodePoints(text, itemMax)}…（原文还有 ${remaining} 字，要全文说 full=true）` }
-        return `${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}`
+        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}`, ...assocRowsFor(n)]
       }
-      return `${n.id} ${renderLine(n, t, { byId: dir })}${suffix}`
+      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}`, ...assocRowsFor(n)]
     })
     // 翻身位（批 B1）：从没被现行过的老账，每次检索给一次被想起的机会
     // —— 被埋是排程问题不是价值问题；真相关会被再想起，不相关的 14 天 τ 内自然衰减回零，自平衡。
