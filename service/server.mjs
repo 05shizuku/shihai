@@ -928,6 +928,8 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           narration: statusCommands.currentNarrationSection(t),
           emotion: statusCommands.currentEmotionSection(t),
           person: statusCommands.currentPersonSection(t),
+          // 预告段（像真人陪伴改造之四，G1）：她的日子事前预判式关心——决策本体在 commands/status.mjs
+          anticipate: statusCommands.currentAnticipateSection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
         // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。

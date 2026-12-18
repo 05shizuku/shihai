@@ -444,7 +444,7 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 
 | 工具 | 干什么 |
 | --- | --- |
-| `remember` | 记一条：`text` 必填，`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问）；`source`（v0.33.0 · 分层记忆来源）：`user` 用户原话／`tool` 工具验证／`review` 自己复盘／`infer` 从残片推断（缝合）——原话和验证过的可信度高于推断，不填 = 未标（出口不占字） |
+| `remember` | 记一条：`text` 必填（带 `eventDate` 记她的日子时可省），`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问）；`source`（v0.33.0 · 分层记忆来源）：`user` 用户原话／`tool` 工具验证／`review` 自己复盘／`infer` 从残片推断（缝合）——原话和验证过的可信度高于推断，不填 = 未标（出口不占字）；`eventDate`（YYYY-MM-DD，可带 HH:MM）+`eventLabel`（v0.36.0 · G1 预告的关心）：她的日子随手记进 `her-events.jsonl`（独立通路，不落账本节点），到点前预告段会提醒你提前说句关心 |
 | `recall` | 翻账本：`query`（几个词）、`limit`（默认 5，**每一路的上限**，不指定 `kind` 时账本/快层/意图层各翻这么多，最多 3 倍）、`kind`、`include_sealed`、`group`（只翻意图层里某个场：群号，或 `'private'` 只翻私聊）、`full`（要原文全文，默认每条截到 `recallItemMax` 字） |
 | `forget` | `fade` 分量减半 / `seal` 按住（`until` 到点自松／`cond` 等一条翻篇自松／都不给 = 手动按住）/ `restore` 松开（三种按法一把全清） |
 | `memory_list` | 账本现在什么样：几条、最重的是哪些、现在好奇的是哪些、哪些习惯上了快通路、最近写了什么 |
@@ -595,6 +595,7 @@ NEG_FLOOR(0.5) 才算假命中（2026-11-22 标定：绝对分后负题 top 落 
 | `DSH 安装目录/.dsh\.dsh-remember\echo.jsonl` | 回声档：机器记的事件，只增不改 —— `echo`（被想起，喂复现轴）/ `display`（被挂到开头，只观测）/ `recolor`（染色限流）三种行；原话层只留我写的字 |
 | `DSH 安装目录/.dsh\.dsh-remember\vikarma.jsonl` | 违熏档：种子说会做、实际没做到的账（`seedId`+`echoId` 双键），只增不改，不进复现轴 |
 | `DSH 安装目录/.dsh\.dsh-remember\wake.json` | 叫醒的账：上回醒的时刻、递的话、递进哪条会话 |
+| `DSH 安装目录/.dsh\.dsh-remember\her-events.jsonl` | 她的日子（v0.36.0 · G1 预告的关心）：`{"at":"2026-12-20","label":"考试","remindBeforeHours":24}` 一行一条，`remember` 的 `eventDate/eventLabel` 快捷参数或手写皆可；预告段（`dsh-remember:anticipate`，order 紧跟群里这位）每天首次渲染查未来 24h（或每条自定提前量）内的事，命中注入「预告：明天她有考试——可以提前说句加油」；没有事件空段不占位 |
 
 这些文件**不在插件包里**，在数据目录里：`dataDir` 留空时就是
 `DSH 安装目录/.dsh\.dsh-remember`（即 `<DSH_HOME>/.dsh-remember`；`<DSH_HOME>` =

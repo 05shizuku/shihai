@@ -59,8 +59,17 @@ import { fastRelTime, fastSummary, renderFastLine } from '../../core/fast.js'
 import { INTENT_LABEL, intentRelTime, renderIntentLine, summarizeIntents } from '../../core/intent.js'
 import { EMOTION_LABEL, emotionRelTime, renderEmotionNote } from '../../core/emotion.js'
 import { countLines, tailLines } from '../../core/protocol/io.js'
-import { statSync } from 'node:fs'
+import { statSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { noteDisplay } from '../../core/protocol/book.js'
+// 预告段（像真人陪伴改造之四，G1）：她的日子读侧纯函数单实现（服务 /sections 与 inline 注入共用）
+import {
+  HER_EVENTS_FILE,
+  localDayKey,
+  parseHerEvents,
+  renderAnticipateText,
+  upcomingHerEvents,
+} from '../lib/anticipate.js'
 // R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1）：八段出口统一走 wrapUntrusted——
 // 出口包裹单实现住 core/protocol/trust.js（契约 1），包裹只挂出口渲染、不进账本（契约 2），
 // 空面不挂（契约 3：段空时 wrapUntrusted 原样给回空串）。
@@ -379,6 +388,49 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       return wrapUntrusted(lines.join('\n'))
     } catch (err) {
       log(`群里这位段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /* ---------------- 预告段（像真人陪伴改造之四，G1） ----------------
+   * 数据流：她的日子记在 <dataDir>/her-events.jsonl（remember 工具 eventDate/eventLabel
+   * 快捷参数或她手写一行）→ 本段渲染时查未来窗口内的事件，命中注入
+   * 「预告：明天她有考试——可以提前说句加油」；没有事件 → ''（空段不占位，不编）。
+   * 「每天首次渲染时查」：文件解析按本日缓存（day 键 + 文件戳 bust——当天新记的日子立刻
+   * 看得见），一天至多读一次文件；窗口命中每拍现算（纯内存，便宜且不卡边界）。
+   * 解析不了的行跳过，宁可不提不编；出口 wrapUntrusted（label 是数据文件里的外部字）。
+   */
+  const anticipateCache = { day: '', stamp: '', events: null }
+
+  function currentAnticipateSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.anticipateEnabled === false) return ''
+    try {
+      const file = join(book.dataDir, HER_EVENTS_FILE)
+      const day = localDayKey(t)
+      let stamp = ''
+      try {
+        const st = statSync(file)
+        stamp = `${st.size}:${st.mtimeMs}`
+      } catch {
+        stamp = '' // 文件还没建 = 没有她的日子（懒创建前的常态，不算错）
+      }
+      if (anticipateCache.day !== day || anticipateCache.stamp !== stamp) {
+        let raw = ''
+        try {
+          raw = readFileSync(file, 'utf8')
+        } catch {
+          raw = ''
+        }
+        anticipateCache.day = day
+        anticipateCache.stamp = stamp
+        anticipateCache.events = parseHerEvents(raw)
+      }
+      const hits = upcomingHerEvents(anticipateCache.events, t)
+      if (!hits.length) return ''
+      return wrapUntrusted(renderAnticipateText(hits, t))
+    } catch (err) {
+      log(`预告段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
     }
   }
@@ -820,6 +872,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentNarrationSection,
     currentStreamSection,
     currentPersonSection,
+    currentAnticipateSection,
     hardAudNodes,
   }
 }

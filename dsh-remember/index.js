@@ -346,6 +346,10 @@ export const DEFAULTS = {
   personEnabled: true,
   /** 「这回合的人」窗口（分钟）：@ 事件从落册到注入渲染的等待余量；超窗的老 @ 不算这回合的 */
   personWindowMinutes: 10,
+  /** 预告段（像真人陪伴改造之四，G1）：她的日子（<dataDir>/her-events.jsonl）事前预判式关心——
+   *  提前 remindBeforeHours（缺省 24h）把「明天她有考试」递进回合。段名 dsh-remember:anticipate，
+   *  order = 账本段 + 3（紧跟群里这位）。 */
+  anticipateEnabled: true,
   /** recall 的缘起链投影（行尾 + 机读 origins） */
   recallOrigin: true,
   /** 执受（定案 C，2026-11-18）：身心互绑是反射弧——带情绪的现行通知身体 */
@@ -459,12 +463,30 @@ function toolSpecs(executes) {
       'kind=curiosity 写的是「我想知道什么」，用 context 指定主题：' +
       '同一个主题再写一次 = 我又惦记了一遍（次数 +1）；answered=true 表示这个问题已经解答了，' +
       '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
+      '她提到自己将来的事（考试/复诊/生日……）时，顺手带 eventDate（YYYY-MM-DD，可带 HH:MM）+ eventLabel：' +
+      '日子记进她的日子表，到点前预告段会提醒你提前说句关心（带了 eventDate 本回执只记日子，text 可省）。' +
       '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
     parameters: toJsonSchema({
       text: {
         type: 'string',
-        required: true,
-        description: '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。',
+        required: false,
+        description:
+          '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。' +
+          '带 eventDate 记她的日子时可以省——只记日子不记账。',
+      },
+      eventDate: {
+        type: 'string',
+        required: false,
+        description:
+          '「预告的关心」快捷参数：她的日子（YYYY-MM-DD，可带 HH:MM），如 2026-12-20。' +
+          '带上就写进她的日子表（her-events.jsonl，不进账本本体），到点前预告段会提醒你提前说句关心。' +
+          '与 eventLabel 配对用；带了 eventDate 本回执只记日子。',
+      },
+      eventLabel: {
+        type: 'string',
+        required: false,
+        description:
+          '「预告的关心」快捷参数：这天是什么事，一句短语，如「考试」「复诊」。配 eventDate 用。',
       },
       kind: {
         type: 'string',
@@ -1249,6 +1271,11 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     // 的审核缺口先例）：切 service 模式时该段会静默消失。渲染源走 /sections 缓存的 person 键。
     if (cfg.personEnabled !== false) {
       add('dsh-remember:person', clamp(cfg.sectionOrder, 1000, 9999) + 2, 'person')
+    }
+    // [G1 预告段·service 模式补注册] 同款（note/person 段先例）：渲染源走 /sections 缓存的
+    // anticipate 键。她的日子提前递一句——关心赶在事前。
+    if (cfg.anticipateEnabled !== false) {
+      add('dsh-remember:anticipate', clamp(cfg.sectionOrder, 1000, 9999) + 3, 'anticipate')
     }
     if (!offs.length) return false
     attached.set(agent, offs)
@@ -2596,6 +2623,11 @@ export function apply(ctx, baseConfig = {}) {
     // 先记得什么、再对齐怎么说、然后是谁在说话。决策本体在 commands/status.mjs（七段同源）。
     if (cfg.personEnabled !== false) {
       add('dsh-remember:person', clamp(cfg.sectionOrder, 1000, 9999) + 2, () => statusCommands.currentPersonSection(Date.now()))
+    }
+    // 预告段（像真人陪伴改造之四，G1）：她的日子提前递一句——关心赶在事前，不是事后补。
+    // order 紧跟群里这位（person = 账本段 + 2，本段再 + 1）。决策本体同在 commands/status.mjs。
+    if (cfg.anticipateEnabled !== false) {
+      add('dsh-remember:anticipate', clamp(cfg.sectionOrder, 1000, 9999) + 3, () => statusCommands.currentAnticipateSection(Date.now()))
     }
     // 全部登记完，基座按 order 升序一次挂进 system prompt；off 全收，收口语义不变
     const offs = seaInjection.attach(sp)

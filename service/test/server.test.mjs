@@ -371,7 +371,7 @@ test('/sections?os=1 增量键：响应多一个 os 键（text/used/dropped）�
   // 缺省零变化钉：键序精确 = 批 A 字面量序，响应原文不带 "os"
   assert.deepEqual(Object.keys(plainBody), ['v', 'ok', 'audience', 'at', 'sections'])
   assert.ok(!plainRaw.includes('"os"'), '缺省响应零 os 键（字节级：raw 不含 "os"）')
-  assert.deepEqual(Object.keys(plainBody.sections), ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration', 'emotion', 'person'], '九段键集 = 批 A 形状 + WP3 群里这位段')
+  assert.deepEqual(Object.keys(plainBody.sections), ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration', 'emotion', 'person', 'anticipate'], '十段键集 = 批 A 形状 + WP3 群里这位段 + G1 预告段')
   // 增量响应：前五键序不变，os 键排最后（v:1 信封不动，请求驱动增量）
   assert.deepEqual(Object.keys(osBody), ['v', 'ok', 'audience', 'at', 'sections', 'os'])
   // 除 os 键外，增量响应与缺省响应同构（同状态同参数——at 各自取钟，去掉比）

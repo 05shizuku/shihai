@@ -203,7 +203,7 @@ function snapshotLedger(home) {
   return { bytes, hashes }
 }
 
-const SECTION_KEYS = ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration', 'emotion']
+const SECTION_KEYS = ['main', 'self', 'unsettled', 'curiosity', 'habit', 'stream', 'narration', 'emotion', 'person', 'anticipate']
 
 test('批 C 端到端字节级钉：同一序列两跑（inline vs service），账本逐位一致 + 段挂载 + 深观', async () => {
   const home = mkdtempSync(join(tmpdir(), 'shihai-dual-e2e-'))

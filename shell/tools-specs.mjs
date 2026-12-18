@@ -71,12 +71,30 @@ function toolSpecs(executes) {
       'kind=curiosity 写的是「我想知道什么」，用 context 指定主题：' +
       '同一个主题再写一次 = 我又惦记了一遍（次数 +1）；answered=true 表示这个问题已经解答了，' +
       '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
+      '她提到自己将来的事（考试/复诊/生日……）时，顺手带 eventDate（YYYY-MM-DD，可带 HH:MM）+ eventLabel：' +
+      '日子记进她的日子表，到点前预告段会提醒你提前说句关心（带了 eventDate 本回执只记日子，text 可省）。' +
       '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
     parameters: toJsonSchema({
       text: {
         type: 'string',
-        required: true,
-        description: '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。',
+        required: false,
+        description:
+          '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。' +
+          '带 eventDate 记她的日子时可以省——只记日子不记账。',
+      },
+      eventDate: {
+        type: 'string',
+        required: false,
+        description:
+          '「预告的关心」快捷参数：她的日子（YYYY-MM-DD，可带 HH:MM），如 2026-12-20。' +
+          '带上就写进她的日子表（her-events.jsonl，不进账本本体），到点前预告段会提醒你提前说句关心。' +
+          '与 eventLabel 配对用；带了 eventDate 本回执只记日子。',
+      },
+      eventLabel: {
+        type: 'string',
+        required: false,
+        description:
+          '「预告的关心」快捷参数：这天是什么事，一句短语，如「考试」「复诊」。配 eventDate 用。',
       },
       kind: {
         type: 'string',

@@ -70,6 +70,8 @@ export const EDITABLE = {
   personEnabled: 'boolean',
   /** 「这回合的人」窗口（分钟）：超窗的老 @ 不算这回合的 */
   personWindowMinutes: 'number',
+  /** 预告段（像真人陪伴改造之四，G1）：她的日子（her-events.jsonl）事前预判式关心（order 紧跟群里这位） */
+  anticipateEnabled: 'boolean',
   /** 众缘和合的非线性跃升——识别海路线图五 */
   conditionsEnabled: 'boolean',
   /** 同伴的名字：星图中心那颗是谁（随部署而异，不写死；留空显示「我」） */

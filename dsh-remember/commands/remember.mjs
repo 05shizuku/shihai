@@ -48,6 +48,9 @@ import {
   touchNode,
 } from '../../core/memory.js'
 import { saveNodes } from '../../core/protocol/book.js'
+// 预告的关心（像真人陪伴改造之四，G1）：她的日子写面单实现（读侧在 lib/anticipate.js，
+// 渲染在 commands/status.mjs——写读各一个口，先例 = adjudication 的账分开写）
+import { appendHerEvent } from '../lib/anticipate.js'
 // R5 批 P②-B（权限门 P0② 契约 6，施工稿 §2.1/§1.3）：写侧剥标签——常量与剥函数单实现住
 // core/protocol/trust.js，此处只 import 函数与常量、不自写文案（契约 1 的 grep 钉管住未来）。
 import { MEMORY_NOTE, PROMPT_UNTRUSTED_NOTE, stripUntrusted } from '../../core/protocol/trust.js'
@@ -220,6 +223,29 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     if (!r.ok) return { ok: false, id: rec.eventId, note: '裁决未生效：' + (r.why ?? '') }
     return { ok: true, id: rec.eventId, note: `裁决 ${dec} 已执行（裁决者 ${args.adjudicator ?? 'amikar'}，节点变更幂等完成）。` }
   }
+    // 预告的关心（像真人陪伴改造之四，G1）：eventDate/eventLabel 快捷参数——
+    // 她的日子随手记进 <dataDir>/her-events.jsonl（不进账本本体），dsh-remember:anticipate
+    // 段到时候提一句。独立通路：带了 eventDate 就只记日子直接回执（不再落账本节点），
+    // 所以 text 在这条路上可以省（工具 schema 已同步放开 required）。
+    if (args?.eventDate !== undefined || args?.eventLabel !== undefined) {
+      const at = String(args?.eventDate ?? '').trim()
+      if (!at) {
+        return { ok: false, id: '', note: '记她的日子要带 eventDate（YYYY-MM-DD，可带 HH:MM）——什么时候的事得有。' }
+      }
+      const rawLabel = String(args?.eventLabel ?? '')
+      const label = cleanText(stripUntrusted(rawLabel), 60) || '有事'
+      const res = appendHerEvent(book.dataDir, { at, label, remindBeforeHours: 24 }, t)
+      if (!res.ok) {
+        log(`她的日子没记上：${res.error}`)
+        return { ok: false, id: '', note: `日子没记上：${res.error}` }
+      }
+      log(`记下她的日子 ${res.row.at} · ${res.row.label} · 提前 ${res.row.remindBeforeHours}h`)
+      return {
+        ok: true,
+        id: `her:${res.row.at}:${res.row.label}`,
+        note: `记下了：${res.row.at} 她有${res.row.label}——提前 ${res.row.remindBeforeHours} 小时内预告段会提醒你；到时候记得说句关心，关心赶在事前。`,
+      }
+    }
     // R5 批 P②-B（契约 6/L155「入库前剥掉包裹标签」）：写侧剥标签的总闸口——主路 makeNode、
     // curiosity/habit/skill 重复路与四条原话层留痕行吃的全是这个 text 变量，此处剥一次全覆盖。
     // 只认整句逐字（trust.js 单实现）；剥后残留的外侧拼接符（段形状尾 \n、桥形状尾空格——
