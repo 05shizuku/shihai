@@ -38,11 +38,15 @@ import {
   inScope,
   isDue,
   makeEntry,
+  makeShareEntry,
+  makeShareRow,
   nextCheckInAt,
   parseGreet,
   parseHHMM,
+  parseShareQueue,
   parseUrge,
   parseWhen,
+  pickShareRows,
   renderCheckInPrompt,
   renderCheckInText,
   renderDeliveryPrompt,
@@ -56,6 +60,7 @@ import {
 import {
   agentCwd,
   agentSessionId,
+  appendLine,
   atomicWriteJson,
   backupBadFile,
   claimInstance,
@@ -64,6 +69,7 @@ import {
   isUnder,
   makeFileLogger,
   readJsonSafe,
+  readTextSafe,
   removeFileSafe,
   resolveDshHome,
   tailLines,
@@ -149,6 +155,9 @@ export const DEFAULTS = {
   urgeFreshMs: 1800000,
   /** when='idle' 时，安静多少分钟算他走开了 */
   idleMinutes: 30,
+  /** 想起你冲动（G2，像真人陪伴第二批之二）：reach_out share=true 收进分享队列，
+   *  下个安静窗口递（复用 idle 语义与递话管线）。队列文件 <dataDir>/share-queue.jsonl。 */
+  shareEnabled: true,
   /** 一句话最长多少字 */
   maxTextLength: 600,
   /** 最多同时留几条没说的 */
@@ -219,6 +228,7 @@ function mergeConfig(base, ...layers) {
   out.urgeCooldownMinutes = clamp(out.urgeCooldownMinutes, 1, 1440)
   out.urgeFreshMs = clamp(out.urgeFreshMs, 30000, 3600000)
   out.idleMinutes = clamp(out.idleMinutes, 1, 720)
+  out.shareEnabled = Boolean(out.shareEnabled)
   out.maxTextLength = clamp(out.maxTextLength, 50, 4000)
   out.maxPending = clamp(out.maxPending, 1, 200)
   out.keepSent = clamp(out.keepSent, 0, 500)
@@ -231,6 +241,7 @@ export function apply(ctx, baseConfig = {}) {
   const dataDir = String(baseConfig.dataDir || DEFAULTS.dataDir || join(dshHome, '.dsh-reach'))
   const configFile = join(dataDir, 'config.json')
   const stateFile = join(dataDir, 'state.json')
+  const shareQueueFile = join(dataDir, 'share-queue.jsonl') // G2 想起你冲动：只增不改的冲动账
   const logFile = join(dataDir, 'dsh-reach.log')
   const log = makeFileLogger(logFile)
 
@@ -264,6 +275,7 @@ export function apply(ctx, baseConfig = {}) {
       wakeDay: '', wakeCount: 0, lastWakeAt: 0,
       lastCheckInAt: 0,
       lastUrgeAt: 0, lastUrgeToken: '',
+      shareDone: {},
       lastActivity: {},
     }
     try {
@@ -401,6 +413,10 @@ export function apply(ctx, baseConfig = {}) {
       // 问候灯的票号同票不重叫——以前这行漏抄（lastUrgeToken 有它没有），重启后
       // 同一张票能再过一次闸，「每日 ≤1」只剩家里 greet.mjs 自觉（2026-11-28 审核补）。
       lastGreetToken: String(raw?.lastGreetToken ?? ''),
+      // G2 想起你冲动：share 条的结局账（sent/cancelled/failed 的行 id → 时刻）。
+      // 记录（state.entries）会被 keepSent 修剪，队行却永远在 share-queue.jsonl 里——
+      // 没这本账，修剪后的旧行会被当新冲动再收一次。
+      shareDone: isObj(raw?.shareDone) ? raw.shareDone : {},
       lastActivity,
     }
   }
@@ -538,6 +554,56 @@ export function apply(ctx, baseConfig = {}) {
   }
 
   // ---------------------------------------------------------------- 投递
+
+  /**
+   * G2 想起你冲动：把 share-queue.jsonl 里的新冲动收进账。
+   * 队列文件是只增不改的冲动账；收进来的行变成 mode:'idle' 的普通记录——
+   * 安静判定（isDue）、递话（deliver）、列表（reach_list）全走现成的路。
+   * 三道闸：shareEnabled 总闸；队满（maxPending）时行留在文件里下拍再收（不丢）；
+   * shareDone 结局账——sent/cancelled/failed 的行永不重收（记录会被 keepSent 修剪，
+   * 文件行不会，这本账就是两者的桥）。重启恢复同走此路：文件是源，账是现。
+   */
+  function adoptShareQueue(now = Date.now()) {
+    const cfg = getCfg()
+    if (cfg.shareEnabled === false) return
+    try {
+      if (!isObj(state.shareDone)) state.shareDone = {}
+      // 结局记账：share 条走到终态就记下，文件里的行从此翻篇
+      let doneDirty = false
+      for (const e of state.entries) {
+        if (e?.share === true && e.status !== STATUS.pending && !state.shareDone[e.id]) {
+          state.shareDone[e.id] = Date.now()
+          doneDirty = true
+        }
+      }
+      // shareDone 自身也要有个边（500 条足够覆盖 keepSent 的窗口）
+      const doneKeys = Object.keys(state.shareDone)
+      if (doneKeys.length > 500) {
+        for (const k of doneKeys.sort((a, b) => Number(state.shareDone[a]) - Number(state.shareDone[b])).slice(0, doneKeys.length - 500)) {
+          delete state.shareDone[k]
+        }
+        doneDirty = true
+      }
+      const rows = parseShareQueue(readTextSafe(shareQueueFile, ''))
+      const known = new Set(state.entries.map((e) => e.id))
+      for (const id of doneKeys) known.add(id)
+      const cands = pickShareRows(rows, known, now)
+      let adopted = 0
+      for (const row of cands) {
+        if (pendingEntries().length >= cfg.maxPending) {
+          log(`share 队列：队满（${cfg.maxPending}），剩 ${cands.length - adopted} 行下拍再收（不丢）`)
+          break
+        }
+        const entry = makeShareEntry(row, now)
+        state.entries.push(entry)
+        adopted++
+        log(`收下一句想说的：${entry.id} · 「${String(entry.text).slice(0, 30)}」（下个安静窗口递）`)
+      }
+      if (adopted || doneDirty) saveState(true)
+    } catch (err) {
+      log(`share 队列收不动（真话）：${String(err?.message ?? err).slice(0, 160)}`)
+    }
+  }
 
   async function deliver(entry) {
     const sc = safeGet('sessionController')
@@ -837,6 +903,9 @@ export function apply(ctx, baseConfig = {}) {
       )
       for (const entry of due) await deliver(entry)
 
+      // G2 想起你冲动：收队（递话之后收——本拍刚递完的 share 条顺手进结局账）
+      adoptShareQueue(now)
+
       // 同拍互斥（2026-11-17 定的）：urge 优先、check-in 让位 —— 同一拍只响一个，
       // 不赌 activity 事件的落账时序。urge 失败也不回落 check-in（防御：
       // 找不到安静会话的话，check-in 同样找不到，回落只是把双响改成错峰双响）。
@@ -922,6 +991,8 @@ export function apply(ctx, baseConfig = {}) {
       '所以 text 要写成你要说的那句话本身，不要写成提醒、通知或给他的摘要。' +
       '时机只能给一个：at（几点，如 21:30 或 2026-11-01 09:00）、inMinutes（多少分钟之后）、' +
       'when（now 现在 / idle 等他安静下来之后）。' +
+      '看到好玩的想告诉她、又不必她立刻回的，用 share=true：这句话进分享队列，' +
+      '下个安静窗口（他安静下来）自动递——冲动有个正式出口，不用憋着也不用打断。' +
       '没什么要说的就不要调用：这不是打卡，频率是上限不是要求。',
     parameters: toJsonSchema({
       text: {
@@ -940,6 +1011,13 @@ export function apply(ctx, baseConfig = {}) {
         required: false,
         enum: ['now', 'idle'],
         description: 'now=现在就说；idle=等他安静下来（默认半小时没说话）之后再说。',
+      },
+      share: {
+        type: 'boolean',
+        required: false,
+        description:
+          '「想起你」冲动专用（G2）：share=true 时不给 at/inMinutes/when——这句话进分享队列' +
+          '（share-queue.jsonl，只增不改的冲动账），下个安静窗口自动递。给 share=true 就别再给时机。',
       },
       note: { type: 'string', required: false, description: '为什么想在这时说。只给自己看，不会说出去。' },
     }),
@@ -973,6 +1051,23 @@ export function apply(ctx, baseConfig = {}) {
         return { ok: false, id: '', when: '', note: `还留着 ${pendingEntries().length} 条没说的，先说掉一些。` }
       }
       const now = Date.now()
+      // G2 想起你冲动：share=true 不定时机——进分享队列，下个安静窗口递（复用 idle 语义与递话管线）。
+      // 队列文件只增不改：行落盘即冲动成立；收进账（state.entries）由 adoptShareQueue 立刻做，
+      // 重启恢复与手写行由心跳兜底同路收。share 与时机互斥——给了 share 就把 at/inMinutes/when 留空。
+      if (args?.share === true) {
+        if (cfg.shareEnabled === false) {
+          return { ok: false, id: '', when: '', note: '分享队列现在是关着的（设置页 shareEnabled）。' }
+        }
+        if (String(args?.at ?? '').trim() || (args?.inMinutes != null && String(args.inMinutes).trim() !== '') || String(args?.when ?? '').trim()) {
+          return { ok: false, id: '', when: '', note: 'share=true 就不定时机了——冲动排进队列，安静窗口自己会来；要定时就去掉 share。' }
+        }
+        const row = makeShareRow({ text, note: args?.note, sessionId: agentSessionId(exec?.agent), cwd: agentCwd(exec?.agent), now })
+        const wr = appendLine(shareQueueFile, JSON.stringify(row))
+        if (!wr.ok) return { ok: false, id: '', when: '', note: `队没排上：${wr.error}` }
+        adoptShareQueue(now)
+        log(`想起你了：${row.id} · 「${text.slice(0, 30)}」（下个安静窗口递）`)
+        return { ok: true, id: row.id, when: '安静下来就说', note: '' }
+      }
       const timing = parseWhen(args, now, { maxAheadDays: 30 })
       if (!timing.ok) return { ok: false, id: '', when: '', note: timing.error }
 
@@ -1027,7 +1122,7 @@ export function apply(ctx, baseConfig = {}) {
       if (!sid) return { ok: false, items: [], note: '认不出这条会话（没有会话 id），不列。' }
       const mine = pendingEntries().filter((e) => e.sessionId === sid)
       const items = mine.map(
-        (e) => `${e.id} · ${describeWhen(e, now, { idleMinutes: cfg.idleMinutes })} · 「${e.text}」`,
+        (e) => `${e.id} · ${e.share === true ? '想说的 · ' : ''}${describeWhen(e, now, { idleMinutes: cfg.idleMinutes })} · 「${e.text}」`,
       )
       return { ok: true, items: items.slice(-cfg.maxPending), note: '' }
     },

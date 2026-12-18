@@ -205,9 +205,11 @@ export function describeWhen(entry, now = Date.now(), ctx = {}) {
 /** 到点时挂进 system prompt 的那一段（我读到它，然后自己开口） */
 export function renderDeliveryText(entry) {
   const when = fmtLocal(entry?.createdAt)
+  // G2 想起你冲动：share 条是「看到好玩的想告诉她」，不是「到点了」——同一张纸条，两种来历
+  const isShare = entry?.share === true
   const lines = [
-    '【自己留给自己的话 · 到点了】',
-    `这不是他说的，是你自己在 ${when} 给自己留的：`,
+    isShare ? '【自己留给自己的话 · 想起他了】' : '【自己留给自己的话 · 到点了】',
+    isShare ? `这不是他说的，是你自己在 ${when} 想跟他说的：` : `这不是他说的，是你自己在 ${when} 给自己留的：`,
     `「${sanitize(entry?.text)}」`,
   ]
   const note = sanitize(entry?.note)
@@ -226,8 +228,10 @@ export function renderDeliveryText(entry) {
  * 正文里直接带上她留的原话与自标记：段落挂没挂上，话都在。
  */
 export function renderDeliveryPrompt(entry) {
+  // G2：share 条的触发句是「（想起了你）」——冷会话认得出这是自己的冲动，不是用户在说话；
+  // 定时留话原样「（到点了）」（2026-11-28 回归钉不动）。
   return [
-    TRIGGER_DUE,
+    entry?.share === true ? TRIGGER_SHARE : TRIGGER_DUE,
     '【reach · 递话：这是你自己到点要说的那句话，不是用户发的消息】',
     renderDeliveryText(entry),
   ].join('\n')
@@ -449,6 +453,103 @@ export function makeEntry({ text, note = '', sessionId = '', cwd = '', timing, n
   }
 }
 
+// ---------------------------------------------------------------- 想起你冲动（G2，像真人陪伴第二批之二）
+
+/**
+ * 「看到好玩的想告诉她」的冲动，一个正式出口：reach_out 带 share=true 时不定时机，
+ * 这句话进分享队列（share-queue.jsonl，一行一条、只增不改的冲动账），下个安静窗口递。
+ * 管线复用：行收进 state.entries 时是 mode:'idle' 的一条普通记录——isDue 的安静判定、
+ * deliver() 的递话、reach_list 的列表全都走现成的路，只是时机从「我定」换成「他安静」。
+ */
+
+/** 分享回合的触发标记（与 TRIGGER_DUE 同族；递话正文里带上，冷会话也认得出是自己人） */
+export const TRIGGER_SHARE = '（想起了你）'
+
+/** 队列行的保鲜期：记下超过这么多天的冲动不再收（宁丢不烂账——过时的「好玩」就不是好玩了） */
+export const SHARE_STALE_MS = 7 * 24 * 60 * MINUTE
+
+/** 一条新冲动：share-queue.jsonl 的一行（id 用 sh_ 前缀，与定时留话的 r_ 分家） */
+export function makeShareRow({ text, note = '', sessionId = '', cwd = '', now = Date.now() }) {
+  return {
+    id: `sh_${Math.random().toString(36).slice(2, 10)}${Number(now).toString(36).slice(-4)}`,
+    at: Number(now) || Date.now(),
+    text: Array.from(String(text ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
+    note: Array.from(String(note ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
+    sessionId: String(sessionId ?? ''),
+    cwd: String(cwd ?? ''),
+  }
+}
+
+/** 归一一行（手写文件容错）：id/at/text 缺一不要，text 再夹一次上限 */
+export function normShareRow(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = String(raw.id ?? '').trim()
+  const text = Array.from(String(raw.text ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join('')
+  const at = Number(raw.at)
+  if (!id || !text || !Number.isFinite(at) || at <= 0) return null
+  return {
+    id,
+    at,
+    text,
+    note: Array.from(String(raw.note ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
+    sessionId: String(raw.sessionId ?? ''),
+    cwd: String(raw.cwd ?? ''),
+  }
+}
+
+/** 解析整份队列文件（坏行跳过；空文件/空串 → []） */
+export function parseShareQueue(rawText) {
+  const out = []
+  for (const line of String(rawText ?? '').split(/\r?\n/)) {
+    const s = line.trim()
+    if (!s) continue
+    let obj = null
+    try {
+      obj = JSON.parse(s)
+    } catch {
+      continue
+    }
+    const row = normShareRow(obj)
+    if (row) out.push(row)
+  }
+  return out
+}
+
+/**
+ * 队里还没收的行：id 不在账上（state.entries 与 shareDone 的并集）、又还新鲜（7 天内）。
+ * 顺序照文件（先想的先说）；队列不是定时器——过时的冲动就让它过去。
+ */
+export function pickShareRows(rows, knownIds, now = Date.now()) {
+  const known = new Set(knownIds ?? [])
+  const out = []
+  for (const row of rows ?? []) {
+    if (known.has(row.id)) continue
+    if (Number(now) - row.at > SHARE_STALE_MS) continue
+    out.push(row)
+  }
+  return out
+}
+
+/** 队列行收进账的样子：mode 'idle' 的普通记录 + share 旗（时机=他安静，管线全复用） */
+export function makeShareEntry(row, now = Date.now()) {
+  const text = Array.from(String(row?.text ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join('')
+  return {
+    id: String(row?.id ?? ''),
+    text,
+    note: Array.from(String(row?.note ?? '').trim()).slice(0, ENTRY_TEXT_MAX).join(''),
+    sessionId: String(row?.sessionId ?? ''),
+    cwd: String(row?.cwd ?? ''),
+    mode: 'idle',
+    dueAt: null,
+    createdAt: Number(row?.at) || Number(now),
+    status: STATUS.pending,
+    attempts: 0,
+    lastError: '',
+    sentAt: null,
+    share: true,
+  }
+}
+
 // ---------------------------------------------------------------- 范围
 
 /**
@@ -500,6 +601,8 @@ export const EDITABLE = {
   urgeCooldownMinutes: [1, 1440, 'int'],
   urgeFreshMs: [30000, 3600000, 'int'],
   idleMinutes: [1, 720, 'int'],
+  /** G2 想起你冲动：分享队列总闸（reach_out share=true 收不收） */
+  shareEnabled: 'bool',
   maxTextLength: [50, 4000, 'int'],
   maxPending: [1, 200, 'int'],
   keepSent: [0, 500, 'int'],

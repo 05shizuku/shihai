@@ -1,6 +1,6 @@
-{
+﻿{
   "name": "dsh-reach",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "主动找你：把一句话留给以后，到点插件把你叫回来说出来",

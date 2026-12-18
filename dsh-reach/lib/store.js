@@ -38,6 +38,21 @@ export function ensureDir(dir) {
   }
 }
 
+/**
+ * 追加一行 JSONL（懒建目录）。G2 想起你冲动：share-queue.jsonl 的唯一写面——
+ * 队列是只增不改的冲动账，收进账与结局都记在 state.json，文件行永不过改。
+ * 返回 {ok:true} 或 {ok:false, error}（写失败要出声，不静默丢话）。
+ */
+export function appendLine(file, line) {
+  try {
+    ensureDir(dirname(file))
+    appendFileSync(file, String(line).endsWith('\n') ? String(line) : String(line) + '\n', 'utf8')
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: String(err?.message ?? err).slice(0, 200) }
+  }
+}
+
 export function readTextSafe(file, fallback = '') {
   try {
     const raw = readFileSync(file, 'utf8')
