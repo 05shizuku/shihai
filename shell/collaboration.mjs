@@ -4,6 +4,9 @@
  * 自愈不自动写盘；必须由维护者单独触发，最多两次。
  * 每个 worker 都走 tools 的 sub_task async 分支，因此复用 subtasks.json、usage.jsonl、预算闸和完成总线。
  */
+import { join, dirname } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { atomicWriteJson } from '../dsh-remember/lib/store.js'
 import { getAgentRole, normalizeCollaborationRoles, publicAgentRoles, HEAL_MAX_ATTEMPTS } from './agent-roles.mjs'
 
 const TERMINAL = new Set(['completed', 'failed', 'interrupted'])
@@ -156,6 +159,27 @@ export function createCollaborationOps({ store, subtaskStore, dispatchSubtask, l
     } finally {
       active.delete(runId)
     }
+  }
+
+  /**
+   * 角色模型运行时映射（R14-S1 审查轮下沉）：role-models.json 的持久化面。
+   * 写面在 ops 层——web.mjs 保持「唯一写 = web-token」（D0-4 家族钉，web.test.mjs:679/927）；
+   * 顺带修掉旧实现的脏成功：原 web.mjs 里 collaborationStore 不在作用域，写完文件
+   * 同步运行中批次时必抛 ReferenceError（回执 400 但文件已落盘）。
+   */
+  function saveRoleModel({ roleId, model } = {}) {
+    const role = String(roleId ?? '').trim()
+    if (!role) throw new Error('roleId 缺。')
+    const file = join(dirname(store.file), 'role-models.json')
+    let data = {}
+    try { data = JSON.parse(readFileSync(file, 'utf8')) } catch { }
+    data[role] = String(model ?? '')
+    atomicWriteJson(file, data, 0o600)
+    // 同步更新当前运行中批次的 agents（内存即所见；批次落盘走 store 自己的账）
+    for (const run of (store.list?.() ?? [])) {
+      if (run.agents?.[role]) { run.agents[role].model = String(model ?? '') }
+    }
+    return { ok: true, roleId: role, model: String(model ?? ''), note: '角色模型已保存（role-models.json）。' }
   }
 
   function start({ goal, sid = '', roles } = {}) {

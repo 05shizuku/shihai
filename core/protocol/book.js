@@ -47,7 +47,7 @@ import {
  *   dshHome——DSH 家目录（resolveDshHome() 的结果，sproutMoodFile 等家目录推导用）。
  * @returns Book 对象（字段清单见 docs/g1-batch3-book-skeleton.md §1，逐项对应 index.js 现声明）
  */
-export function createBook({ dataDir, log, dshHome, bodyHome = '', rememberTag = '', bodySourceTag = '' }) {
+export function createBook({ dataDir, log, dshHome, bodyHome = '', rememberTag = '', bodySourceTag = '', mirror = null }) {
   const files = {
     dir: dataDir,
     memory: join(dataDir, 'memory.json'),
@@ -78,6 +78,14 @@ export function createBook({ dataDir, log, dshHome, bodyHome = '', rememberTag =
     // 环境
     dataDir,
     dshHome,
+    /** R14-S1 双写：SQLite 影子账（null = 未开；读仍是 JSONL——见 core/store-sqlite.mjs）。 */
+    mirror,
+    /** 流写入唯一收口（R14-S1）：影子账在这里固定跟上，未来新写点想忘都忘不掉。
+     *  必须是对象方法读 this.mirror——箭头闭包会捕获构造时的 mirror（null），
+     *  后挂的 book.mirror 就永远用不上了（R14-S1 审查钉抓的）。 */
+    appendStream(file, value) {
+      return appendJsonLine(file, value, this.mirror)
+    },
     // 宿主注入（批 D11）：身体家目录与两个 wire 身份——core 不再拼宿主插件名
     bodyHome,
     rememberTag,
@@ -284,6 +292,14 @@ export function saveNodes(book) {
   }
   try {
     atomicWriteJson(book.files.memory, { version: 1, updatedAt: Date.now(), nodes: book.nodes })
+    // R14-S1 双写：影子账跟着对齐节点表（失败不碰主账；读仍是 JSONL，差额对账器抓）。
+    if (book.mirror) {
+      try {
+        book.mirror.saveMemories(book.nodes)
+      } catch (mirrorErr) {
+        book.log(`SQLite 镜像节点表写失败（${String(mirrorErr?.message ?? mirrorErr).slice(0, 120)}）——本拍没进影子账，对账器会抓`)
+      }
+    }
     book.broken = false // 写成一次 = 盘上的坏文件已经被好的换掉，红灯解除
     book.meta.savedAt = Date.now()
     book.meta.saveError = null
@@ -335,7 +351,7 @@ export function pullFast(book, now, cfg, source) {
     if (!ev) continue
     if (book.fastAllIds.has(ev.id)) continue
     try {
-      appendJsonLine(book.files.fast, {
+      book.appendStream(book.files.fast, {
         id: ev.id,
         at: ev.at,
         kind: ev.kind,
@@ -440,7 +456,7 @@ export function pullIntent(book, now, cfg, sources, labelOf) {
       // 被撤回的原话不抄也不入索引（下方 continue 在 append 之前）—— 只抄「撤回登记行」本身，「撤回过」的事实靠它照常走（R1A-14 注释勘正）
       if (ev.mid && book.intentTombstoned.has(ev.mid)) continue
       try {
-        appendJsonLine(book.files.intent, {
+        book.appendStream(book.files.intent, {
           id: ev.id,
           at: ev.at,
           kind: ev.kind,
@@ -633,7 +649,7 @@ export function noteEcho(book, list, query, now = Date.now(), dir = null, deep =
       // private 层的原文，普通 recall 渲染缘起链时要打码（见 recall.mjs originSuffix）
       deep: deep === true,
     }
-    appendJsonLine(book.files.echo, row)
+    book.appendStream(book.files.echo, row)
     for (const rid of ids) {
       const arr = book.echoAt.get(rid) ?? []
       arr.push(now)
@@ -662,7 +678,7 @@ export function noteEcho(book, list, query, now = Date.now(), dir = null, deep =
  * 写失败向上抛 —— 回执文案由调用方按原文给（「违熏写不进去：…」）。
  */
 export function noteVikarma(book, row) {
-  appendJsonLine(book.files.vikarma, row)
+  book.appendStream(book.files.vikarma, row)
   const seedId = String(row.seedId ?? '')
   const reason = String(row.reason ?? '')
   const now = Number(row.at) || 0
@@ -696,7 +712,7 @@ export function noteDisplay(book, list, now) {
     for (const k of book.displayDedupe.keys()) {
       if (!k.startsWith(day)) book.displayDedupe.delete(k)
     }
-    appendJsonLine(book.files.echo, {
+    book.appendStream(book.files.echo, {
       id: `d_${now.toString(36)}`,
       at: now,
       kind: 'display',
@@ -798,7 +814,7 @@ export function sproutToBody(book, list, emoState, now, cfg) {
       source: book.rememberTag,
     }
     try {
-      appendJsonLine(book.sproutMoodFile, row)
+      book.appendStream(book.sproutMoodFile, row)
     } catch (err) {
       book.log(`执受写不进身体家：${String(err?.message ?? err).slice(0, 160)}`)
       continue

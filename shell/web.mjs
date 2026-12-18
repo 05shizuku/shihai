@@ -1542,20 +1542,10 @@ function ensureGroupNames(gids) {
       let bodyM = null
       try { bodyM = rawM ? JSON.parse(rawM) : null } catch { bodyM = null }
       try {
-        const role = String(bodyM?.roleId ?? '')
-        const model = String(bodyM?.model ?? '')
-        if (!role) throw new Error('roleId 缺。')
-        // 写 role-models.json（运行时配置，不碰 frozen AGENT_ROLES）
-        const rmFile = join(shellDir, 'role-models.json')
-        let rmData = {}
-        try { rmData = JSON.parse(readFileSync(rmFile, 'utf8')) } catch { }
-        rmData[role] = model
-        atomicWriteJson(rmFile, rmData, 0o600)
-        // 同步更新当前运行中批次的 agents
-        for (const run of (collaborationStore?.list?.() ?? [])) {
-          if (run.agents?.[role]) { run.agents[role].model = model }
-        }
-        sendJson(res, 200, { ok: true, roleId: role, model, note: '角色模型已保存（role-models.json）。' })
+        // R14-S1 审查轮：持久化下沉到 collaborationOps（web.mjs 唯一写 = web-token；
+        // 旧实现在这里引用了不存在的 collaborationStore——写完文件必抛 ReferenceError 的脏成功）。
+        const outM = collaborationOps.saveRoleModel({ roleId: bodyM?.roleId, model: bodyM?.model })
+        sendJson(res, 200, outM)
       } catch (err) {
         sendJson(res, 400, { ok: false, error: String(err?.message ?? err).slice(0, 200) })
       }

@@ -406,6 +406,10 @@ export function apply(ctx, baseConfig = {}) {
   }
 
   function saveState(force = false) {
+    // R14-S1 审查轮（P1）：让位闸下沉进写盘本体——旧实例退位后任何路径
+    // （递送 finally、runTick finally、activity 处理器、/cancel）都不许再把内存态
+    // 整包写回盘，否则会回滚新实例已标 sent 的账（同一条重递）+ 抹掉新实例期间落的新条。
+    if (instanceYielded()) return
     const now = Date.now()
     if (!force && now - lastStateSave < 5000) return
     lastStateSave = now
@@ -413,6 +417,13 @@ export function apply(ctx, baseConfig = {}) {
     const pending = state.entries.filter((e) => e.status === STATUS.pending)
     const rest = state.entries.filter((e) => e.status !== STATUS.pending).slice(-keep)
     const trimmed = [...rest, ...pending]
+    // R14-S1 审查轮（P2#6）：活跃账裁剪——只留 7 天内的会话键，防 lastActivity 无界增长
+    if (state.lastActivity && typeof state.lastActivity === 'object') {
+      const horizon = now - 7 * 24 * 60 * 60 * 1000
+      for (const k of Object.keys(state.lastActivity)) {
+        if (Number(state.lastActivity[k]) < horizon) delete state.lastActivity[k]
+      }
+    }
     try {
       atomicWriteJson(stateFile, { ...state, entries: trimmed })
     } catch (err) {

@@ -116,7 +116,7 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
       return { ok: false, id: next.id, note: `账本没写进去：${book.meta.saveError}` }
     }
     try {
-      appendJsonLine(book.files.lines, {
+      book.appendStream(book.files.lines, {
         id: next.id,
         at: t,
         kind: next.kind,
@@ -198,7 +198,7 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
       return { ok: false, id: node.id, note: `账本没写进去：${book.meta.saveError}` }
     }
     try {
-      appendJsonLine(book.files.lines, {
+      book.appendStream(book.files.lines, {
         id: node.id,
         at: t,
         kind: 'narration',
@@ -277,7 +277,7 @@ export function createWriteCommands({ book, log, cfg, now = () => Date.now(), le
       return { ok: false, id: node.id, note: `账本没写进去：${book.meta.saveError}` }
     }
     try {
-      appendJsonLine(book.files.lines, {
+      book.appendStream(book.files.lines, {
         id: node.id,
         at: t,
         kind: 'wisdom',

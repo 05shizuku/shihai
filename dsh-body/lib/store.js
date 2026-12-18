@@ -150,6 +150,9 @@ export function loadState(file, nowMs, makeDefault, onProblem = null) {
       text = null
     }
     if (text != null) {
+      // R14-S1 审查轮（P2#5）：BOM 剥离——R1C-05「全家读口都吃到」纪律；
+      // 记事本存一次带 BOM 的 state.json 会被判「真坏」→ 留证改名 + 五驱力清零。
+      if (text.length > 0 && text.charCodeAt(0) === 0xfeff) text = text.slice(1)
       try {
         raw = JSON.parse(text)
         if (raw == null) raw = null
@@ -258,13 +261,19 @@ export function readMoodEvents(file, fromIndex = 0) {
       segment = null // 读不动：落回 blocked 判定（与全量路同口径）
     }
     if (segment != null) {
-      const endsClean = segment.endsWith('\n')
-      const pieces = segment.split(/\r?\n/)
-      if (!endsClean && pieces[pieces.length - 1] === '') pieces.pop()
-      const newLines = pieces.filter((l) => l.trim())
+      // R14-S1 审查轮（P2#3）：撕裂半行不消费——增量路只吃到**最后一个换行字节**，
+      // 半行留在盘上等写完整后的下一拍（对齐 v2-events.mjs 的 0x0a 断句纪律；
+      // 旧法把半行吃进游标，该行写完整后全量路 lines.slice(start) 已跳过它
+      // → praise/insult/sprout 永久丢）。
+      const lastNl = segment.lastIndexOf('\n')
+      if (lastNl === -1) {
+        return { events: [], nextIndex: cached.lineCount, blocked: false }
+      }
+      const consumedText = segment.slice(0, lastNl + 1)
+      const pieces = consumedText.split(/\r?\n/).filter((l) => l.trim())
       const events = []
       const offsetInSeg = start - cached.lineCount // 游标领先缓存时（手改 state），跳过段内已消费的行
-      newLines.forEach((line, i) => {
+      pieces.forEach((line, i) => {
         if (i < offsetInSeg) return
         try {
           const j = JSON.parse(line)
@@ -273,8 +282,12 @@ export function readMoodEvents(file, fromIndex = 0) {
           /* 坏行跳过，不算崩（与全量路同口径） */
         }
       })
-      moodCursorCache.set(file, { size: stat.size, lineCount: cached.lineCount + newLines.length, endsClean })
-      return { events, nextIndex: cached.lineCount + newLines.length, blocked: false }
+      moodCursorCache.set(file, {
+        size: cached.size + Buffer.byteLength(consumedText, 'utf8'),
+        lineCount: cached.lineCount + pieces.length,
+        endsClean: true,
+      })
+      return { events, nextIndex: cached.lineCount + pieces.length, blocked: false }
     }
   }
 

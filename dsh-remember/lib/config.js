@@ -8,6 +8,8 @@
 
 export const EDITABLE = {
   enabled: 'boolean',
+  /** R14-S1 双写：SQLite 影子账开关（读仍是 JSONL；见 core/store-sqlite.mjs） */
+  sqliteMirror: 'boolean',
   targetRoot: 'text',
   allowRoots: 'roots',
   /** 隔离目录（一般按工作区挑）：这里面的会话看不到工具、不挂段、不许写 */

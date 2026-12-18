@@ -76,7 +76,7 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
       if (!changed) continue
       if (last && t - last.at < RECOLOR_GAP_MS) continue
       try {
-        appendJsonLine(book.files.echo, {
+        book.appendStream(book.files.echo, {
           id: `rc_${t.toString(36)}_${String(id).slice(-4)}`,
           at: t,
           kind: 'recolor',

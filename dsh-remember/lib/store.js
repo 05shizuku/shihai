@@ -118,9 +118,17 @@ export function countLines(file) {
 }
 
 /** 原话层：一行一条 JSON，只加不改 */
-export function appendJsonLine(file, value) {
+export function appendJsonLine(file, value, mirror) {
   ensureDir(dirname(file))
   appendFileSync(file, `${JSON.stringify(value)}\n`, { encoding: 'utf8', mode: 0o600 })
+  // R14-S1 双写：影子账跟着记一行（读仍是 JSONL；镜像失败不碍主账，差额对账器抓）。
+  if (mirror) {
+    try {
+      mirror.appendStream(file, value)
+    } catch {
+      /* 镜像内部已兜底记日志；这里再兜一层，绝不往上抛砸了主账路径 */
+    }
+  }
 }
 
 /**

@@ -119,13 +119,17 @@ test('R2 钉（R1C-06）：追加 N 行两次读只拿新增（空拍零增量�
     const r3 = readMoodEvents(f, 2)
     assert.deepEqual(r3.events.map((e) => e.text), ['c', 'd'], '只拿新增的两行')
     assert.equal(r3.nextIndex, 4)
-    // 追加半行（撕裂写）：半行按原全量口径计入行号，坏行跳过；下一拍全量重读收回行号
+    // 追加半行（撕裂写）：R14-S1 审查轮契约升级——半行**不进游标**（nextIndex 口径
+    // 从「非空行总数」改为「完整行数」），半行写完整后的下一拍照常送到。
+    // 旧口径（R1C-06）把半行计入行号 = 完成后的内容永久丢（审查轮判为静默丢失病）。
     appendFileSync(f, '{"kind":"pra', 'utf8')
     const r4 = readMoodEvents(f, 4)
-    assert.deepEqual(r4.events, [], '半行不是合法 JSON，跳过')
-    assert.equal(r4.nextIndex, 5, '半行按原口径计入行号')
+    assert.deepEqual(r4.events, [], '半行不消费')
+    assert.equal(r4.nextIndex, 4, '游标不进半行（完整行数口径）')
+    appendFileSync(f, 'ise","text":"e"}\n', 'utf8')
     const r5 = readMoodEvents(f, 4)
-    assert.equal(r5.nextIndex, 5, '撕裂后全量重读：行号口径自洽')
+    assert.deepEqual(r5.events.map((e) => e.text), ['e'], '写完整后下一拍送到（不丢）')
+    assert.equal(r5.nextIndex, 5, '完整行计数自洽')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

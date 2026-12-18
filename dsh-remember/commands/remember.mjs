@@ -277,7 +277,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         // 原话层历史行 append-only，各轮各自的 origin 留在各自行上，历史不回改。
         cu.origin = originOfTurn(t)
         try {
-          appendJsonLine(book.files.lines, {
+          book.appendStream(book.files.lines, {
             id: cu.id,
             at: t,
             kind: 'curiosity',
@@ -333,7 +333,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         const h = res.node
         h.origin = originOfTurn(t) // R5 批 P②-B（契约 7）：重复路也是写路径——本次落账按当下窗口打标
         try {
-          appendJsonLine(book.files.lines, {
+          book.appendStream(book.files.lines, {
             id: h.id,
             at: t,
             kind: 'habit',
@@ -401,7 +401,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         const k = res.node
         k.origin = originOfTurn(t) // R5 批 P②-B（契约 7）：重复路也是写路径——本次落账按当下窗口打标
         try {
-          appendJsonLine(book.files.lines, {
+          book.appendStream(book.files.lines, {
             id: k.id,
             at: t,
             kind: 'skill',
@@ -467,7 +467,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         return { ok: false, id: res.restored.id, note: `账本没写进去：${book.meta.saveError}` }
       }
       try {
-        appendJsonLine(book.files.lines, {
+        book.appendStream(book.files.lines, {
           id: res.restored.id,
           at: t,
           kind: 'self',
@@ -681,7 +681,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     // 溯源缺一行，回执的 notes 里要提，不许装没发生。
     let lineWriteFailed = false
     try {
-      appendJsonLine(book.files.lines, {
+      book.appendStream(book.files.lines, {
         id: node.id,
         at: t,
         kind: node.kind,

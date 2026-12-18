@@ -261,7 +261,7 @@ export function tierOf(balance, tiers = []) {
 }
 
 /** 到饭点了吗：在窗口内、且这个槽（跨午夜的窗凌晨算前一天的槽）还没吃过（自 shihai 合并） */
-export function mealDue(now, meals = [], state = {}, tzOffsetMinutes = null) {
+export function mealDue(now, meals = [], state = {}, tzOffsetMinutes = null, graceMinutes = 5) {
   const min = minutesOfDay(now, tzOffsetMinutes)
   const eaten = new Set(state.mealsToday || [])
   for (const meal of meals) {
@@ -272,7 +272,9 @@ export function mealDue(now, meals = [], state = {}, tzOffsetMinutes = null) {
     // 跨午夜的窗：[at, 1440) ∪ [0, deadline-1440] 都在窗内
     const inWindow = deadline <= 1440 ? min >= at && min <= deadline : min >= at || min <= deadline - 1440
     if (!inWindow) continue
-    if (eaten.has(`${mealSlotDayKey(now, meal, 5, tzOffsetMinutes)}:${meal.id}`)) continue
+    // R14-S1 审查轮（P2#4）：grace 与 eatMeal 同一把尺（曾硬编码 5——配了宵夜窗且
+    // missedGraceMinutes≠5 时翻转边界差出的分钟带里同一顿可吃两次，饥饿双扣）
+    if (eaten.has(`${mealSlotDayKey(now, meal, graceMinutes, tzOffsetMinutes)}:${meal.id}`)) continue
     return meal
   }
   return null

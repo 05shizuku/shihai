@@ -35,7 +35,11 @@ test('双源钉：万卷 tokenizer 常数在本壳副本逐字在场（CJK 1.2 /
     'code >= 0x3040 && code <= 0x30ff) weighted += 1.2',
     'code >= 0xac00 && code <= 0xd7af) weighted += 2.0',
     'Math.max(1, Math.ceil(weighted + other * 0.25))',
-    'countImages(content) * 1100',
+    // 万卷 v0.7.7 E1-P2-2 起图片计费挪进主估算（递归 countImages + 主式 images * 1100）
+    'countImages(blocks, depth = 0) {',
+    'if (depth > 8) return 0;',
+    'images = Array.isArray(content) ? countImages(content) : 0;',
+    'Math.max(1, _estimateString(text) + images * 1100);',
   ]
   for (const k of keys) {
     assert.ok(src.includes(k), `万卷源含：${k}`)

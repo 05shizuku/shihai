@@ -29,14 +29,15 @@ function extractText(blocks) {
   return out
 }
 
-function countImages(blocks) {
-  let n = 0
+function countImages(blocks, depth = 0) {
+  if (depth > 8) return 0; // 复审 R11（片C ⑦）：同 extractText 环检测
+  let n = 0;
   for (const b of blocks) {
-    if (!b || typeof b !== 'object') continue
-    if (b.type === 'image') n++
-    else if (Array.isArray(b.content)) n += countImages(b.content)
+    if (!b || typeof b !== 'object') continue;
+    if (b.type === 'image') n++;
+    else if (Array.isArray(b.content)) n += countImages(b.content, depth + 1);
   }
-  return n
+  return n;
 }
 
 function _estimateString(s) {
@@ -62,7 +63,10 @@ export function estimateTok(content) {
     return _estimateString(content)
   }
   if (Array.isArray(content)) {
-    return _estimateString(extractText(content)) + countImages(content) * 1100
+    const text = extractText(content)
+    // 万卷 v0.7.7 E1-P2-2 同形：images 先计数，主式 images * 1100（改口径两边一起改，双源钉盯着）。
+    const images = Array.isArray(content) ? countImages(content) : 0;
+    return Math.max(1, _estimateString(text) + images * 1100);
   }
   return 1
 }

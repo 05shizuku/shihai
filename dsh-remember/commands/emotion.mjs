@@ -154,7 +154,7 @@ export function createEmotionCommands({
       text: cutByCodePoints(text, 120), // R2（R1D-11）：按码点截，emoji/扩展区字符不劈半
     }
     try {
-      appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重
+      book.appendStream(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重
       invalidateEmotionState()
     } catch (err) {
       log(`情绪流记不进去：${String(err?.message ?? err).slice(0, 200)}`)
@@ -435,7 +435,7 @@ export function createEmotionCommands({
       ...(halfLife ? { halfLife } : {}),
     }
     try {
-      appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，tune 行由下次 refresh 进内存（按 id 去重不双记）
+      book.appendStream(book.files.emotion, line) // 批 D7：游标不动，tune 行由下次 refresh 进内存（按 id 去重不双记）
       invalidateEmotionState()
     } catch (err) {
       return {
@@ -501,7 +501,7 @@ export function createEmotionCommands({
     }
     // 原话层留痕，跟 forget 一个路数
     try {
-      appendJsonLine(book.files.lines, {
+      book.appendStream(book.files.lines, {
         id: seedId,
         at: t,
         kind: node.kind,

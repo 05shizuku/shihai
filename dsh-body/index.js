@@ -553,12 +553,13 @@ export function apply(ctx, baseConfig = {}) {
     }
     if (Number.isFinite(balNum)) st.lastSeenBalance = balNum
 
-    const meal = mealDue(new Date(now), cfg.meals, st)
+    // grace 显式配 0 也算数（`Number(x) || 5` 会把 0 吞成 5，2026-11-16 修）
+    const graceRaw = Number(cfg.missedGraceMinutes)
+    const graceMinutes = Number.isFinite(graceRaw) ? graceRaw : 5
+    const meal = mealDue(new Date(now), cfg.meals, st, null, graceMinutes)
     if (meal) {
       const tier = tierOf(balance, cfg.tiers)
-      // grace 显式配 0 也算数（`Number(x) || 5` 会把 0 吞成 5，2026-11-16 修）
-      const graceRaw = Number(cfg.missedGraceMinutes)
-      st = eatMeal(st, meal, tier, now, Number.isFinite(graceRaw) ? graceRaw : 5)
+      st = eatMeal(st, meal, tier, now, graceMinutes)
       log(`${meal.label}：余额=${balance == null ? '读不到' : balance} → ${tier.label}（饥饿 ${st.hunger.toFixed(1)}）`)
       if (msOf(st.lastMeal?.at) > was.mealAt && String(st.lastMeal?.id) !== 'topup') {
         noteEvent(cfg, 'meal', `吃过${meal.label}了，胃里踏实一点`, msOf(st.lastMeal.at), {
@@ -663,8 +664,10 @@ export function apply(ctx, baseConfig = {}) {
 
     // ⑥ 状态生长句/事件句 → body-events.jsonl（append-only；v1 fast.js 原样，
     //    kind='state' 不扩 v1 FAST_KINDS——remember 侧未知 kind→'other' 不折情绪，C0-5）
+    //    R14-S1 审查轮（P2#2）：补上 v1 noteEvent 同款闸——eventsEnabled 关掉就一行不写。
     const { eventsFile } = paths()
     for (const row of rowsFromUtterances(r.utterances)) {
+      if (cfg.eventsEnabled === false) break
       if (!appendEvent(eventsFile, row)) log(`快层事件写不进去：${row.kind}`)
       else log(`快层：${row.kind} · ${row.text}`)
     }

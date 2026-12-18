@@ -147,6 +147,7 @@ import {
   resolveDshHome,
   tailLines,
 } from './lib/store.js'
+import { openSqliteStore, streamNameOfFile } from '../core/store-sqlite.mjs'
 import { createEmotionCommands } from './commands/emotion.mjs'
 import { createLedgerCommands } from './commands/ledger.mjs'
 import { createRecallCommands } from './commands/recall.mjs'
@@ -237,6 +238,8 @@ const TOOL_NAMES = ['remember', 'recall', 'forget', 'memory_list', 'emotion_stat
 export const DEFAULTS = {
   /** 账本目录；留空 = <DSH_HOME>/.dsh-remember */
   dataDir: '',
+  /** R14-S1 双写：SQLite 影子账开关（读仍是 JSONL；对账器 core/protocol/reconcile-sqlite.mjs）。默认关。 */
+  sqliteMirror: false,
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）；留空 = <DSH_HOME>/.dsh-body
    *  （旧行为零变化）。apply 期定值（book init 只跑一次，重载生效；同 mode/serviceUrl 先例），
    *  config.json 热读改不动它——生效值在启动日志「身体家目录：」一行点名。 */
@@ -1707,6 +1710,25 @@ export function apply(ctx, baseConfig = {}) {
     fastAllEvents,
     intentAllEvents,
   } = runtimeInit
+  // R14-S1 双写（默认关）：配置开了才挂 SQLite 影子账——读仍是 JSONL，
+  // 对账器（core/protocol/reconcile-sqlite.mjs）负责抓影子账与主账的差额。
+  let sqliteMirror = null
+  if (getCfg().sqliteMirror) {
+    sqliteMirror = openSqliteStore(dataDir, { log })
+    if (sqliteMirror) {
+      book.mirror = sqliteMirror
+      // 历史回填（审查补）：中途开启镜像时盘上流已有存量，先回填再开始双写，
+      // 否则对账从第一天起就是永久差。节点表由 saveNodes 整表对齐，这里先对一次。
+      const seeded = []
+      for (const streamFile of [book.files.lines, book.files.emotion, book.files.echo, book.files.vikarma, book.files.fast, book.files.intent, book.sproutMoodFile].filter(Boolean)) {
+        if (sqliteMirror.seedStream(streamFile)) seeded.push(streamNameOfFile(streamFile))
+      }
+      sqliteMirror.saveMemories(book.nodes)
+      log(`SQLite 影子账：开（${sqliteMirror.file}；读仍是 JSONL；历史回填 ${seeded.length ? seeded.join(',') : '无（已是存量）'}）`)
+    } else {
+      log('SQLite 影子账：开失败（放弃镜像，主账照旧）')
+    }
+  }
   lightRememberLamp(log, () => getCfg().enabled) // M2：记忆的灯点在共享基座上（三盏灯同屋）
 
   // ---------------------------------------------------------------- 账本
@@ -2030,7 +2052,7 @@ export function apply(ctx, baseConfig = {}) {
       text: String(text ?? '').slice(0, 120),
     }
     try {
-      appendJsonLine(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重
+      book.appendStream(book.files.emotion, line) // 批 D7：游标不动，行进内存靠下面 push + refresh 按 id 去重；R14-S1 起带影子账
     } catch (err) {
       log(`情绪流记不进去：${String(err?.message ?? err).slice(0, 200)}`)
       return null
@@ -3197,6 +3219,12 @@ export function apply(ctx, baseConfig = {}) {
       `挂到 ${getCfg().targetRoot || '（哪条会话都挂）'}；原话层 ${readJsonLines(book.files.lines, 0).length} 行`,
   )
 
+  // R14-S1：影子账句柄随插件卸载关闭——热重载/双实例窗口不积攒 db 句柄。
+  ctx.effect(() => () => {
+    try { sqliteMirror?.close() } catch { /* 尽力关 */ }
+  })
+
   // 宿主不看返回值（卸载只认 ctx.effect 的 teardown）；这对象是给冒烟直接驱动心跳用的。
   return { wakeBeat, wakeState }
 }
+// R14-S1 实测窗口 2026-12-17T10:4x：sqliteMirror 生产开启（本行仅作重载触发器，可留可删）
