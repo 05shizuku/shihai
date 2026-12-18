@@ -54,6 +54,7 @@ import { downloadFiles, downloadPhotos, filterImageSources, inlineBase64Segments
 import { wakeWordMatch } from './lib/bridge.js'
 import { loadStickers, missingStickerText, parseStickerMarkers } from './lib/stickers.js'
 import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, stallAlertInfo, writeHeartbeat } from './lib/heartbeat.js'
+import { applyMoodMark } from './lib/mood.js' // G3 心情传染：轻量情绪标记（词表纯逻辑，限幅在发方）
 
 export const name = 'dsh-qq-bridge'
 
@@ -138,7 +139,18 @@ export const DEFAULTS = {
    */
   targetRoot: '',
   allowRoots: [],
-  denyRoots: []
+  denyRoots: [],
+  /**
+   * 心情传染（G2 批之三，2026-12-18）：收到猫猫（allowUsers[0]）私聊或 @ 群消息时，
+   * 轻量情绪标记（正负面词表各一组，lib/mood.js）→ dsh-body 的情绪事件口
+   * （mood-events.jsonl 追加——body README 明文的接入面，消费链已在跑；身体侧零新逻辑）。
+   * 误判可容忍（mood 弹簧自愈）；限幅在发方：冷却 + 日帽。
+   */
+  moodShareEnabled: true,
+  moodCooldownMinutes: 20,
+  moodDailyCap: 8,
+  /** dsh-body 的数据目录（mood-events.jsonl 住它底下）；留空 = <DSH_HOME>/.dsh-body（dsh-remember bodyDir 同款口径） */
+  bodyDir: ''
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -458,6 +470,11 @@ export function apply(ctx, baseConfig = {}) {
   cfg.targetRoot = String(cfg.targetRoot ?? '').trim()
   cfg.allowRoots = normalizeRoots(cfg.allowRoots)
   cfg.denyRoots = normalizeRoots(cfg.denyRoots)
+  // G3 心情传染：限幅与身体家洗一遍（坏值回落默认档）
+  cfg.moodShareEnabled = cfg.moodShareEnabled !== false
+  cfg.moodCooldownMinutes = Math.max(0, Math.floor(Number(cfg.moodCooldownMinutes) || 20))
+  cfg.moodDailyCap = Math.max(0, Math.floor(Number(cfg.moodDailyCap) || 8))
+  cfg.bodyDir = String(cfg.bodyDir ?? '').trim()
   const gates = { targetRoot: cfg.targetRoot, allowRoots: cfg.allowRoots, denyRoots: cfg.denyRoots }
   const complained = new Set()
   const scoped = (file) => {
@@ -481,6 +498,8 @@ export function apply(ctx, baseConfig = {}) {
   // 现随 createBridge 参数注入（1073 行签名 / 507 行调用点），缩进一并归位。
   const filesDir = join(homeDir, 'files')
   const filesOk = cfg.fileStoreEnabled !== false && scoped(join(homeDir, 'files'))
+  // 心情传染（G3）已迁移至 lib/mood.js 的 createMoodMarker 工厂——由 createBridge 实例化
+  //（原定义误放 apply() 作用域，createBridge 里的调用点看不见 → ReferenceError，2026-12-18 修正）。
   // R12（媒体保留策略）：时间保留 + 体量上限双闸——启动扫一遍 + 每 6 小时一拍。
   // cfg.mediaRetentionDays=0 = 永不清理（逃生门）；上限照片 500MB/文件 1GB（超了从最老删）。
   const RETENTION_DAYS = Math.max(0, Number(cfg.mediaRetentionDays ?? 45))
@@ -1158,6 +1177,30 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     stickerManifestMtime = m
     stickerIndex = loadStickers(stickerDir, { log })
     log(`表情库重读（mtime 变了）：${stickerIndex.list.length} 张`)
+  }
+  // ---------------------------------------------------------------- 心情传染（G3，像真人陪伴批三）
+  // 收到猫猫（allowUsers[0]）私聊或 @ 群消息 → 轻量情绪标记（正负面词表各一组，lib/mood.js）
+  // → dsh-body 的情绪事件口写一行（mood-events.jsonl 追加，消费链已在跑，身体侧零新逻辑）。
+  // 2026-12-18 修正：原定义误放 apply() 作用域（createBridge 的调用点看不见 → ReferenceError），
+  // 本迁移把定义搬进 createBridge——与调用点同作用域。
+  // 限幅在发方（remember 先例）：冷却 + 日帽——聊天刷屏不会把心情弹簧打成钟摆。
+  const bodyDirMood = cfg.bodyDir || join(homeDir, '.dsh-body')
+  const bodyMoodFile = join(bodyDirMood, 'mood-events.jsonl')
+  const moodState = { lastAt: 0, day: '', dayCount: 0 } // 发方限幅的小账（重启清零：软限幅，丢了不伤账）
+  function markHerMood(text) {
+    try {
+      const r = applyMoodMark(moodState, text, Date.now(), cfg)
+      if (!r.row) return // 没命中词表 / 冷却里 / 到帽了——都安静跳过（高频路径不刷日志）
+      try {
+        mkdirSync(bodyDirMood, { recursive: true })
+        appendFileSync(bodyMoodFile, JSON.stringify(r.row) + '\n', 'utf8')
+        log(`心情传染：${r.mood === 'negative' ? 'sad' : 'praise'}（命中「${r.row.text}」）→ mood-events.jsonl`)
+      } catch (err) {
+        log(`心情传染写不进去（真话）：${String(err?.message ?? err).slice(0, 160)}`)
+      }
+    } catch {
+      /* 情绪标记失败不拦消息流 */
+    }
   }
   // 群参与 v1（2026-11-21，规格：amikar\docs\group-participation.md）：
   // @ 开话题窗——窗内非 @ 消息攒进缓存、不唤醒；窗关闭打包一轮递入
@@ -1863,6 +1906,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           mid: mid || ''
         })
       }
+      // 心情传染（G3）：只认猫猫（allowUsers[0]）——白名单里还有别人时，别人的话不进心情。
+      // 词表命中就往 body 的情绪事件口记一行，心情弹簧自然消化。
+      if (cfg.moodShareEnabled !== false && String(ev.user_id ?? '') === String((cfg.allowUsers ?? [])[0] ?? '')) markHerMood(text)
       // 群邀请卡片：上面 flag 路径没点成的话，卡片一到就按 msgseq 点头（这是实测管用的路）
       const invite = inviteSeqFromCard(ev.message)
       if (invite && inviteRetry && String(inviteRetry.groupId) === String(invite.groupId) && Date.now() - inviteRetry.at < 60000) {
@@ -1987,6 +2033,9 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       // 2026-12-13（猫猫：Amikar 提示词不管用了）：群主豁免同人冷却——她连发的唤醒词
       // 只递第一条、其余被 3 分钟冷却吃进群流的形状修掉。冷却防刷是对群友的，不是对她的。
       const isOwner = String(ev.user_id ?? '') === String((cfg.allowUsers ?? [])[0] ?? '')
+      // 心情传染（G3）：猫猫（allowUsers[0]）@ 我的群消息 → 轻量情绪标记（普通群流不标——
+      // 群里他人的话不进心情，@ 才是她在跟我说话）。冷却/日帽在 markHerMood 里。
+      if (cfg.moodShareEnabled !== false && atMeHit && isOwner) markHerMood(text)
       const wakeHit = !atMeHit && wakeWords.length > 0 && wakeWordMatch(text, wakeWords, { cooldown: wakeCooldown, userId: String(ev.user_id ?? ''), cooldownMinutes: isOwner ? 0 : Number(cfg.wakeCooldownMinutes ?? 10), now: Date.now() })
       if (wakeHit) {
         // 2026-12-10 全量审核修③：冷却账顺手清过期项 —— Map 原先只进不出，
