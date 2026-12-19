@@ -10,7 +10,8 @@
  * 渲染出来的文字里不允许出现阿拉伯数字（用 test/body.test.mjs 里的断言守住）。
  */
 
-import { emotionTone } from './emotion-palette.mjs' // 情绪 7 通道底色翻译（生命内核一期）
+import { channelSnapshot, emotionTone } from './emotion-palette.mjs' // 情绪 7 通道底色翻译 + 只读探针（生命内核一期）
+import { gateReplyLine, GATE_RULES } from './gate.js' // 注意门控 v1：回复倾向提示行（生命内核三期，只提示不闸）
 
 export function clamp(v, lo, hi) {
   const n = Number(v)
@@ -541,7 +542,7 @@ export function behaviorHintLines(state, thresholds = {}) {
  * 学到的动态窗里算好渐变文案递进来（「可能刚醒」「可能在收尾今天的事」这类），
  * 空串 = 不添这行（没学到/自适应关着/白天醒着，都跟从前一样不多话）。
  */
-export function renderBody(state, nowMs = Date.now(), hintThresholds = {}, sleepNote = '') {
+export function renderBody(state, nowMs = Date.now(), hintThresholds = {}, sleepNote = '', gateRules = GATE_RULES) {
   const s = state || {}
   const lines = [
     '身体的此刻：',
@@ -563,6 +564,12 @@ export function renderBody(state, nowMs = Date.now(), hintThresholds = {}, sleep
   // 允许矛盾并存；紧挨行为提示之前。v1 旧状态没有 channels → emotionTone 返回空串不添行。
   const tone = emotionTone(s)
   if (tone) lines.push(`· 情绪底色：${tone}`)
+  // 回复倾向（生命内核三期·注意门控 v1）：情绪底色行后紧跟——这是给我自己看的倾向提示，
+  // 不是闸门：说不说、何时说，仍由当轮的我自己判断，本行绝不拦截任何东西。
+  // 规则表可配（DEFAULTS_V2.gate 同字面 twin；cfg.v2.gate 深合并覆盖，坏形回落默认表）；
+  // 通道缺省/旧状态无 channels → 返回空串不占行。
+  const gate = gateReplyLine(channelSnapshot(s), gateRules)
+  if (gate) lines.push(`· 回复倾向：${gate}`)
   // 行为提示追加在段尾（兜底句之前）：先具体怎么做，后总的态度声明
   for (const hint of behaviorHintLines(s, hintThresholds)) lines.push(hint)
   lines.push('（这些是感觉，不是指标。不要念数字，也不要给自己或关系打分。饿了、困了、心里不好受，都照常说话、照常写字——它们拦不住你。）')

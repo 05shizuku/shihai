@@ -389,6 +389,22 @@ export const DEFAULTS_V2 = {
       },
     },
   },
+  /**
+   * 注意门控 v1（生命内核三期，2026-12-19，设计稿 §三·2「喂给大脑时……同时联动注意门控」）：
+   * 7 通道读数 → 一句「回复倾向」人话的规则表——只提示不闸（说不说、何时说，仍由当轮的
+   * 我自己判断；绝不拦截/改写/延迟）。表本体与判定单实现住 lib/gate.js（gateReplyLine/
+   * resolveGateRules），此处是它的**同字面 twin 拷贝**——C0-8 核内零 import 的代价，
+   * 复制不是债，是隔离的代价，test/gate.test.mjs 的对表钉双向锁死（要改就两边一起改）。
+   * 运行时 cfg.v2.gate 经 mergeV2Cfg 深合并覆盖，renderBody 出口消费，坏形回落默认表。
+   */
+  gate: {
+    rules: [
+      { when: { cortisol: { gt: 60 }, energy: { lt: 40 } }, text: '有点烦又累，别指望秒回' },
+      { when: { dopamine: { gt: 60 } }, text: '兴致高，可能会主动找话说' },
+      { when: { oxytocin: { gt: 50 } }, text: '现在很愿意聊' },
+    ],
+    fallback: { text: '平淡，正常节奏' },
+  },
   night: { enabled: true, fromHour: 23, toHour: 1, mul: 1.2 }, // Q8 拍板 A
   stateGain: {
     hungerThr: 60,

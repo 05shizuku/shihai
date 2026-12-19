@@ -42,6 +42,7 @@ import {
 } from './lib/body.js'
 import { applyConfigPatch, tailLines } from './lib/report.js'
 import { appendEvent, countEvents, makeEvent, readEvents, renderFastSection } from './lib/fast.js'
+import { resolveGateRules } from './lib/gate.js' // 注意门控 v1：规则表清洗（坏形回落默认表，生命内核三期）
 import {
   dayKeyFromMs,
   daySeedOf,
@@ -528,13 +529,24 @@ export function apply(ctx, baseConfig = {}) {
   const attachedSessions = new Map()
   const anonAttachKeys = new WeakMap() // R2（R1C-26）/ R3A-008 补声明：anon 键按 agent 记，dispose 按原键回收（漏声明曾让每次挂载抛 ReferenceError 被谎报成「挂载失败」）
 
+  /** 门控规则表（生命内核三期·注意门控 v1）：cfg.v2.gate 深合并覆盖 DEFAULTS_V2.gate——
+   *  resolveGateRules 兜坏形（坏配置回落默认表，渲染绝不因为配置炸掉）；mergeV2Cfg 抛错
+   *  也一样兜住。v1 闸关着时状态无 channels，gate 行自然不占行（不用在这里分叉）。 */
+  function gateRulesFor(cfgRaw) {
+    try {
+      return resolveGateRules(mergeV2Cfg(cfgRaw)?.gate)
+    } catch {
+      return undefined
+    }
+  }
+
   function currentBodyText(agent) {
     const cfg = getCfg()
     const { stateFile } = paths()
     try {
       const now = Date.now()
       noteRenderActivity(now) // 她这会儿在干活——自适应作息的第一手行为证据
-      const text = renderBody(load(stateFile), now, cfg.behaviorHints, sleepNoteFor(cfg, now))
+      const text = renderBody(load(stateFile), now, cfg.behaviorHints, sleepNoteFor(cfg, now), gateRulesFor(cfg))
       renderCount += 1
       lastRenderAt = now
       lastActiveStamp = now
@@ -1060,7 +1072,7 @@ export function apply(ctx, baseConfig = {}) {
     const tier = tierOf(balance, cfg.tiers)
     let bodyText = ''
     try {
-      bodyText = renderBody(st, now, cfg.behaviorHints, sleepNoteFor(cfg, now)) // 面板预览与注入同文（设置页只看不记活动）
+      bodyText = renderBody(st, now, cfg.behaviorHints, sleepNoteFor(cfg, now), gateRulesFor(cfg)) // 面板预览与注入同文（设置页只看不记活动）
     } catch (err) {
       bodyText = `（渲染失败：${err?.message ?? err}）`
     }
