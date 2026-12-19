@@ -185,6 +185,25 @@ export function nextCheckInAt(now = Date.now(), cfg = {}, shift = {}) {
   return windowStartAfter(earliest, startMin)
 }
 
+/**
+ * 工作收尾例外（2026-12-19 猫猫拍板的主动性修复之一）：force-checkin.json 的形状与新鲜度。
+ *
+ * 桥（dsh-qq-bridge）判定「工作批次结束」（连续递话 2 小时+ 后安静 5 分钟、无挂起未认领，
+ * 4 小时一顶帽）会往本插件数据目录落 { at, reason }；reach 这边只在**新鲜旗标**上豁免
+ * 安静门强制来一条空手回合，触发后删旗标。坏形/过期都给 { ok: false, why }，不抛——
+ * 旗标是握手纸条，不是账本，读不出就当没有。
+ */
+export const FORCE_CHECKIN_FRESH_MS = 30 * 60 * 1000
+
+export function parseForceCheckIn(raw, now = Date.now(), opts = {}) {
+  const freshMs = Math.max(60_000, Math.floor(Number(opts?.freshMs) || FORCE_CHECKIN_FRESH_MS))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, why: '旗标不在或不是对象' }
+  const at = Number(raw.at)
+  if (!Number.isFinite(at) || at <= 0) return { ok: false, why: 'at 认不出' }
+  if (Number(now) - at > freshMs) return { ok: false, why: `旗标过期（超过 ${Math.round(freshMs / 60000)} 分钟）` }
+  return { ok: true, at, reason: String(raw.reason ?? '').trim() || '工作批次结束' }
+}
+
 /** 设置页/工具回执里说人话的"什么时候" */
 export function describeWhen(entry, now = Date.now(), ctx = {}) {
   if (!entry) return '—'

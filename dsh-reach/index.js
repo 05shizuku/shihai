@@ -41,6 +41,7 @@ import {
   makeShareEntry,
   makeShareRow,
   nextCheckInAt,
+  parseForceCheckIn,
   parseGreet,
   parseHHMM,
   parseShareQueue,
@@ -242,6 +243,7 @@ export function apply(ctx, baseConfig = {}) {
   const configFile = join(dataDir, 'config.json')
   const stateFile = join(dataDir, 'state.json')
   const shareQueueFile = join(dataDir, 'share-queue.jsonl') // G2 想起你冲动：只增不改的冲动账
+  const forceCheckinFile = join(dataDir, 'force-checkin.json') // 工作收尾例外：桥判定批次结束落的旗标（bridge 侧 4 小时一顶帽）
   const logFile = join(dataDir, 'dsh-reach.log')
   const log = makeFileLogger(logFile)
 
@@ -686,25 +688,26 @@ export function apply(ctx, baseConfig = {}) {
 
   // R2（R1C-18）：空手回合互斥——设置页 /checkin 与心跳共用此函数，折算进行中再来一单不排队直接拒
   //（旧口径两路并发会同时折情绪/双占池；409 让设置页显示「正在折算」而不是静默双跑）
+  // opts.ignoreQuiet（工作收尾例外，2026-12-19 猫猫拍板）：true = 无视安静门强制来一条
   let checkinBusy = false
-  async function runCheckIn(reason) {
+  async function runCheckIn(reason, opts = {}) {
     if (checkinBusy) return { ok: false, why: '正在折算（上一次空手回合还没回来），不排队' }
     checkinBusy = true
     try {
-      return await runCheckInInner(reason)
+      return await runCheckInInner(reason, opts)
     } finally {
       checkinBusy = false
     }
   }
 
   /** 空手回合：找一条会话，把自己叫起来问一句 */
-  async function runCheckInInner(reason) {
+  async function runCheckInInner(reason, opts = {}) {
     const sc = safeGet('sessionController')
     if (!sc || typeof sc.prompt !== 'function') return { ok: false, why: '宿主没有 sessionController.prompt' }
     // 尝试即记（2026-11-17）：失败不落预算、不推静默窗（③），但要有退避 ——
     // 不然「他一直在线」的场合每拍重试一次，30 秒一条日志、每拍一次 sc.list
     state.lastCheckInAttemptAt = Date.now()
-    const target = await pickTargetSession()
+    const target = await pickTargetSession({ ignoreQuiet: opts?.ignoreQuiet === true })
     if (!target) {
       log(`这次没叫：范围里没有够安静的会话（targetRoot=${getCfg().targetRoot || '（没设）'}）`)
       return { ok: false, why: '找不到该投给哪条会话（也许他刚说过话）' }
@@ -854,10 +857,11 @@ export function apply(ctx, baseConfig = {}) {
     }
   }
 
-  async function pickTargetSession() {
+  async function pickTargetSession(opts = {}) {
     const cfg = getCfg()
     const items = await refreshList(0)
     const quietMs = clamp(cfg.checkInMinQuietMinutes, 0, 1440) * 60000
+    const ignoreQuiet = opts?.ignoreQuiet === true // 工作收尾例外：桥的旗标在，安静门让位
     const now = Date.now()
     const ok = items.filter((x) => {
       if (!x) return false
@@ -869,7 +873,7 @@ export function apply(ctx, baseConfig = {}) {
       // 于是我只要正在说话，就永远叫不到我。
       const sid = String(x.sessionId ?? x.id ?? '')
       const last = Math.max(Number(x.updatedAt || 0), Number(state.lastActivity[sid] || 0))
-      if (quietMs > 0 && now - last < quietMs) return false
+      if (!ignoreQuiet && quietMs > 0 && now - last < quietMs) return false
       return true
     })
     if (!ok.length) return null
@@ -948,13 +952,36 @@ export function apply(ctx, baseConfig = {}) {
       // 但也不能他一直在线时每拍重试刷屏）
       if (cfg.checkInEnabled && !wokeThisTick) {
         const retriedRecently = now - (state.lastCheckInAttemptAt || 0) < CHECKIN_RETRY_MS
-        const next = nextCheckInAt(now, cfg, {
-          lastCheckInAt: state.lastCheckInAt,
-          wakeCount: state.wakeCount,
-        })
-        if (next != null && next <= now && !retriedRecently) {
-          if (now - (state.lastWakeAt || 0) >= WAKE_QUIET_MS) await runCheckIn('到点了')
-          else if (getCfg().debug) log('刚叫醒过（2 小时静默窗内），空手回合让位')
+        // ── 工作收尾例外（2026-12-19 猫猫拍板的主动性修复之一）──────────────────
+        // 诊断：安静门把「他在忙」当成「别打扰」——他在 QQ 桥连轴递话两小时，会话的
+        // updatedAt 一直新鲜，这里一拍都抢不到（越忙越沉默）。悖论修法：桥判定
+        // 「工作批次结束」（连续递话 2h+ 后安静 5 分钟、无挂起未认领，4 小时一顶帽）
+        // 落 force-checkin.json；这拍看到新鲜旗标（30 分钟内）→ 无视安静门强制来一条
+        // 空手回合（递话文本照旧走现有 check-in 模板），触发后删旗标（成败都删——
+        // 失败有 10 分钟退避不刷屏，桥 4 小时内也不会补第二张）。
+        // 只豁免「安静」家族：安静门（checkInMinQuietMinutes）+ 2 小时静默窗 + 间隔/时段窗
+        // ——递话也是一种声音，工作批中她留的到点话会把静默窗续上，不豁免例外就白修。
+        // 保留的闸一样不少：enabled/checkInEnabled 总闸、同拍互斥（!wokeThisTick）、
+        // 失败退避（retriedRecently，旗标在退避期内不消费）、checkinBusy 单飞。
+        const force = retriedRecently ? null : parseForceCheckIn(readJsonSafe(forceCheckinFile, null), now)
+        if (force?.ok) {
+          const r = await runCheckIn('工作收尾例外', { ignoreQuiet: true })
+          removeFileSafe(forceCheckinFile) // 触发即删（成败都删——旗标消费恰好一次）
+          if (r.ok) {
+            wokeThisTick = true
+            log(`工作收尾例外触发（${force.reason}）：桥判定工作批次结束，安静门让位，强制来了一条空手回合 → ${r.sessionId ?? '—'}`)
+          } else {
+            log(`工作收尾例外没叫成（${force.reason}）：${r.why}`)
+          }
+        } else {
+          const next = nextCheckInAt(now, cfg, {
+            lastCheckInAt: state.lastCheckInAt,
+            wakeCount: state.wakeCount,
+          })
+          if (next != null && next <= now && !retriedRecently) {
+            if (now - (state.lastWakeAt || 0) >= WAKE_QUIET_MS) await runCheckIn('到点了')
+            else if (getCfg().debug) log('刚叫醒过（2 小时静默窗内），空手回合让位')
+          }
         }
       }
     } catch (err) {
