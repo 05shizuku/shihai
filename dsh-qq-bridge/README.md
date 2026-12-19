@@ -56,6 +56,9 @@
 | `targetRoot` | `''` | **隔离**兜底根：数据文件只许落在这之下；留空＝不按路径收窄 |
 | `allowRoots` | `[]` | **隔离**显式白名单：填了就只放行名单里的目录 |
 | `denyRoots` | `[]` | **隔离**黑名单：命中就拦，优先于上面两把钥匙 |
+| `workBatchDetectEnabled` | `true` | **工作收尾例外**总开关（v0.14.0）：判到「工作批次结束」就往 reach 家落旗标；设 `false` 只观测不落 |
+| `workBatchMinHours` | `2` | 连续活跃超这么多小时才算「工作批次」（1–24） |
+| `workBatchIdleMinutes` | `5` | 批次结束后安静这么多分钟才判定（1–60；抓取窗 5 分钟） |
 
 SnowLuma 侧：完整包解压后 `launcher.bat`（或用包内自带 node 跑 `index.mjs`），
 WebUI `http://127.0.0.1:5099`，OneBot 连接的 token 在
@@ -485,3 +488,27 @@ SnowLuma 是独立第三方项目（源码可见非商业许可）；本插件�
 - 测试：`node --test test/side-door-only.test.mjs`（默认开不发+拦记录+不重排队、
   关掉回退、私聊不受影响、串台改道拦、出厂方向钉）；冒烟段见 `tools/smoke.mjs`
   侧门-only 段。
+
+## 工作收尾例外（v0.14.0，2026-12-19）
+
+> 猫猫拍板的主动性修复之一。诊断：check-in 的安静门把「他在忙」当成「别打扰」，
+> 越忙越沉默——他在 QQ 桥这边连轴递话两小时，reach 的空手回合一次也来不了。
+> 悖论修法：**工作批次结束时无视安静门强制来一条打卡**。
+
+桥这侧只管**观测**，不递话、不猜她要说什么：
+
+- **活跃账**：每回合递话成功（私聊、群 @、群流合并递入、邀请通报、壳路同算）记一笔
+  `noteDelivered()`——内存变量，重启清零（顶多重启后多提醒一次，无害）。
+- **批次判定**（`lib/workbatch.js` 纯函数，心跳每分钟一拍）：连续活跃 ≥
+  `workBatchMinHours` 小时、且现在已安静 `workBatchIdleMinutes` 分钟（**5–10 分钟
+  抓取窗**，窗过了不补写）、且**无挂起未认领**（话都回完了才叫收尾，含在飞与已认下
+  未领两段，过期残账不挡）→ 判「工作批次结束」。
+- **旗标**：往 `<DSH_HOME>/.dsh-reach/force-checkin.json`（reach 的 dataDir 默认家）
+  原子写 `{ at: <时刻>, reason: "工作批次结束" }`，日志注明判定依据（批长/安静时长）。
+  **4 小时一顶帽**写死（`WORKBATCH_FLAG_WRITE_COOLDOWN_MS`）：同一批收尾最多提醒一次。
+- **消费在 reach 侧**：reach 看到新鲜旗标（30 分钟内）无视安静门强制来一条空手回合，
+  然后删旗标——见 dsh-reach README「工作收尾例外」节。
+- **开关**：`workBatchDetectEnabled`（默认开）；批次长度与安静阈值可调
+  （`workBatchMinHours` / `workBatchIdleMinutes`，设置页 POST /config 白名单已放行）。
+- 测试：`node --test test/workbatch.test.mjs`（批次记账、判定全闸、4 小时帽、
+  旗标形状、createBridge 接线：递话记账→落旗标→帽内不重写、挂起未认领挡闸）。

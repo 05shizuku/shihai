@@ -623,6 +623,19 @@ export class PendingReplies {
   }
 
   /**
+   * 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板）用：还没被任何一轮认领（turn === null）、
+   * 且没过期的挂起有几条——批次结束判定要求「当前无挂起未认领」（话都回完了才叫收尾）；
+   * 覆盖在飞（已 mark 未 primed）与已认下未领两段，过期的不算（寄件保留期的残账不挡收尾）。
+   */
+  unclaimedCount(now = Date.now()) {
+    let n = 0
+    for (const p of this.map.values()) {
+      if (p.turn === null && !this._expired(p, now)) n++
+    }
+    return n
+  }
+
+  /**
    * 收尾兜底（v0.8.6）：精确路（takeReply / turnPendingMap）都没接上时，
    * 领「最近刚认下、还没人领」的那条。
    * 2026-11-10 真事：她 08:15 说「早～」，turn/end(508) 却报「回话没接上」，

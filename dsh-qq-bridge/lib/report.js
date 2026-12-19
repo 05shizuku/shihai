@@ -81,6 +81,13 @@ export const VALIDATORS = {
   targetRoot: (v) => ({ value: String(v ?? '').trim() }),
   allowRoots: listVal,
   denyRoots: listVal,
+
+  // 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板）：批次判定三旋钮——
+  // 「连续活跃 N 小时后安静 M 分钟 + 无挂起未认领」= 工作批次结束，
+  // 往 <DSH_HOME>/.dsh-reach/force-checkin.json 落旗标（reach 消费；4 小时一顶帽写死）。
+  workBatchDetectEnabled: (v) => (typeof v === 'boolean' ? { value: v } : { reason: '要是 true/false' }),
+  workBatchMinHours: intBetween(1, 24, 2),
+  workBatchIdleMinutes: intBetween(1, 60, 5),
 }
 
 /** 号码/路径那一类：数组，元素转成非空字符串，坏的丢掉 */

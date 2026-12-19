@@ -15,7 +15,7 @@
 
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸；R6 顺延（R3A-005）：readdirSync/rmSync 供留证清扫用
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   PendingReplies,
@@ -55,6 +55,7 @@ import { wakeWordMatch } from './lib/bridge.js'
 import { loadStickers, missingStickerText, parseStickerMarkers } from './lib/stickers.js'
 import { HEARTBEAT_INTERVAL_MS, heartbeatInfo, stallAlertInfo, writeHeartbeat } from './lib/heartbeat.js'
 import { applyMoodMark } from './lib/mood.js' // G3 心情传染：轻量情绪标记（词表纯逻辑，限幅在发方）
+import { noteWorkBatchDelivery, workBatchVerdict, makeForceCheckinRow } from './lib/workbatch.js' // 工作收尾例外：批次判定纯逻辑（fs 接线在本文件）
 
 export const name = 'dsh-qq-bridge'
 
@@ -150,7 +151,18 @@ export const DEFAULTS = {
   moodCooldownMinutes: 20,
   moodDailyCap: 8,
   /** dsh-body 的数据目录（mood-events.jsonl 住它底下）；留空 = <DSH_HOME>/.dsh-body（dsh-remember bodyDir 同款口径） */
-  bodyDir: ''
+  bodyDir: '',
+  /**
+   * 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板的主动性修复之一）：
+   * workBatchDetectEnabled —— 批次判定总开关（判到就往 <DSH_HOME>/.dsh-reach/force-checkin.json
+   * 落旗标，reach 下拍无视安静门强制来一条空手回合）；
+   * workBatchMinHours —— 连续活跃超这么多小时才算「工作批次」（默认 2）；
+   * workBatchIdleMinutes —— 批次结束后安静这么多分钟才判定（默认 5；抓取窗 5–10 分钟）。
+   * 4 小时一顶帽写死（lib/workbatch.js）：同一批收尾最多提醒一次。
+   */
+  workBatchDetectEnabled: true,
+  workBatchMinHours: 2,
+  workBatchIdleMinutes: 5
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -475,6 +487,10 @@ export function apply(ctx, baseConfig = {}) {
   cfg.moodCooldownMinutes = Math.max(0, Math.floor(Number(cfg.moodCooldownMinutes) || 20))
   cfg.moodDailyCap = Math.max(0, Math.floor(Number(cfg.moodDailyCap) || 8))
   cfg.bodyDir = String(cfg.bodyDir ?? '').trim()
+  // 工作收尾例外（v0.14.0）：批次判定三旋钮洗一遍（坏值回落默认档；细口径归一在 lib/workbatch.js 的 workBatchCfgOf）
+  cfg.workBatchDetectEnabled = cfg.workBatchDetectEnabled !== false
+  cfg.workBatchMinHours = Math.min(24, Math.max(0.1, Number(cfg.workBatchMinHours) || 2))
+  cfg.workBatchIdleMinutes = Math.min(60, Math.max(1, Math.floor(Number(cfg.workBatchIdleMinutes) || 5)))
   const gates = { targetRoot: cfg.targetRoot, allowRoots: cfg.allowRoots, denyRoots: cfg.denyRoots }
   const complained = new Set()
   const scoped = (file) => {
@@ -560,7 +576,10 @@ export function apply(ctx, baseConfig = {}) {
   log(`隔离：deny=${cfg.denyRoots.join(',') || '无'} allow=${cfg.allowRoots.join(',') || '无'} target=${cfg.targetRoot || '未收窄'}`)
 
   const livenessBox = { current: null } // onebot 建好后回填（心跳 beat 比它先定义，2026-11-16）
-  bridge = createBridge({ cfg, log, sessionController, livenessBox, seenRecently, homeDir, pendingFile: scoped(join(homeDir, 'pending.json')) ? join(homeDir, 'pending.json') : null, messageLog, photosDir, photosOk, filesDir, filesOk, stickerDir, stickersOk })
+  // 工作收尾例外（v0.14.0）：旗标落 reach 的数据目录（<DSH_HOME>/.dsh-reach/force-checkin.json，
+  // reach 的 dataDir 默认值同款口径——同 mood 的 bodyDir 先例：跨器官写自家默认家，不走桥的隔离栅栏）。
+  const forceCheckinFile = join(dshHome, '.dsh-reach', 'force-checkin.json')
+  bridge = createBridge({ cfg, log, sessionController, livenessBox, seenRecently, homeDir, pendingFile: scoped(join(homeDir, 'pending.json')) ? join(homeDir, 'pending.json') : null, messageLog, photosDir, photosOk, filesDir, filesOk, stickerDir, stickersOk, forceCheckinFile })
 
   // 会话这头的口子：挂在 ctx.effect 里 —— 宿主卸载/重载插件时跑 teardown。
   // 别学旧版把清理挂在 apply 返回值上：宿主不看返回值，挂那儿就是僵尸（2026-11-04 实测）。
@@ -633,6 +652,10 @@ writeHeartbeat(heartbeatFile, heartbeatInfo({ version: VERSION, startedAt, pendi
           const swept = bridge?.sweepTurnMaps?.()
           if (swept) log(`断流残账清扫：turn 映射超 24h 条目 ${swept} 条（turn/end 丢失现场——挂起本体自有过期，只清桥内存映射）`)
         } catch { /* 清扫失败不影响心跳 */ }
+        // 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板）：每分钟查一次「工作批次结束」——
+        // 连续活跃 workBatchMinHours 小时+ 后安静 workBatchIdleMinutes 分钟（5–10 分钟窗）、
+        // 无挂起未认领 → 往 <DSH_HOME>/.dsh-reach/force-checkin.json 落旗标（reach 下拍消费）。
+        try { bridge?.checkWorkBatch?.() } catch { /* 判定失败不影响心跳 */ }
       } catch (err) {
         log(`心跳写不进去：${err?.message ?? err}`)
       }
@@ -1154,7 +1177,7 @@ function atomicWriteJson(file, obj) {
   renameSync(tmp, file)
 }
 
-export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, filesDir = null, filesOk = false, stickerDir = null, stickersOk = false, looksDir = null }) {
+export function createBridge({ cfg, log = () => {}, sessionController, livenessBox = null, seenRecently = () => false, homeDir = null, pendingFile = null, messageLog = null, photosDir = null, photosOk = false, filesDir = null, filesOk = false, stickerDir = null, stickersOk = false, looksDir = null, forceCheckinFile = null }) {
   const prefix = String(cfg.promptPrefix ?? '【QQ】')
   // [v0.12.3 换壳兜底窗]（根因报告 report-settlement-gap.md 建议④）：私聊换壳兜底窗，
   // 默认 3 分钟 = 旧行为；配大才有宽窗能力。下限钉 3 —— 配得再小也不许比旧版更窄。
@@ -1200,6 +1223,39 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       }
     } catch {
       /* 情绪标记失败不拦消息流 */
+    }
+  }
+  // ------------------------------------------------------- 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板）
+  // 诊断：check-in 的安静门把「他在忙」当成「别打扰」，越忙越沉默——他在 QQ 桥这边
+  // 连轴递话两小时，reach 的空手回合一次也来不了。悖论修法：工作批次结束时无视安静门
+  // 强制来一条打卡。桥只管观测：递话成功记活跃账（noteDelivered），心跳每分钟查一次
+  //（checkWorkBatch，挂在 beat 上）——「连续活跃 ≥ workBatchMinHours 小时 + 安静
+  // workBatchIdleMinutes 分钟（5–10 分钟抓取窗）+ 无挂起未认领」= 工作批次结束，
+  // 往 <DSH_HOME>/.dsh-reach/force-checkin.json 落 {at, reason}（4 小时一顶帽）；
+  // reach 下拍看到新鲜旗标自己消费。判定逻辑在 lib/workbatch.js（纯函数，可单测）。
+  const workBatch = { batchStartedAt: 0, lastActivityAt: 0, lastFlagWriteAt: 0 }
+  /** 递话成功记一笔（内存账，重启清零——顶多重启后多提醒一次，无害）。 */
+  function noteDelivered(now = Date.now()) {
+    try {
+      noteWorkBatchDelivery(workBatch, now, cfg)
+    } catch {
+      /* 活跃记账失败不影响递话 */
+    }
+  }
+  /** 每分钟一拍的批次结束判定 + 落旗标。返回 true = 写了一张旗标（beat 不用它，日志与测试用）。 */
+  function checkWorkBatch(now = Date.now()) {
+    if (!forceCheckinFile) return false
+    const v = workBatchVerdict(workBatch, now, cfg, pending.unclaimedCount(now))
+    if (!v.fire) return false
+    try {
+      mkdirSync(dirname(forceCheckinFile), { recursive: true })
+      atomicWriteJson(forceCheckinFile, makeForceCheckinRow(now, v.reason))
+      workBatch.lastFlagWriteAt = now
+      log(`工作收尾例外：批次 ${(Math.round((v.spanMs / 3600000) * 10) / 10).toFixed(1)} 小时后安静 ${Math.round(v.quietMs / 60000)} 分钟、无挂起未认领 → 判定工作批次结束，force-checkin.json 已落（reach 下拍消费；4 小时一顶帽）`)
+      return true
+    } catch (err) {
+      log(`工作收尾例外：force-checkin.json 写不进去（真话）：${String(err?.message ?? err).slice(0, 160)}`)
+      return false
     }
   }
   // 群参与 v1（2026-11-21，规格：amikar\docs\group-participation.md）：
@@ -1355,6 +1411,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const event = buildEvent({ ev: { time: Math.floor(now / 1000), user_id: last.userId, sender: { nickname: last.nickname }, group_id: groupId, message: '群流' }, line, mid: '', origin: 'group' })
       const task = await transport.forward({ event })
       if (task && task.ok) {
+        noteDelivered() // 工作收尾例外：递话成功记活跃账（壳路）
         log(`群流递入（shell·唤醒=${isWake}）：${cache.length} 条合并递话`)
         if (task.payload && String(task.payload.text ?? '').trim() === '（沉默）') {
           log('群流回合：她选择沉默（不投递）')
@@ -1390,6 +1447,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         content: [{ type: 'text', text: line }],
         clientTimeZone: 'Asia/Shanghai'
       }, AbortSignal.timeout(30000))
+      noteDelivered() // 工作收尾例外：递话成功记活跃账（群流合并递入也算她在忙）
       log(`群流递入 ${sid}（群 ${groupId}，${cache.length} 条合并为一轮）`)
     } catch (err) {
       pending.fail(key)
@@ -1933,6 +1991,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
                 clientTimeZone: 'Asia/Shanghai'
               }, AbortSignal.timeout(30000))
               targetSid = sid
+              noteDelivered() // 工作收尾例外：递话成功记活跃账（邀请通报）
               log(`递进会话 ${sid}：${line}`)
             } catch (err) {
               pending.fail(key0)
@@ -1958,6 +2017,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const task = await transport.forward({ event })
         if (task && task.ok && task.payload && task.payload.text) {
           targetSid = String(task.sid ?? '') || sid
+          noteDelivered() // 工作收尾例外：递话成功记活跃账（壳路）
           for (const b of splitBubbles(task.payload.text)) deliver(false, '', String(ev.user_id ?? ''), b)
         } else {
           log(`递话失败（shell）：${(task && (task.note || task.code)) || '不知何故'}——按真话记「没回上」，补告面接手。`)
@@ -1971,6 +2031,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const fwd = await transport.forward({ kind: 'private', sid, line, userId: String(ev.user_id ?? ''), mid })
       if (fwd.ok) {
         targetSid = String(fwd.sid ?? '') || sid
+        noteDelivered() // 工作收尾例外：递话成功记活跃账
       }
       return
     }
@@ -2069,6 +2130,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         const task = await transport.forward({ event })
         if (task && task.ok && task.payload && task.payload.text) {
           targetSid = String(task.sid ?? '') || sid
+          noteDelivered() // 工作收尾例外：递话成功记活跃账（壳路）
           for (const b of splitBubbles(task.payload.text)) deliver(true, String(ev.group_id ?? ''), String(ev.user_id ?? ''), b)
           openTopicWindow(ev.group_id)
         } else {
@@ -2081,6 +2143,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const fwd = await transport.forward({ kind: 'group', sid, line, userId: String(ev.user_id ?? ''), groupId: String(ev.group_id ?? ''), mid: midG })
       if (fwd.ok) {
         targetSid = String(fwd.sid ?? '') || sid
+        noteDelivered() // 工作收尾例外：递话成功记活跃账
         // 群参与 v1：群 @ 递话成功 = 话题开始，开窗（窗内非 @ 消息开始攒）
         openTopicWindow(ev.group_id)
       }
@@ -2781,6 +2844,13 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
     },
     // R13-E7：断流残账清扫（心跳每分钟调；turn/end 丢失时 turnPendingMap/turnTexts 的条目按龄出清）
     sweepTurnMaps,
+    // 工作收尾例外（v0.14.0，2026-12-19 猫猫拍板）：noteDelivered = 递话成功记活跃账（各递话口调）；
+    // checkWorkBatch = 心跳每分钟的批次结束判定 + 落旗标（now 可传参，测试用）。观测面只读。
+    noteDelivered,
+    checkWorkBatch,
+    get workBatchState() {
+      return { ...workBatch }
+    },
     dispose() {
       disposed = true
       writeLastEventAt(Date.now()) // 停机时刻落盘——下次起来才算得出停了多久
