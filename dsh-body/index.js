@@ -891,7 +891,10 @@ export function apply(ctx, baseConfig = {}) {
         seaInjection.add(cfg.fastSectionName || 'dsh-body:fast', cfg.fastSectionOrder ?? 8750, () => currentFastText(agent))
       }
       const offs = seaInjection.attach(sp)
-      attached.set(agent, () => {
+      // R3A-008 二次修复（2026-12-19 smoke 钉出来的）：dispose 必须是有名变量——
+      // M3 收编时改成匿名函数塞 WeakMap，L911 的 effect?.(() => dispose) 引用不到名字，
+      // ReferenceError 被下方 try/catch 静默吞掉，effect 没注册上（挂了但没注册）。
+      const dispose = () => {
         for (const off of offs) {
           try {
             off()
@@ -899,7 +902,8 @@ export function apply(ctx, baseConfig = {}) {
             /* 已经拆了 */
           }
         }
-      })
+      }
+      attached.set(agent, dispose)
       const attachKey = sessionIdOf(agent) || `anon-${attachedSessions.size + 1}` // R2（R1C-26）：anon 键随 agent 记入 WeakMap，dispose 按原键回收
       attachedSessions.set(attachKey, {
         sessionId: sessionIdOf(agent) || '(无 id)',
@@ -908,7 +912,7 @@ export function apply(ctx, baseConfig = {}) {
       })
       anonAttachKeys.set(agent, attachKey)
       try {
-        agent.ctx.effect?.(() => dispose)
+        agent.ctx.effect?.(() => dispose) // effect 契约：注册函数被执行→返回清理函数；dispose 现在是有名变量（R3A-008 二次修复）
       } catch {
         /* 没 effect 就靠 agent 作用域回收 */
       }
