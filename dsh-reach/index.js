@@ -139,8 +139,8 @@ export const DEFAULTS = {
   lampWindowEnd: '23:30',
   /** 主动唤醒的共享池：空手 + 心事灯一道日上限（2026-11-17 并账） */
   maxWakePerDay: 3,
-  /** 他刚说过话的这段时间里不叫（分钟） */
-  checkInMinQuietMinutes: 90,
+  /** 他刚说过话的这段时间里不叫（分钟）。2026-12-19 起 90→45（猫猫拍板的「越忙越沉默」悖论修复之一：他在场≠不欢迎一句话） */
+  checkInMinQuietMinutes: 45,
   /**
    * 心事灯（2026-11-16 加）：amikar 家里的 urge.mjs 算「想说强度」，
    * 过阈值亮灯写 state/urge.json；插件认灯、空手叫醒，说不说由我醒来掂量。

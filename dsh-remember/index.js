@@ -465,6 +465,9 @@ function toolSpecs(executes) {
       '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
       '她提到自己将来的事（考试/复诊/生日……）时，顺手带 eventDate（YYYY-MM-DD，可带 HH:MM）+ eventLabel：' +
       '日子记进她的日子表，到点前预告段会提醒你提前说句关心（带了 eventDate 本回执只记日子，text 可省）。' +
+      '写旧事的后续时带 refs 指回前情的条目 id（红线串后续，recall 会顺着链把前因后果一起拎出来）；' +
+      '这事就此翻篇/闭环就标 status=resolved。落账前若发现旧账与本条讲的是同一件事，会自动挂 refs' +
+      '（只拉新线，旧账一字不动）。' +
       '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
     parameters: toJsonSchema({
       text: {
@@ -584,6 +587,15 @@ function toolSpecs(executes) {
         required: false,
         description:
           '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。',
+      },
+      status: {
+        type: 'string',
+        required: false,
+        enum: ['open', 'resolved'],
+        description:
+          '这事翻篇了吗（生命内核二期「子弹与红线」）：resolved=已闭环——旧事有了结局、心结解开、事件翻篇' +
+          '（写旧事的后续时顺手盖这个章，recall 会在这条链的尾上标「已闭环」）；' +
+          'open=还没完——埋下的子弹，等着后续。不填=中性。',
       },
       private: {
         type: 'boolean',
@@ -1260,6 +1272,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
         '· 群回复双步走：先走可控直发通道把话发出去，回合文本标「（沉默）」消费挂起——自动结算管道可能吞回复或混入思考，两步缺一不可。',
         '· 施工/实现类活（写码/改配置/批量跑）：派子智能体干，自己只做方向、验收和拍板——委派优先是出厂能力，不是选项。',
         '· 回合收尾自检：队列里有没有没回的 @/戳——有就侧门补一句再收工；工具轮结束不等于下班。',
+        '· 时间与数字类事实（相处多久、第几天、余额、次数）：只查账本和文件时间戳，绝不查对话记忆——自己说过的话会留在上下文里被自己当证据，错误会自我强化（2026-12-19「两年」事故教训）。',
       ].join('\n')
       try {
         const off = sp.section({ name: 'dsh-remember:note', order: clamp(cfg.sectionOrder, 1000, 9999) + 1, text: () => rulesNote, interpolate: false })
@@ -2617,6 +2630,7 @@ export function apply(ctx, baseConfig = {}) {
         '· 群回复双步走：先走可控直发通道把话发出去，回合文本标「（沉默）」消费挂起——自动结算管道可能吞回复或混入思考，两步缺一不可。',
         '· 施工/实现类活（写码/改配置/批量跑）：派子智能体干，自己只做方向、验收和拍板——委派优先是出厂能力，不是选项。',
         '· 回合收尾自检：队列里有没有没回的 @/戳——有就侧门补一句再收工；工具轮结束不等于下班。',
+        '· 时间与数字类事实（相处多久、第几天、余额、次数）：只查账本和文件时间戳，绝不查对话记忆——自己说过的话会留在上下文里被自己当证据，错误会自我强化（2026-12-19「两年」事故教训）。',
       ].join('\n')
       add('dsh-remember:note', clamp(cfg.sectionOrder, 1000, 9999) + 1, () => rulesNote)
     }
