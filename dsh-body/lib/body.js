@@ -10,6 +10,8 @@
  * 渲染出来的文字里不允许出现阿拉伯数字（用 test/body.test.mjs 里的断言守住）。
  */
 
+import { emotionTone } from './emotion-palette.mjs' // 情绪 7 通道底色翻译（生命内核一期）
+
 export function clamp(v, lo, hi) {
   const n = Number(v)
   if (!Number.isFinite(n)) return lo
@@ -557,6 +559,10 @@ export function renderBody(state, nowMs = Date.now(), hintThresholds = {}, sleep
   if (missed) lines.push(`· ${missed}`)
   const mood = moodNote(s, nowMs)
   if (mood) lines.push(`· ${mood}`)
+  // 情绪底色（生命内核一期）：7 通道混合态翻译成克制人话——不报数值、不压单标签、
+  // 允许矛盾并存；紧挨行为提示之前。v1 旧状态没有 channels → emotionTone 返回空串不添行。
+  const tone = emotionTone(s)
+  if (tone) lines.push(`· 情绪底色：${tone}`)
   // 行为提示追加在段尾（兜底句之前）：先具体怎么做，后总的态度声明
   for (const hint of behaviorHintLines(s, hintThresholds)) lines.push(hint)
   lines.push('（这些是感觉，不是指标。不要念数字，也不要给自己或关系打分。饿了、困了、心里不好受，都照常说话、照常写字——它们拦不住你。）')
