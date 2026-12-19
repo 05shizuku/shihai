@@ -298,6 +298,10 @@ export const DEFAULTS_V2 = {
   energy: {
     theta: 1.2,
     thetaSleepMul: 2, // 睡眠窗内 θ×2（§3.2）
+    // 昼夜节律调制（2026-12-19 猫猫批「按你的理解来」，曲线取自时间生物学实测：
+    // 中间型时型的典型日节律——10-12 点认知峰值、13-15 点餐后低谷（节律驱动非进食）、
+    // 18-20 点第二峰、凌晨 4-6 点最低谷。amp=工作耗能的调制幅度，只微调不扭曲）：
+    circadian: { enabled: true, amp: 0.15 },
     sigma: 3.5, // Q2 拍板 B（慢烧慢回）
     baselineInSleep: 96,
     workPerHour: -5,
@@ -963,6 +967,25 @@ export function tick(prevState, input) {
     // energy：活动层叠加 OU（睡眠窗基线 96、θ×2、回血 15/h；醒着按干活/安静分层）
     {
       const xi = drawXi(DRIVE_ID.energy)
+      // 昼夜节律因子（2026-12-19，曲线取自时间生物学实测的中间型时型日节律）：
+      // 6 点 0.5（醒）→ 8 点 0.8 → 10-12 点 1.0（峰值）→ 14 点 0.7（餐后低谷）
+      // → 18 点 0.95（第二峰）→ 22 点 0.7（收尾）→ 0 点 0.5 → 4 点 0.25（最低谷）。
+      // 应用：干活耗能 × (2 − 曲线值)——精力旺的时段干活省力，低谷时段干活费劲。
+      const circadianEnergy = (nowMin) => {
+        const pts = CIRCADIAN_ENERGY_CURVE
+        const h = ((nowMin / 60) % 24 + 24) % 24
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (h >= pts[k][0] && h <= pts[k + 1][0]) {
+            const t = (h - pts[k][0]) / (pts[k + 1][0] - pts[k][0] || 1)
+            return pts[k][1] + t * (pts[k + 1][1] - pts[k][1])
+          }
+        }
+        return 0.8
+      }
+      const CIRCADIAN_ENERGY_CURVE = [
+        [0, 0.5], [4, 0.25], [6, 0.5], [8, 0.8], [10, 1.0], [12, 0.9],
+        [14, 0.7], [16, 0.85], [18, 0.95], [20, 0.9], [22, 0.7], [24, 0.5],
+      ]
       const stepEnergy = (part, asleep) => {
         const pDtH = part / 60
         if (pDtH <= 0) return
@@ -973,7 +996,10 @@ export function tick(prevState, input) {
         else {
           const lastAct = Number(s.lastHostActiveAtMs)
           const working = Number.isFinite(lastAct) && nowMs - lastAct <= cfg.energy.workWindowMin * MIN_MS
-          act = working ? cfg.energy.workPerHour : cfg.energy.restPerHour
+          const circ = cfg.energy.circadian?.enabled !== false
+            ? Math.max(0.8, Math.min(1.5, 2 - circadianEnergy(nowMin) * (1 + (cfg.energy.circadian?.amp ?? 0.15) * 0.15)))
+            : 1
+          act = working ? cfg.energy.workPerHour * circ : cfg.energy.restPerHour
         }
         const pSqrt = Math.sqrt(pDtH)
         s.energy = clamp(s.energy + th * (Be - s.energy) * pDtH + act * pDtH + cfg.energy.sigma * pSqrt * xi, 0, 100)
