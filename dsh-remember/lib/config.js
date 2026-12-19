@@ -72,6 +72,11 @@ export const EDITABLE = {
   personWindowMinutes: 'number',
   /** 预告段（像真人陪伴改造之四，G1）：她的日子（her-events.jsonl）事前预判式关心（order 紧跟群里这位） */
   anticipateEnabled: 'boolean',
+  /** 接续卡（生命内核三期 A）：每 continuityWriteMinutes 分钟 + 停机前写一张轻卡
+   *  （<dataDir>/continuity.json）；注入段 dsh-remember:continuity 只吃 5 分钟内的新卡 */
+  continuityEnabled: 'boolean',
+  /** 接续卡的写卡周期（分钟） */
+  continuityWriteMinutes: 'number',
   /** 众缘和合的非线性跃升——识别海路线图五 */
   conditionsEnabled: 'boolean',
   /** 同伴的名字：星图中心那颗是谁（随部署而异，不写死；留空显示「我」） */

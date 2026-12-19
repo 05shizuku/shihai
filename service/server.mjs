@@ -71,6 +71,8 @@ import { readJsonLinesFrom } from '../core/protocol/io.js'
 // （单实现；DEFAULTS 仍住插件入口 index.js，经参数喂进共享模块——本壳对 index.js 只 import 不复制）。
 import { DEFAULTS } from '../dsh-remember/index.js'
 import { createRuntimeInit } from '../dsh-remember/lib/runtime-init.mjs'
+// 接续卡（生命内核三期 A）：拼卡/写卡单实现住 lib/continuity.js——服务壳的拍子与 inline 同调一份。
+import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from '../dsh-remember/lib/continuity.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, '..', 'dsh-remember', 'package.json'), {})
@@ -930,6 +932,8 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           person: statusCommands.currentPersonSection(t),
           // 预告段（像真人陪伴改造之四，G1）：她的日子事前预判式关心——决策本体在 commands/status.mjs
           anticipate: statusCommands.currentAnticipateSection(t),
+          // 接续卡段（生命内核三期 A）：上次何时在干嘛、挂念什么——决策本体在 commands/status.mjs
+          continuity: statusCommands.currentContinuitySection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
         // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。
@@ -1042,6 +1046,32 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
 
   let stopped = false
   let beatTimer = null
+  let lastCardAt = 0 // 接续卡（生命内核三期 A）上一次写卡时刻；0 = 本轮还没写过
+
+  /** 拼一张接续卡写盘（单实现住 lib/continuity.js；inline index.js 的同名拍同源同调）。
+   *  写成返回 true，调用方记账拍点；关档/坏账返回 false（不拖累心跳里别的器官）。 */
+  function buildAndWriteContinuityCard(t, { lastSeen = null } = {}) {
+    const cc = getCfg()
+    if (!cc.enabled || cc.continuityEnabled === false) return false
+    try {
+      writeCard(
+        join(dataDir, CONTINUITY_FILE),
+        buildCard({
+          now: t,
+          lastSeen,
+          intentEvents: intentAllEvents(t),
+          nodes: book.nodes,
+          moodBase: readBodyMoodBase({ bodyHome }),
+          owed: readOwed({ reachStateFile: join(home, '.dsh-reach', 'state.json') }),
+        }),
+      )
+      return true
+    } catch (err) {
+      log(`接续卡写卡失败：${String(err?.message ?? err).slice(0, 160)}`)
+      return false
+    }
+  }
+
   const beat = () => {
     if (stopped) return
     const c = getCfg()
@@ -1060,6 +1090,11 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           } catch (err) {
             log(`心跳出错：${String(err?.message ?? err).slice(0, 200)}`)
           }
+        }
+        // 接续卡（生命内核三期 A）：到点写一张轻卡（continuityWriteMinutes 拍，inline 同款）；
+        // 停机前 close 再补一张带 lastSeen 的——「上次」的来源。
+        if (cc.enabled && cc.continuityEnabled !== false && now - lastCardAt >= Math.max(1, Number(cc.continuityWriteMinutes) || 30) * 60_000) {
+          if (buildAndWriteContinuityCard(now)) lastCardAt = now
         }
       }
       beat()
@@ -1087,6 +1122,12 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
         resolveClose()
       }
     })
+    // 停机前补写接续卡（生命内核三期 A）：lastSeen=此刻。锁还 own 的时候写——让位了就不动账。
+    try {
+      if (instanceStillOwner(lock)) buildAndWriteContinuityCard(Date.now(), { lastSeen: Date.now() })
+    } catch {
+      /* ignore */
+    }
     // 干净停机：锁还是自己的就摘掉（公告牌清位——非接管式 claim 的对称动作，防自己的残锁堵下一扇门；
     // 锁被别人接管了就不动它）
     try {

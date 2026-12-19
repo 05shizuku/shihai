@@ -74,6 +74,9 @@ import {
 // 出口包裹单实现住 core/protocol/trust.js（契约 1），包裹只挂出口渲染、不进账本（契约 2），
 // 空面不挂（契约 3：段空时 wrapUntrusted 原样给回空串）。
 import { wrapUntrusted } from '../../core/protocol/trust.js'
+// 接续卡（生命内核三期 A）：卡的心跳写面与渲染纯逻辑单实现住 lib/continuity.js——
+// 这里只负责读卡 + 出口包裹（与预告段读 her-events.jsonl 同式的读侧薄壳）。
+import { CONTINUITY_FILE, readCard, renderContinuitySection } from '../lib/continuity.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -431,6 +434,25 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       return wrapUntrusted(renderAnticipateText(hits, t))
     } catch (err) {
       log(`预告段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /* ---------------- 接续卡段（生命内核三期 A：「不断片的时间连续感」） ----------------
+   * 数据流：接续卡心跳（inline index.js / service server.mjs 的拍子）每 continuityWriteMinutes
+   * 分钟 + 停机（teardown/close）前写一张 <dataDir>/continuity.json（buildCard 单实现住
+   * lib/continuity.js）→ 本段渲染时读卡：只有 5 分钟内的新卡才出字（防陈旧信息刷存在感），
+   * 空字段不占行，全空 = 空段。「下次醒来第一眼」：上次何时在干嘛、挂念什么——思绪接得上。
+   */
+  function currentContinuitySection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.continuityEnabled === false) return ''
+    try {
+      const card = readCard(join(book.dataDir, CONTINUITY_FILE))
+      const text = renderContinuitySection(card, t)
+      return text ? wrapUntrusted(text) : ''
+    } catch (err) {
+      log(`接续卡段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
     }
   }
@@ -873,6 +895,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentStreamSection,
     currentPersonSection,
     currentAnticipateSection,
+    currentContinuitySection,
     hardAudNodes,
   }
 }

@@ -80,6 +80,9 @@ import {
   unsettledNodes,
 } from '../core/memory.js'
 import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
+// 接续卡（生命内核三期 A：「不断片的时间连续感」）：拼卡/渲染单实现住 lib/continuity.js——
+// inline 心跳在这里写卡，注入段渲染走 commands/status.mjs（同调一份 lib）。
+import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from './lib/continuity.js'
 // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
 // service/server.mjs 的批 B 同源双拷 twin 随本批归位删除（详见 lib/runtime-init.mjs 头注）。
 import { createRuntimeInit } from './lib/runtime-init.mjs'
@@ -350,6 +353,13 @@ export const DEFAULTS = {
    *  提前 remindBeforeHours（缺省 24h）把「明天她有考试」递进回合。段名 dsh-remember:anticipate，
    *  order = 账本段 + 3（紧跟群里这位）。 */
   anticipateEnabled: true,
+  /** 接续卡（生命内核三期 A，设计稿 §二·5）：每 continuityWriteMinutes 分钟 + 停机前写一张
+   *  轻卡到 <dataDir>/continuity.json（在干嘛/欠谁几句/心情底色/挂念的事/最后在线）——
+   *  下次醒来第一眼看它，思绪接得上。段名 dsh-remember:continuity，order = 预告段 + 1；
+   *  只有 5 分钟内的新卡才进回合（陈旧信息不刷存在感，空段好过旧账）。 */
+  continuityEnabled: true,
+  /** 接续卡的写卡周期（分钟）：setTimeout 自接下一拍，改了配置下一拍就生效 */
+  continuityWriteMinutes: 30,
   /** recall 的缘起链投影（行尾 + 机读 origins） */
   recallOrigin: true,
   /** 执受（定案 C，2026-11-18）：身心互绑是反射弧——带情绪的现行通知身体 */
@@ -1279,6 +1289,11 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     // anticipate 键。她的日子提前递一句——关心赶在事前。
     if (cfg.anticipateEnabled !== false) {
       add('dsh-remember:anticipate', clamp(cfg.sectionOrder, 1000, 9999) + 3, 'anticipate')
+    }
+    // [三期 A 接续卡·service 模式补注册] 同款（note/person/anticipate 先例）：渲染源走
+    // /sections 缓存的 continuity 键。order 紧跟预告段（+4）——先她的事，再我的接续。
+    if (cfg.continuityEnabled !== false) {
+      add('dsh-remember:continuity', clamp(cfg.sectionOrder, 1000, 9999) + 4, 'continuity')
     }
     if (!offs.length) return false
     attached.set(agent, offs)
@@ -2388,6 +2403,60 @@ export function apply(ctx, baseConfig = {}) {
     }
   }, 'dsh-remember: organ schedules')
 
+  // 接续卡心跳（生命内核三期 A，设计稿 §二·5「不断片的时间连续感」）：setTimeout 自接
+  // 下一拍（间隔改配置就生效，同情绪流写法）。每 continuityWriteMinutes 分钟写一张轻卡到
+  // <dataDir>/continuity.json；卸载（teardown）前补写一张（lastSeen=此刻）——停机前的
+  // 「我在哪」留给下次醒来的第一眼。双实例窗口不写卡（instanceYielded 同情绪流让位闸）。
+  const continuityCardFile = join(dataDir, CONTINUITY_FILE)
+  function buildAndWriteContinuityCard(t, { lastSeen = null } = {}) {
+    const c = getCfg()
+    if (!c.enabled || c.continuityEnabled === false) return
+    try {
+      writeCard(
+        continuityCardFile,
+        buildCard({
+          now: t,
+          lastSeen,
+          intentEvents: intentAllEvents(t),
+          nodes: book.nodes,
+          moodBase: readBodyMoodBase({ bodyHome }),
+          owed: readOwed({ reachStateFile: join(resolveDshHome(), '.dsh-reach', 'state.json') }),
+        }),
+      )
+    } catch (err) {
+      log(`接续卡写卡失败：${String(err?.message ?? err).slice(0, 160)}`)
+    }
+  }
+  ctx.effect(() => {
+    let timer = null
+    let stopped = false
+    const beat = () => {
+      if (stopped) return
+      const c = getCfg()
+      const waitMs = Math.max(1, Number(c.continuityWriteMinutes) || 30) * 60_000
+      timer = setTimeout(() => {
+        if (!stopped && !instanceYielded()) {
+          buildAndWriteContinuityCard(Date.now())
+        }
+        beat()
+      }, waitMs)
+      if (typeof timer?.unref === 'function') timer.unref()
+    }
+    beat()
+    return () => {
+      stopped = true
+      try {
+        if (timer) clearTimeout(timer)
+      } catch {
+        /* ignore */
+      }
+      // 停机前补写：注入段「接续：上次……」里那个「上次」的来源（卸载/重载都算一次停机）
+      if (!instanceYielded()) {
+        buildAndWriteContinuityCard(Date.now(), { lastSeen: Date.now() })
+      }
+    }
+  }, 'dsh-remember: continuity beat')
+
   /** 到点的器官挨个跑：各自的开关 / 周期 / 状态文件自己判，互不拖累。 */
   function runOrganSchedules(t) {
     const c = getCfg()
@@ -2632,6 +2701,12 @@ export function apply(ctx, baseConfig = {}) {
     // order 紧跟群里这位（person = 账本段 + 2，本段再 + 1）。决策本体同在 commands/status.mjs。
     if (cfg.anticipateEnabled !== false) {
       add('dsh-remember:anticipate', clamp(cfg.sectionOrder, 1000, 9999) + 3, () => statusCommands.currentAnticipateSection(Date.now()))
+    }
+    // 接续卡段（生命内核三期 A）：下次醒来第一眼——上次何时在干嘛、挂念什么。
+    // order 紧跟预告段（anticipate = 账本段 + 3，本段再 + 1）。决策本体同在 commands/status.mjs，
+    // 拼卡/新鲜窗单实现住 lib/continuity.js；卡由接续卡心跳（每 30 分钟 + 停机前）写盘。
+    if (cfg.continuityEnabled !== false) {
+      add('dsh-remember:continuity', clamp(cfg.sectionOrder, 1000, 9999) + 4, () => statusCommands.currentContinuitySection(Date.now()))
     }
     // 全部登记完，基座按 order 升序一次挂进 system prompt；off 全收，收口语义不变
     const offs = seaInjection.attach(sp)
