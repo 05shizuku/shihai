@@ -47,7 +47,7 @@ const DENY_GUARD_NOTE = '这本账不在这条会话的目录里（设置页里�
 const SERVICE_YIELD_503 = '单例闸：账本已由别的实例接管，本服务让位（§0.7 不许同 dataDir 同跑）。'
 
 const NINE = ['remember', 'recall', 'forget', 'memory_list', 'emotion_state', 'emotion_tune', 'vikarma', 'narrate', 'transform']
-/** 十二段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1；2026-12-18 WP3 加第十段「群里这位」dsh-remember:person，order = 账本段 + 2，紧跟分寸段；同日 G1 加第十一段「预告」dsh-remember:anticipate，order = 账本段 + 3，紧跟群里这位；2026-12-19 三期 A 加第十二段「接续卡」dsh-remember:continuity，order = 账本段 + 4，紧跟预告段）。 */
+/** 十四段（情绪段显式打开，与 DEFAULTS 的关档区分开——枚举里的段按渲染器全数计；2026-12-09 起加第九段「说话的分寸」dsh-remember:note，随账本段尾挂，order = 账本段 + 1；2026-12-18 WP3 加第十段「群里这位」dsh-remember:person，order = 账本段 + 2，紧跟分寸段；同日 G1 加第十一段「预告」dsh-remember:anticipate，order = 账本段 + 3，紧跟群里这位；2026-12-19 三期 A 加第十二段「接续卡」dsh-remember:continuity，order = 账本段 + 4，紧跟预告段；同日四期 G4 加第十三段「骨气」dsh-remember:principles，order = 账本段 + 5，紧跟接续卡）。 */
 const SECTION_NAMES = [
   'dsh-remember:time', 'dsh-remember:self',
   'dsh-remember:narration',
@@ -61,6 +61,7 @@ const SECTION_NAMES = [
   'dsh-remember:person',
   'dsh-remember:anticipate',
   'dsh-remember:continuity',
+  'dsh-remember:principles',
 ]
 
 // ---------------------------------------------------------------- rig（dual-mode.e2e.test.mjs 同款假宿主）

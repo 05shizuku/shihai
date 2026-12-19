@@ -51,6 +51,9 @@ import { saveNodes } from '../../core/protocol/book.js'
 // 预告的关心（像真人陪伴改造之四，G1）：她的日子写面单实现（读侧在 lib/anticipate.js，
 // 渲染在 commands/status.mjs——写读各一个口，先例 = adjudication 的账分开写）
 import { appendHerEvent } from '../lib/anticipate.js'
+// 第一原则（生命内核四期 G4 骨气）：原则库写面单实现（读侧/渲染在 commands/status.mjs，
+// 独立单文件 <dataDir>/principles.json——骨气不进账本，不参加淡忘与排名竞争）
+import { PRINCIPLES_FILE, PRINCIPLE_LIMIT, activePrinciples, newPrincipleId, readPrinciples, writePrinciples } from '../lib/principles.js'
 // 写前翻旧（生命内核二期「多年前的子弹正中眉心」）：新账与旧账「像不像同一件事」的尺
 // 单实现住 lib/relate.js（宁松勿严：误挂无害，漏挂才是损失）
 import { relateToOld } from '../lib/relate.js'
@@ -261,8 +264,24 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
       ? '这段自带「这是回忆／这是转述」一类的包裹标签，入库前剥掉了（内容照记；标签只挂出口，不进账本）'
       : ''
     if (stripCount) log(`写侧剥标签：剥掉 ${stripCount} 处包裹标签（正文照记，标签不入账；不记原文）`)
-    if (!text) return { ok: false, id: '', note: '要记的是空的。' }
     const kind = normKind(args?.kind)
+    // 第一原则 retire 路（生命内核四期 G4）：只放下不立新——text 可以为空，所以这条在
+    // 「要记的是空的」闸之前（立新路在 text 闸之后，那边 text 必须非空）。
+    if (kind === 'principle' && String(args?.retire ?? '').trim()) {
+      const file = join(book.dataDir, PRINCIPLES_FILE)
+      const retireId = String(args?.retire ?? '').trim()
+      const list = readPrinciples(file)
+      const target = list.find((p) => p.id === retireId)
+      if (!target) return { ok: false, id: retireId, note: `库里没有这条原则：${retireId}。` }
+      if (!target.active) return { ok: true, id: target.id, note: '这条已经放下了（还在库里，翻得到）。' }
+      target.active = false
+      if (!writePrinciples(file, list)) {
+        return { ok: false, id: target.id, note: '原则库没写进去——放下没落成，重试。' }
+      }
+      log(`放下原则 ${target.id} · ${target.text.slice(0, 60)}`)
+      return { ok: true, id: target.id, note: `放下了：「${target.text.slice(0, 40)}」。它还在库里翻得到——骨子里的位置空出一个。` }
+    }
+    if (!text) return { ok: false, id: '', note: '要记的是空的。' }
     const context =
       kind === 'habit' || kind === 'curiosity' || kind === 'skill' || kind === 'person'
         ? normContext(args?.context)
@@ -284,6 +303,57 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     // 链（prev）只在 narrate 里自动接。已有侧门思量（历史上从 remember 进来的）保留不撤。
     if (kind === 'narration') {
       return { ok: false, id: '', note: '思量走 narrate，链才接得上；已有侧门思量保留。' }
+    }
+    // 第一原则立新路（生命内核四期 G4 骨气，设计稿 §四·3）：kind=principle 不落账本——住独立
+    // 原则库（<dataDir>/principles.json，lib/principles.js 单实现；retire 路在 text 闸之前处理）。
+    // 全由她自己定、自己改，不走主人审批；每条必须挂真实经历的账本 id（refs → sourceRefs，
+    // 只认 r_/n_/w_ 种子——f_/i_/e_ 是事件，会被快层裁旧，挂在会消失的 id 上不稳；
+    // 先 remember 成种子再立原则，narrate 先例同款）。active 至多三条（设计稿：一个人真正
+    // 刻进骨头里的原则也就 1~3 条）；满了先放下一条。
+    if (kind === 'principle') {
+      const file = join(book.dataDir, PRINCIPLES_FILE)
+      // 立新原则：refs 必须挂上真实经历（骨气必须长在真事上）
+      const rawRefs = Array.isArray(args?.refs) ? args.refs : String(args?.refs ?? '').split(/[,，\s]+/)
+      const kept = []
+      const dropped = []
+      for (const r of rawRefs) {
+        const rid = cleanText(r, 40)
+        if (!rid) continue
+        if (/^(r_|n_|w_)/.test(rid) && findNode(rid)) {
+          if (!kept.includes(rid)) kept.push(rid)
+        } else {
+          dropped.push(rid)
+        }
+      }
+      if (!kept.length) {
+        return {
+          ok: false,
+          id: '',
+          note: dropped.length
+            ? '骨气必须长在真事上——refs 里的 id 都不是账上的种子（事件不是种子；先把那次经历 remember 成种子，再立原则）。'
+            : '骨气必须长在真事上——立原则要带 refs，把这条原则背后的真实经历（账本种子 id，如 r_xxx）挂上。',
+        }
+      }
+      const list = readPrinciples(file)
+      const active = activePrinciples(list)
+      if (active.length >= PRINCIPLE_LIMIT) {
+        return {
+          ok: false,
+          id: '',
+          note: `骨子里的位置满了（至多 ${PRINCIPLE_LIMIT} 条，现役 ${active.length} 条）——要先放下一条（principle retire，带 retire=原则 id）。`,
+        }
+      }
+      const row = { id: newPrincipleId(t, list.length + 1), text, sourceRefs: kept, createdAt: t, active: true }
+      if (!writePrinciples(file, [...list, row])) {
+        return { ok: false, id: row.id, note: '原则库没写进去——重试。' }
+      }
+      log(`立下原则 ${row.id} · 挂 ${kept.length} 条经历 · ${text.slice(0, 60)}`)
+      const droppedNote = dropped.length ? `（剔除了 ${dropped.length} 条不是种子的 id：${dropped.slice(0, 3).join('、')}${dropped.length > 3 ? '…' : ''}）` : ''
+      return {
+        ok: true,
+        id: row.id,
+        note: `立下了：「${text.slice(0, 40)}」——挂在 ${kept.join('、')} 这些真事上${droppedNote}。生效时真管用：已进注入段，recall 翻到冲突的记忆会标出来（只标记不拦截，说不说仍由当场判断）。`,
+      }
     }
     // 好奇：同一个主题再写一次 = 我又惦记了一遍 → 次数 +1，不另建节点。
     if (kind === 'curiosity') {

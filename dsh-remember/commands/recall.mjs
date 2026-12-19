@@ -37,6 +37,11 @@ import { MEMORY_NOTE } from '../../core/protocol/trust.js'
 // 顺藤摸瓜（生命内核二期「多年前的子弹正中眉心」）：沿 refs 双向递归把整串前因后果
 // 拎出来——遍历/环号/上限是纯逻辑，单实现住 lib/chain.js（可测；recall 只拼行）。
 import { buildBacklinks, collectChain, ringNumbers, CHAIN_HINT_MIN, CHAIN_SHOW_MAX } from '../lib/chain.js'
+// 第一原则冲突标记（生命内核四期 G4 骨气读侧）：原则库读面 + 分词重合尺——单实现各住
+// lib/principles.js 与 lib/principle-match.js；recall 只拼行尾标记（只标记不拦截）。
+import { PRINCIPLES_FILE, activePrinciples, readPrinciples } from '../lib/principles.js'
+import { conflictWithPrinciples } from '../lib/principle-match.js'
+import { join } from 'node:path'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -66,6 +71,18 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
   const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
   /** 染色层：情绪明显变了才染 */
   const RECOLOR_LEVEL_DELTA = 0.3
+
+  /** 第一原则冲突标记（生命内核四期 G4）：active 原则每轮 recall 读一次（原则库 ≤3 条，
+   *  读坏 = 空库不标记不炸）。行尾「（⚠ 与我的原则冲突）」——只标记不拦截：
+   *  冲突的分量由她自己掂，机器不替她闭嘴（设计稿：生效时真管用 ≠ 机器当闸）。 */
+  const principleMark = (node, principles) => {
+    try {
+      if (!node || !Array.isArray(principles) || !principles.length) return ''
+      return conflictWithPrinciples(String(node.text ?? ''), principles).length ? '（⚠ 与我的原则冲突）' : ''
+    } catch {
+      return ''
+    }
+  }
 
   /** 染色层（whale-card P0-4）：翻到旧事时心里有颜色，才在条目后补一句「现在想起它」。
    * 限流（饭桶④）：一条一周最多染一次 + 情绪明显变了才染。正文一字不动，只在 echo.jsonl 记行。 */
@@ -136,6 +153,14 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     // 条件封存也算按住：到点/翻篇之前，不给 include_sealed 就不翻出来。
     const dir = indexNodes(book.nodes)
     const wantSealed = Boolean(args?.include_sealed)
+    // 第一原则冲突标记（生命内核四期 G4）：active 原则本轮读一次（原则库 ≤3 条小文件；
+    // 文件不在 = 出厂空库，不标记）。只标记不拦截——冲突的分量由她自己掂。
+    let activePrinciplesNow = []
+    try {
+      activePrinciplesNow = activePrinciples(readPrinciples(join(book.dataDir, PRINCIPLES_FILE)))
+    } catch {
+      activePrinciplesNow = []
+    }
     // 深观层（识海路线图七，2026-11-28 拍板）：private 条不进普通 recall——
     // 只有 args.deep=true（被直接问及、或她主动深观）才翻出来。翻身位在 core 就不回流。
     // **过滤必须先于检索截断**（2026-11-28 审核修的洞）：searchNodes/rankNodes 内部
@@ -226,7 +251,7 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
             ? { ...m, text: `${cutByCodePoints(mtext, itemMax)}…（原文还有 ${mLen - itemMax} 字，要全文说 full=true）` }
             : m
         if (mCut !== m) clipped += 1
-        rows.push(`${m.id} ${renderLine(mCut, t, { byId: dir })}（链·第${rings.get(m.id)}环）`)
+        rows.push(`${m.id} ${renderLine(mCut, t, { byId: dir })}（链·第${rings.get(m.id)}环）${principleMark(m, activePrinciplesNow)}`)
       }
       // 链尾闭环章（尾条被带出的情形）：链上有 resolved → 时间最新的那条行尾标「已闭环」；
       // 尾条是命中条本身的情形在 flatMap 里查 hitGroup 盖在主行上。
@@ -288,9 +313,9 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
         // 判断和切都按码点 —— UTF-16 的 length/slice 会把 emoji 当两个字，劈出半个代理对
         const remaining = Math.max(0, Array.from(text).length - itemMax)
         const cut = { ...n, text: `${cutByCodePoints(text, itemMax)}…（原文还有 ${remaining} 字，要全文说 full=true）` }
-        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}${closedTail}`, ...chainRows]
+        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}${closedTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
       }
-      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}${closedTail}`, ...chainRows]
+      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}${closedTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
     })
     // 翻身位（批 B1）：从没被现行过的老账，每次检索给一次被想起的机会
     // —— 被埋是排程问题不是价值问题；真相关会被再想起，不相关的 14 天 τ 内自然衰减回零，自平衡。
@@ -308,7 +333,7 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
           ? { ...pick, text: `${cutByCodePoints(pt, itemMax)}…（原文还有 ${pLen - itemMax} 字，要全文说 full=true）` }
           : pick
         if (pShown) clipped += 1
-        items.push(`${pick.id} ${renderLine(pCut, t, { byId: dir })}（翻身位：这条从来没被翻出来过）`)
+        items.push(`${pick.id} ${renderLine(pCut, t, { byId: dir })}（翻身位：这条从来没被翻出来过）${principleMark(pick, activePrinciplesNow)}`)
       }
     }
     // 唤醒回弹：按词翻到的都记一笔「被想起」（原话层只增不改；节点本身不动）。

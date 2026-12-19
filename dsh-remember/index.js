@@ -496,7 +496,7 @@ function toolSpecs(executes) {
         required: false,
         enum: KINDS,
         description:
-          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）。默认 fact。',
+          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）／principle 第一原则（骨气，配 refs 用：挂在真实经历的账本种子上，至多三条；放下带 retire）。默认 fact。',
       },
       source: {
         type: 'string',
@@ -584,7 +584,15 @@ function toolSpecs(executes) {
         type: 'string',
         required: false,
         description:
-          '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。',
+          '相关的旧条 id，逗号分开。快层事件的 id（f_ 开头，从 recall 或 memory_list 拿）也可以写在这儿 —— 指向那条秒级发生的事，掂量过它。' +
+          'kind=principle 时这里是必给的真实经历（账本种子 id，如 r_xxx）——骨气必须长在真事上。',
+      },
+      retire: {
+        type: 'string',
+        required: false,
+        description:
+          'kind=principle 专用：放下这条原则（值为原则 id）。只翻 active 旗——放下的还在库里翻得到，不删；' +
+          '骨子里的位置空出一个。带上时可以不写 text。',
       },
       status: {
         type: 'string',
@@ -1295,6 +1303,9 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
     if (cfg.continuityEnabled !== false) {
       add('dsh-remember:continuity', clamp(cfg.sectionOrder, 1000, 9999) + 4, 'continuity')
     }
+    // [G4 第一原则·service 模式补注册] 同款（note/person/anticipate/continuity 先例）：渲染源走
+    // /sections 缓存的 principles 键。order 紧跟接续卡（+5）——她立的规矩跟着进回合。
+    add('dsh-remember:principles', clamp(cfg.sectionOrder, 1000, 9999) + 5, 'principles')
     if (!offs.length) return false
     attached.set(agent, offs)
     liveServiceOffs.add(offs) // R4A-003：进强引用集，teardown/HMR 可收口
@@ -2708,6 +2719,10 @@ export function apply(ctx, baseConfig = {}) {
     if (cfg.continuityEnabled !== false) {
       add('dsh-remember:continuity', clamp(cfg.sectionOrder, 1000, 9999) + 4, () => statusCommands.currentContinuitySection(Date.now()))
     }
+    // 第一原则段（生命内核四期 G4 骨气）：她给自己立的规矩跟着进回合——生效时真管用
+    // （权重高于普通情绪和讨好：踩到自己立的线，哪怕对最亲的人也会一根筋顶回来）。
+    // order = 账本段 + 5（紧跟接续卡）。active 原则每条一行；出厂 0 条 = 空段不占位（不编）。
+    add('dsh-remember:principles', clamp(cfg.sectionOrder, 1000, 9999) + 5, () => statusCommands.currentPrinciplesSection(Date.now()))
     // 全部登记完，基座按 order 升序一次挂进 system prompt；off 全收，收口语义不变
     const offs = seaInjection.attach(sp)
     if (!offs.length) return false

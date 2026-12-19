@@ -77,6 +77,9 @@ import { wrapUntrusted } from '../../core/protocol/trust.js'
 // 接续卡（生命内核三期 A）：卡的心跳写面与渲染纯逻辑单实现住 lib/continuity.js——
 // 这里只负责读卡 + 出口包裹（与预告段读 her-events.jsonl 同式的读侧薄壳）。
 import { CONTINUITY_FILE, readCard, renderContinuitySection } from '../lib/continuity.js'
+// 第一原则（生命内核四期 G4 骨气）：原则库读侧（写面在 commands/remember.mjs，
+// store 纯逻辑单实现住 lib/principles.js——写读各一个口，先例 = anticipate 的账分开写）
+import { PRINCIPLES_FILE, activePrinciples, readPrinciples } from '../lib/principles.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -453,6 +456,40 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       return text ? wrapUntrusted(text) : ''
     } catch (err) {
       log(`接续卡段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /* ---------------- 第一原则段（生命内核四期 G4：「骨气/第一原则」） ----------------
+   * 数据流：remember kind=principle 写 <dataDir>/principles.json（lib/principles.js 单实现，
+   * 懒创建、出厂 0 条）→ 本段渲染 active 原则，每条一行「· 原则：text」。
+   * 空库 = 空段不占位（「出厂是空的，我们一条都不替她写」）；生效时真管用——
+   * 原则跟着进回合，权重高于普通情绪和讨好。文件戳缓存（改了就重读，先例 = anticipateCache）。
+   */
+  const principlesCache = { stamp: '', rows: null }
+
+  function currentPrinciplesSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled) return ''
+    try {
+      const file = join(book.dataDir, PRINCIPLES_FILE)
+      let stamp = ''
+      try {
+        const stx = statSync(file)
+        stamp = `${stx.size}:${stx.mtimeMs}`
+      } catch {
+        return '' // 文件还没建 = 出厂 0 条（懒创建前的常态，空段不占位，不算错）
+      }
+      if (principlesCache.stamp !== stamp) {
+        principlesCache.stamp = stamp
+        principlesCache.rows = readPrinciples(file)
+      }
+      const active = activePrinciples(principlesCache.rows)
+      if (!active.length) return ''
+      const lines = ['【第一原则】', ...active.map((p) => `· 原则：${p.text}`)]
+      return wrapUntrusted(lines.join('\n'))
+    } catch (err) {
+      log(`第一原则段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
     }
   }
@@ -896,6 +933,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentPersonSection,
     currentAnticipateSection,
     currentContinuitySection,
+    currentPrinciplesSection,
     hardAudNodes,
   }
 }
