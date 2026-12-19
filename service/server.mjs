@@ -934,6 +934,8 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           anticipate: statusCommands.currentAnticipateSection(t),
           // 接续卡段（生命内核三期 A）：上次何时在干嘛、挂念什么——决策本体在 commands/status.mjs
           continuity: statusCommands.currentContinuitySection(t),
+          // 第一原则段（生命内核四期 G4 骨气）：她给自己立的规矩跟着进回合——决策本体在 commands/status.mjs
+          principles: statusCommands.currentPrinciplesSection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
         // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。

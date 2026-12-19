@@ -7,7 +7,7 @@
  *  3. 没写「三问」的条也能存（原话层永远收），但不会被挂到明天的开头。
  */
 
-export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person']
+export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person', 'principle']
 
 import { rankByQuery, MIN_RELEVANCE } from './search.js'
 import { verificationMultiplierOf, verificationStatusOf } from './activation.js'
@@ -25,6 +25,8 @@ export const KIND_LABEL = {
   wisdom: '智',
   /** 人物层（R9 记忆人物类）：「我认识的谁」——画像随相处更新，最新画像代表现在的认识。 */
   person: '人物',
+  /** 第一原则（生命内核四期 G4 骨气）：全由她自己定、自己改——住独立原则库（principles.json），不进账本节点。 */
+  principle: '原则',
 }
 
 /**
