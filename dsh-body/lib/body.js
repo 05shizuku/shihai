@@ -534,7 +534,12 @@ export function behaviorHintLines(state, thresholds = {}) {
   return out
 }
 
-export function renderBody(state, nowMs = Date.now(), hintThresholds = {}) {
+/**
+ * sleepNote —— 作息状态行（自适应作息，2026-12-19 猫猫拍板）：调用方（index.js）从
+ * 学到的动态窗里算好渐变文案递进来（「可能刚醒」「可能在收尾今天的事」这类），
+ * 空串 = 不添这行（没学到/自适应关着/白天醒着，都跟从前一样不多话）。
+ */
+export function renderBody(state, nowMs = Date.now(), hintThresholds = {}, sleepNote = '') {
   const s = state || {}
   const lines = [
     '身体的此刻：',
@@ -542,6 +547,9 @@ export function renderBody(state, nowMs = Date.now(), hintThresholds = {}) {
     `· ${energyLine(s.energy)}`,
     `· ${moodLine(s)}`,
   ]
+  // 作息状态行跟在三觉之后（同为「此刻」的感觉）；出口统一洗数字，不信任入口
+  const sleep = stripDigits(sleepNote).trim()
+  if (sleep) lines.push(`· ${sleep}`)
   const meal = lastMealNote(s, nowMs)
   if (meal) lines.push(`· ${meal}`)
   // 错过的那顿单独说一句：不因为"刚吃过"就把没吃上的事盖掉

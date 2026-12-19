@@ -53,6 +53,14 @@ import { mergeEventsByTime, readSproutEvents, resolveV2Switch } from './lib/v2-e
 import { planLocalEvents } from './lib/v2-wiring.mjs'
 import { rowsFromUtterances } from './lib/v2-vocab.mjs'
 import {
+  collectActivityRows,
+  learnRhythm,
+  localDateKey,
+  readActivityLog,
+  sleepState,
+  writeActivityLog,
+} from './lib/rhythm.js'
+import {
   atomicWriteJson,
   claimInstance,
   instanceStillOwner,
@@ -134,6 +142,15 @@ export const DEFAULTS = {
   debug: false,
   /** 睡眠窗（睡着回精力、饥饿涨得慢）；跨天写 23:00 → 08:00 */
   sleep: { start: '23:00', end: '08:00' },
+  /**
+   * 自适应作息（2026-12-19 猫猫拍板）：静态窗适配不了动态作息（有时 7 点起有时 9 点还没起），
+   * 从实际行为（mood/body 事件 + 宿主渲染信号）学动态醒/睡窗——activity-log.jsonl 每天一行
+   * 首末活跃，最近 learnDays 天、样本 ≥ minSamples 才学，醒点=首次活跃均值、
+   * 睡点=末次活跃均值+30 分钟，各带 ±varianceHours 浮动带；注入段的状态行按置信度渐变说
+   * 「可能刚醒/可能在收尾」，不咬死硬性判定。纯判定在 lib/rhythm.js。
+   * enabled=false（或样本不够）完全回退静态行为（向后兼容）。热配置，改了下拍生效。
+   */
+  sleepAdaptive: { enabled: true, learnDays: 7, varianceHours: 1.5, minSamples: 3 },
   rates: {},
   initial: {},
   /** 一日三餐 */
@@ -330,6 +347,30 @@ export function apply(ctx, baseConfig = {}) {
       moodFile: cfg.moodFile || join(dataDir, 'mood-events.jsonl'),
       eventsFile: cfg.eventsFile || join(dataDir, 'body-events.jsonl'),
       statusFile: join(dataDir, 'status.json'),
+      activityFile: join(dataDir, 'activity-log.jsonl'),
+    }
+  }
+
+  /**
+   * 自适应作息配置归一（坏形/越界兜默认；learnDays 上限 14——activity-log 只留 14 天）。
+   * `"sleepAdaptive": false`（布尔）也认 = 关；缺对象键时 enabled 缺省开（DEFAULTS 同拍）。
+   */
+  function adaptiveCfg(cfg) {
+    const raw = cfg?.sleepAdaptive
+    const a = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    const int = (v, def, lo, hi) => {
+      const n = Math.floor(Number(v))
+      return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def
+    }
+    const num = (v, def, lo, hi) => {
+      const n = Number(v)
+      return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def
+    }
+    return {
+      enabled: raw === false ? false : a.enabled !== false,
+      learnDays: int(a.learnDays, 7, 1, 14),
+      varianceHours: num(a.varianceHours, 1.5, 0.5, 6),
+      minSamples: int(a.minSamples, 3, 1, 14),
     }
   }
 
@@ -398,6 +439,86 @@ export function apply(ctx, baseConfig = {}) {
   // 半小时没人来就算「歇着」，精力小步回血（2026-11-12 精力重做）
   let lastActiveStamp = 0
 
+  // 自适应作息（2026-12-19 猫猫拍板）：当天的渲染信号按日累计（最早/最晚一笔），
+  // tick 时并进 activity-log——这是「她在干活」的第一手行为证据。只活在内存里，
+  // 重启归零（盘上还有 mood/body 两份事件流兜底，少一天的首笔不致命）。
+  const renderActivityByDay = new Map()
+  function noteRenderActivity(now) {
+    const key = localDateKey(now)
+    if (!key) return
+    const acc = renderActivityByDay.get(key)
+    if (!acc) {
+      renderActivityByDay.set(key, { first: now, last: now })
+      // Map 别无界长：只留最近两天（跨午夜还醒着的那段按事件自身的日期分组，各归各的天）
+      if (renderActivityByDay.size > 4) {
+        const keys = [...renderActivityByDay.keys()].sort()
+        while (renderActivityByDay.size > 2) renderActivityByDay.delete(keys.shift())
+      }
+    } else {
+      if (now < acc.first) acc.first = now
+      if (now > acc.last) acc.last = now
+    }
+  }
+
+  /**
+   * 注入段的作息状态行（渐变文案）：自适应开着且学到了节奏才有话，其余时候 ''（不添乱）。
+   * 学不动/读不动一律静默——这只是多一句少一句的事，绝不挡渲染。
+   */
+  function sleepNoteFor(cfg, now) {
+    const ac = adaptiveCfg(cfg)
+    if (!ac.enabled) return ''
+    try {
+      const { activityFile } = paths()
+      const rhythm = learnRhythm(readActivityLog(activityFile), ac)
+      if (!rhythm) return ''
+      return sleepState(minutesOfDay(new Date(now)), rhythm).line
+    } catch {
+      return ''
+    }
+  }
+
+  /**
+   * 作息采集（每拍一次，跑在 tick 之后）：mood/body 两份事件流 + 渲染信号 →
+   * activity-log.jsonl 每天一行 {date, firstActive, lastActive}，滚动留 14 天。
+   * 账没变就不写盘；任何一步炸了由 runTick 的 try/catch 兜着，不拖心跳。
+   */
+  function recordActivity(st, now) {
+    const cfg = getCfg()
+    if (!adaptiveCfg(cfg).enabled) return
+    const { activityFile, moodFile, eventsFile } = paths()
+    const existing = readActivityLog(activityFile)
+    // 渲染信号：内存账（进程内当天最早/最晚）+ state.lastActiveAt 兜底（重启后至少最新一笔不丢）
+    let renderFirst = 0
+    let renderLast = 0
+    const acc = renderActivityByDay.get(localDateKey(now))
+    if (acc) {
+      renderFirst = acc.first
+      renderLast = acc.last
+    }
+    const stAct = Date.parse(st?.lastActiveAt ?? '')
+    if (Number.isFinite(stAct) && stAct > 0 && localDateKey(stAct) === localDateKey(now)) {
+      if (!renderFirst || stAct < renderFirst) renderFirst = stAct
+      if (stAct > renderLast) renderLast = stAct
+    }
+    const rows = collectActivityRows(
+      existing,
+      {
+        moodEvents: readEvents(moodFile),
+        bodyEvents: readEvents(eventsFile),
+        renderFirstMs: renderFirst,
+        renderLastMs: renderLast,
+      },
+      { nowMs: now, keepDays: 14 },
+    )
+    if (JSON.stringify(rows) === JSON.stringify(existing)) return
+    if (writeActivityLog(activityFile, rows)) {
+      const today = rows[rows.length - 1]
+      log(`作息账：${rows.length} 天${today && today.date === localDateKey(now) ? `（今天 ${today.firstActive}–${today.lastActive}）` : ''}`)
+    } else {
+      log('作息账写不进去（activity-log.jsonl），下一拍再试')
+    }
+  }
+
   // 设置页要看的运行状态（只活在内存里，重启归零）
   const startedAt = Date.now()
   let lastTickAt = 0
@@ -412,7 +533,8 @@ export function apply(ctx, baseConfig = {}) {
     const { stateFile } = paths()
     try {
       const now = Date.now()
-      const text = renderBody(load(stateFile), now, cfg.behaviorHints)
+      noteRenderActivity(now) // 她这会儿在干活——自适应作息的第一手行为证据
+      const text = renderBody(load(stateFile), now, cfg.behaviorHints, sleepNoteFor(cfg, now))
       renderCount += 1
       lastRenderAt = now
       lastActiveStamp = now
@@ -709,13 +831,20 @@ export function apply(ctx, baseConfig = {}) {
   /** 心跳包一层：记下这次准不准、下次什么时候（设置页要显示） */
   function runTick() {
     const began = Date.now()
+    let st = null
     try {
-      tick()
+      st = tick()
       lastTickAt = began
       lastTickError = ''
     } catch (err) {
       lastTickError = String(err?.message ?? err)
       log(`心跳出错：${lastTickError}`)
+    }
+    // 作息采集挂在心跳之后（自适应作息，2026-12-19 拍板）：炸了不拖心跳
+    try {
+      recordActivity(st, Date.now())
+    } catch (err) {
+      log(`作息采集出错：${String(err?.message ?? err)}`)
     }
     nextTickAt = Date.now() + tickMs
   }
@@ -927,7 +1056,7 @@ export function apply(ctx, baseConfig = {}) {
     const tier = tierOf(balance, cfg.tiers)
     let bodyText = ''
     try {
-      bodyText = renderBody(st, now, cfg.behaviorHints)
+      bodyText = renderBody(st, now, cfg.behaviorHints, sleepNoteFor(cfg, now)) // 面板预览与注入同文（设置页只看不记活动）
     } catch (err) {
       bodyText = `（渲染失败：${err?.message ?? err}）`
     }
