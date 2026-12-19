@@ -34,6 +34,9 @@ import { noteEcho, sproutToBody } from '../../core/protocol/book.js'
 // R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1/契约 4）：包裹句单实现住 core/protocol/trust.js，
 // recall 出口只引用常量、不自写文案（契约 1 的 grep 钉：包裹句全文只住 trust.js 与测试）。
 import { MEMORY_NOTE } from '../../core/protocol/trust.js'
+// 顺藤摸瓜（生命内核二期「多年前的子弹正中眉心」）：沿 refs 双向递归把整串前因后果
+// 拎出来——遍历/环号/上限是纯逻辑，单实现住 lib/chain.js（可测；recall 只拼行）。
+import { buildBacklinks, collectChain, ringNumbers, CHAIN_HINT_MIN, CHAIN_SHOW_MAX } from '../lib/chain.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -57,8 +60,8 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
 
   /** 一笔回声/一次染色最多带几条（跟 recall 的默认 limit 对齐；noteEcho 在 core/protocol 另持一份同值） */
   const RECALL_ECHO_MAX = 5
-  /** 联想记忆（WP2）：每条命中最多带几条 refs 关联条 */
-  const RECALL_ASSOC_MAX = 3
+  /** 总览伏笔（生命内核二期）一次最多提几条链——多了就成了唠叨 */
+  const CHAIN_HINT_MAX = 2
   /** 染色层限流：一条一周最多染一次 */
   const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
   /** 染色层：情绪明显变了才染 */
@@ -179,37 +182,61 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     }
     let clipped = 0
     const origins = {} // 缘起链的机读投影（定案 B）：id → 最近一次现行的 {lastSproutAt, lastQuery, with}
-    // 联想记忆（WP2，猫猫「像真人陪伴」改造）：命中条带 refs（指向其他条目 id）就把指向的条
-    // 一并带出，行尾标「（关联）」，紧跟主条之后。容错与红线：
-    //   · refs 指向的条已删/不存在（findNode 落空）→ 静默跳过，不炸不补细节；
-    //   · 被按住（sealed）的条不经关联翻出来——按住就是不参与、不被翻出来；
-    //   · superseded 条是被顶下的旧值（self 槽/person 画像），带出会冒充「现在的认识」→ 跳过；
-    //   · private 条只在 deep 轮经关联带出——普通轮带出正文 = 漏了深观层（先例=缘起链 deep 打码）；
-    //   · 已在命中名单或已带出的不重复带；只走一层 refs（关联的关联不递归）。
-    //   · 关联是被顺带看见，不是被查询命中：不进回声/染色/情绪流/翻身位，节点状态零触碰。
+    // 顺藤摸瓜（生命内核二期「多年前的子弹正中眉心」，从 WP2 的顺带看见升级成因果链）：
+    // 命中条沿 refs 双向递归（refs 指向的 + 指向它的），把整串前因后果拎出来：
+    //   · 链上行尾标「（链·第N环）」——N 按时间排，第 1 环 = 最早埋下的那颗子弹；
+    //   · 链上有 status=resolved 的条 → 链尾（时间最新那条）标「（已闭环）」（尾条是命中
+    //     本身就盖在主行上）；
+    //   · 同一条链 ≥ CHAIN_HINT_MIN 环 → 回执 note 提一句「可以考虑写来龙去脉总卡」
+    //     （只提示，不自动写——总卡写不写是她自己的决定）；
+    //   · 防爆炸：一条链最多带出 CHAIN_SHOW_MAX 条、遍历最多 CHAIN_SCAN_MAX 条（lib/chain.js）。
+    // 红线照 WP2 全套，且这条藤只穿过放行的条：
+    //   · 被按住（sealed）的条不在链上——按住就是不参与、不被翻出来，藤在那儿断；
+    //   · superseded 条是被顶下的旧值（self 槽/person 画像）→ 不在链上，不冒充现在的认识；
+    //   · private 条只在 deep 轮上链——普通轮带出正文 = 漏了深观层（先例=缘起链 deep 打码）；
+    //   · refs 指向已删/不存在的 id → 静默跳过，不炸不补细节；已在命中名单或已带出的不重复带。
+    //   · 链条是被顺着看见的，不是被查询命中：不进回声/染色/情绪流/翻身位，节点状态零触碰。
+    const backlinks = buildBacklinks(book.nodes)
+    const chainEligible = (n) => !n.superseded && !isSealed(n, t, dir) && (wantDeep || !n.private)
     const assocTaken = new Set(list.map((n) => n.id))
-    const assocRowsFor = (n) => {
+    const hitGroup = new Map() // 命中条 id → 它所属的链组（闭环章查这里）
+    const chainHintSizes = [] // ≥ CHAIN_HINT_MIN 环的链（总览伏笔用，一组只记一次）
+    const chainRowsFor = (n) => {
+      if (hitGroup.has(n.id)) return [] // 这条命中已属先前命中的链——链行跟第一条命中走，不重复拽
+      const g = collectChain({ seeds: [n], byId: dir, backlinks, isEligible: chainEligible })
+      const rings = ringNumbers(g.nodes)
+      const closed = g.nodes.some((m) => m.status === 'resolved')
+      const group = { ...g, rings, closed }
+      for (const id of g.ids) {
+        if (list.some((x) => x.id === id)) hitGroup.set(id, group)
+      }
+      if (g.size >= CHAIN_HINT_MIN) chainHintSizes.push(g.size)
       const rows = []
-      for (const rid of Array.isArray(n.refs) ? n.refs : []) {
-        if (rows.length >= RECALL_ASSOC_MAX) break
-        const key = String(rid ?? '').trim()
-        if (!key || assocTaken.has(key)) continue
-        const w = findNode(key)
-        if (!w || w.superseded || isSealed(w, t, dir)) continue
-        if (w.private && !wantDeep) continue
-        assocTaken.add(key)
-        const atext = String(w.text ?? '')
-        const aLen = Array.from(atext).length
-        const aCut =
-          itemMax && aLen > itemMax
-            ? { ...w, text: `${cutByCodePoints(atext, itemMax)}…（原文还有 ${aLen - itemMax} 字，要全文说 full=true）` }
-            : w
-        if (aCut !== w) clipped += 1
-        rows.push(`${w.id} ${renderLine(aCut, t, { byId: dir })}（关联）`)
+      let lastShownId = null
+      for (const m of g.nodes) {
+        if (m.id === n.id) continue // 命中条自己是主行，不重复带
+        if (assocTaken.has(m.id)) continue
+        if (rows.length >= CHAIN_SHOW_MAX) break
+        assocTaken.add(m.id)
+        lastShownId = m.id
+        const mtext = String(m.text ?? '')
+        const mLen = Array.from(mtext).length
+        const mCut =
+          itemMax && mLen > itemMax
+            ? { ...m, text: `${cutByCodePoints(mtext, itemMax)}…（原文还有 ${mLen - itemMax} 字，要全文说 full=true）` }
+            : m
+        if (mCut !== m) clipped += 1
+        rows.push(`${m.id} ${renderLine(mCut, t, { byId: dir })}（链·第${rings.get(m.id)}环）`)
+      }
+      // 链尾闭环章（尾条被带出的情形）：链上有 resolved → 时间最新的那条行尾标「已闭环」；
+      // 尾条是命中条本身的情形在 flatMap 里查 hitGroup 盖在主行上。
+      if (closed && lastShownId && group.newest && lastShownId === group.newest.id) {
+        rows[rows.length - 1] += '（已闭环）'
       }
       return rows
     }
     const items = list.flatMap((n) => {
+      const chainRows = chainRowsFor(n) // 先走链（登记组/带出行），再拼主行——闭环章要查得到自己的组
       const text = String(n.text ?? '')
       const recolor = recolors.get(n.id)
       const recolorSuffix = recolor ? `\n（现在想起它：${recolor}）` : ''
@@ -253,14 +280,17 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
         }）`
       }
       const suffix = recolorSuffix + vkSuffix + originSuffix
+      // 链尾闭环章（尾条是命中条本身的情形）：链上有 resolved → 时间最新的那条行尾标「已闭环」
+      const g = hitGroup.get(n.id)
+      const closedTail = g && g.closed && g.newest && g.newest.id === n.id ? '（已闭环）' : ''
       if (itemMax && Array.from(text).length > itemMax) {
         clipped += 1
         // 判断和切都按码点 —— UTF-16 的 length/slice 会把 emoji 当两个字，劈出半个代理对
         const remaining = Math.max(0, Array.from(text).length - itemMax)
         const cut = { ...n, text: `${cutByCodePoints(text, itemMax)}…（原文还有 ${remaining} 字，要全文说 full=true）` }
-        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}`, ...assocRowsFor(n)]
+        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}${closedTail}`, ...chainRows]
       }
-      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}`, ...assocRowsFor(n)]
+      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}${closedTail}`, ...chainRows]
     })
     // 翻身位（批 B1）：从没被现行过的老账，每次检索给一次被想起的机会
     // —— 被埋是排程问题不是价值问题；真相关会被再想起，不相关的 14 天 τ 内自然衰减回零，自平衡。
@@ -321,6 +351,11 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     const noteParts = []
     if (clipped) noteParts.push(`${clipped} 条原文截短了（要全文说 full=true）`)
     if (dropped) noteParts.push(`还有 ${dropped} 条没给出来（问具体点我单翻）`)
+    // 总览伏笔（生命内核二期）：一条链 ≥3 环了 → 提一句可以考虑写「来龙去脉总卡」。
+    // 只提示，不自动写——总卡写不写是她自己的决定（分量是她写下的判断，机器不代笔）。
+    for (const size of chainHintSizes.slice(0, CHAIN_HINT_MAX)) {
+      noteParts.push(`这条链有 ${size} 环了，可以考虑写一张来龙去脉总卡`)
+    }
     if (audienceActive) {
       noteParts.push(
         `这一轮是${audienceTurn === 'private' ? '私聊' : audienceTurn.replace('group:', '群 ')}在听，别的场${
