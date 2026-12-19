@@ -54,6 +54,7 @@ import { mergeEventsByTime, readSproutEvents, resolveV2Switch } from './lib/v2-e
 import { planLocalEvents } from './lib/v2-wiring.mjs'
 import { rowsFromUtterances } from './lib/v2-vocab.mjs'
 import { observeShocks, settleCheck } from './lib/shaping.js' // 重大变故与冷静期（生命内核四期 G3：纯逻辑住 lib/shaping.js，壳只接线）
+import { countLedgerNew, phaseOfPoints } from './lib/growth.js' // 经历量计量与成长阶段（生命内核四期 G1：纯逻辑住 lib/growth.js，壳只接线）
 import {
   collectActivityRows,
   learnRhythm,
@@ -135,6 +136,9 @@ export const DEFAULTS = {
   maxCatchUpHours: 12,
   /** 饭点窗口关了之后再等几分钟才认定"这顿没吃上"（默认 5，够容心跳间隔和时钟偏差） */
   missedGraceMinutes: 5,
+  /** 经历量账本源（生命内核四期 G1）：指向 dsh-remember 的 memory.json 才启用账本半边计数；
+   *  留空 = 只数 mood-events 的有效情绪事件（起底 + 增量），账本半边关闭 */
+  ledgerFile: '',
   /** 饭钱涨了（他充值/添饭）就当场记一顿加饭，不等饭点 */
   topUpEnabled: true,
   /** 行为提示阈值（WP1）：身体数值越过线就在注入段尾加一句「怎么做」的提示；缺省关不掉——
@@ -819,6 +823,38 @@ export function apply(ctx, baseConfig = {}) {
       }
     } catch (err) {
       log(`重大变故观察出错（不拖心跳）：${String(err?.message ?? err).slice(0, 160)}`)
+    }
+
+    // ⑤.6 生命内核四期 G1：经历量计量（设计稿 §四·1「按真实经历量算，不按挂机天数」）
+    // 两路：①mood-events 增量的有效情绪事件（sprout/praise/insult/sad，与 v2 桥同口径）每条 1 点，
+    // 行游标存 experience.moodLine（起底：首拍全量计入=真实履历起底）；②账本最近 30 天新增（45 分钟
+    // 节流，cfg.ledgerFile 指向 memory.json 才启用）。阶段判定与阈值在 DEFAULTS_V2.growth。
+    // 炸了不拖心跳（与 G3 同分寸）。
+    try {
+      const exp = st.experience && typeof st.experience === 'object'
+        ? { ...st.experience, moodLine: Math.max(0, Math.floor(Number(st.experience.moodLine) || 0)), lastLedgerScanAt: Math.max(0, Math.floor(Number(st.experience.lastLedgerScanAt) || 0)) }
+        : { points: 0, phase: 'growth', ledgerLastAtMs: 0, moodLine: 0, lastLedgerScanAt: 0 }
+      const VALID = new Set(['sprout', 'praise', 'insult', 'sad'])
+      const read = readMoodEvents(moodFile, exp.moodLine)
+      if (!read.blocked) {
+        let inc = 0
+        for (const ev of read.events ?? []) if (VALID.has(String(ev?.kind ?? ''))) inc++
+        exp.points += inc
+        exp.moodLine = read.nextIndex
+      }
+      const scanMin = Number(cfg2.growth?.ledgerScanMinMinutes) > 0 ? Number(cfg2.growth.ledgerScanMinMinutes) : 45
+      if (cfg.ledgerFile && now - exp.lastLedgerScanAt >= scanMin * 60 * 1000) {
+        const mem = readJsonSafe(cfg.ledgerFile, null)
+        const nodes = mem && Array.isArray(mem.nodes) ? mem.nodes : []
+        exp.points += countLedgerNew(nodes, { sinceMs: exp.lastLedgerScanAt, nowMs: now, windowDays: cfg2.growth?.windowDays })
+        exp.lastLedgerScanAt = now
+      }
+      const beforePhase = exp.phase
+      exp.phase = phaseOfPoints(exp.points, cfg2.growth)
+      st.experience = exp
+      if (beforePhase !== exp.phase) log(`成长阶段：${beforePhase} → ${exp.phase}（经历量 ${exp.points} 点）`)
+    } catch (err) {
+      log(`经历量计量出错（不拖心跳）：${String(err?.message ?? err).slice(0, 160)}`)
     }
 
     // ⑥ 状态生长句/事件句 → body-events.jsonl（append-only；v1 fast.js 原样，

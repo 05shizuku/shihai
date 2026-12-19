@@ -533,12 +533,15 @@ function plasticityOfCore(phase, growth) {
 
 /** 四期新状态面入读兜底（G1–G3）：旧 v2 盘上状态没有这些键 → 走默认；带了坏形 → 整键回默认 */
 function normExperience(raw, dflt) {
-  const d = dflt && typeof dflt === 'object' ? dflt : { points: 0, phase: 'growth', ledgerLastAtMs: 0 }
+  const d = dflt && typeof dflt === 'object' ? dflt : { points: 0, phase: 'growth', ledgerLastAtMs: 0, moodLine: 0, lastLedgerScanAt: 0 }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...d }
   const points = Math.max(0, Math.floor(Number(raw.points) || 0))
   const phase = ['growth', 'transition', 'settled'].includes(raw.phase) ? raw.phase : 'growth'
   const at = Number(raw.ledgerLastAtMs)
-  return { points, phase, ledgerLastAtMs: Number.isFinite(at) && at > 0 ? at : 0 }
+  // G1 接线（2026-12-19 补）：moodLine=经验计数用的 mood-events 行游标；lastLedgerScanAt=账本扫描节流戳
+  const moodLine = Math.max(0, Math.floor(Number(raw.moodLine) || 0))
+  const lastLedgerScanAt = Math.max(0, Math.floor(Number(raw.lastLedgerScanAt) || 0))
+  return { points, phase, ledgerLastAtMs: Number.isFinite(at) && at > 0 ? at : 0, moodLine, lastLedgerScanAt }
 }
 
 function normChBase(raw) {
@@ -1259,15 +1262,53 @@ export function tick(prevState, input) {
     }
 
     // 情绪 7 通道：向各自常态基线一阶指数回落（半存期照配置；无噪声、不碰 seq）
+    // G2（生命内核四期，2026-12-19 接线）：生效基线 = 漂移位 chBase[k] 优先、出厂默认兜底；
+    // 每拍把通道读数采进 72h 漂移窗（chWin，有界 512）；72h 均值持续偏离出厂基线 >15 →
+    // chBase 朝均值方向挪（每拍最多 0.05 × 可塑性，clamp 在出厂 ±20 的护栏内）——
+    // 「性格被经历慢慢磨」的机制本体，速率由成长阶段的可塑性调制。
     if (emotionOn) {
+      const growthCfg = cfg.growth && typeof cfg.growth === 'object' ? cfg.growth : {}
+      const plasticity = plasticityOfCore(s.experience?.phase ?? 'growth', growthCfg)
       for (const k of EMOTION_CHANNELS) {
         const c = emoCfg.channels && typeof emoCfg.channels === 'object' ? emoCfg.channels[k] : null
         const bRaw = Number(c?.baseline)
-        const b = Number.isFinite(bRaw) ? clamp(bRaw, 0, 100) : EMOTION_CHANNEL_DEFAULTS[k]
+        const factoryB = Number.isFinite(bRaw) ? clamp(bRaw, 0, 100) : EMOTION_CHANNEL_DEFAULTS[k]
+        const chB = Number(s.chBase?.[k])
+        const b = Number.isFinite(chB) ? clamp(chB, 0, 100) : factoryB
         const hlRaw = Number(c?.halfLifeMin)
         const hl = Number.isFinite(hlRaw) && hlRaw > 0 ? hlRaw : 60
         const decayed = b + (s.channels[k] - b) * Math.pow(2, -dtMin / hl)
         s.channels[k] = clamp(decayed, 0, 100)
+        // G2 采样：读数进漂移窗（push 尾插，512 上限由切片兜住）
+        if (!s.chWin || typeof s.chWin !== 'object') s.chWin = {}
+        if (!Array.isArray(s.chWin[k])) s.chWin[k] = []
+        s.chWin[k].push({ t: Math.floor(nowMs), v: s.channels[k] })
+        if (s.chWin[k].length > 512) s.chWin[k] = s.chWin[k].slice(-512)
+        // G2 漂移：72h 均值 vs 出厂基线，偏 >15 才动；每拍最多 0.05 × 可塑性。
+        // 从尾部倒序累加（新样本权重高、超窗即停——不再全量 filter，长模拟不掉速）
+        if (!s.chBase || typeof s.chBase !== 'object') s.chBase = {}
+        if (!Number.isFinite(chB)) s.chBase[k] = factoryB
+        const hist = s.chWin[k]
+        if (hist.length >= 6) {
+          const cutoff = nowMs - 72 * 60 * 60 * 1000
+          let sum = 0
+          let n = 0
+          for (let i = hist.length - 1; i >= 0; i--) {
+            const e = hist[i]
+            if (!e || nowMs - e.t > cutoff) break
+            sum += e.v
+            n++
+          }
+          if (n >= 6) {
+            const avg = sum / n
+            if (Math.abs(avg - factoryB) > 15) {
+              const step = 0.05 * plasticity * (avg > factoryB ? 1 : -1)
+              const lo = clamp(factoryB - 20, 0, 100)
+              const hi = clamp(factoryB + 20, 0, 100)
+              s.chBase[k] = clamp(s.chBase[k] + step, lo, hi)
+            }
+          }
+        }
       }
     }
 
