@@ -51,6 +51,9 @@ import { saveNodes } from '../../core/protocol/book.js'
 // 预告的关心（像真人陪伴改造之四，G1）：她的日子写面单实现（读侧在 lib/anticipate.js，
 // 渲染在 commands/status.mjs——写读各一个口，先例 = adjudication 的账分开写）
 import { appendHerEvent } from '../lib/anticipate.js'
+// 写前翻旧（生命内核二期「多年前的子弹正中眉心」）：新账与旧账「像不像同一件事」的尺
+// 单实现住 lib/relate.js（宁松勿严：误挂无害，漏挂才是损失）
+import { relateToOld } from '../lib/relate.js'
 // R5 批 P②-B（权限门 P0② 契约 6，施工稿 §2.1/§1.3）：写侧剥标签——常量与剥函数单实现住
 // core/protocol/trust.js，此处只 import 函数与常量、不自写文案（契约 1 的 grep 钉管住未来）。
 import { MEMORY_NOTE, PROMPT_UNTRUSTED_NOTE, stripUntrusted } from '../../core/protocol/trust.js'
@@ -564,6 +567,14 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
   } else {
     node.verificationStatus = vsIn || 'unchecked'
   }
+  // 生命内核二期（子弹与红线）：status ——「这事翻篇了吗」。resolved=已闭环（链条尾
+  // recall 标「已闭环」）、open=还没完（埋下的子弹）；不填=中性（旧行为逐字不变）。
+  // 非法值不挡记账：出声、忽略、按中性落账（与 verification_status 非法回落同款分寸）。
+  const stIn = String(args?.status ?? '').trim()
+  if (stIn) {
+    if (stIn === 'open' || stIn === 'resolved') node.status = stIn
+    else log(`status 非法（${stIn}，只认 open|resolved）——忽略，按中性落账`)
+  }
     // 自我层：同槽位写新值 → 旧的退下（不删，翻得到，只是不再自称）。
     // 挂了锚的槽例外（anchor 门）：锚在位时不被没挂锚的新值顶掉；
     // 挂锚必须答三年问；换锚要 replace_anchor（先让她点头，这是规矩不是开关）。
@@ -703,6 +714,28 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     } catch {
       /* 折不出情绪就不染，别挡住记账 */
     }
+    // 写前翻旧（生命内核二期：「多年前的子弹正中眉心」）：落账前翻一眼旧本子——新写的
+    // 这句跟哪条旧账讲的是同一件事（近重复/关键词重合≥2/同一稀有事件词，尺在 lib/relate.js），
+    // 就把新条 refs 指过去。只拉新线：旧账一字不动、也不 touch（「被引用」的热度只记我
+    // 主动的引用，机器牵的线不算）；宁松勿严——误挂无害，漏挂才是损失。翻不动不挡记账。
+    let autoRefIds = []
+    try {
+      if (text && book.nodes.length) {
+        const rel = relateToOld({
+          text,
+          nodes: book.nodes,
+          excludeIds: [node.id, ...(Array.isArray(node.refs) ? node.refs : [])],
+        })
+        if (rel.length) {
+          node.refs = [...new Set([...(node.refs ?? []), ...rel.map((r) => r.node.id)])].slice(0, 8)
+          autoRefIds = rel.map((r) => r.node.id)
+          log(`写前翻旧：${node.id} 与旧账 ${autoRefIds.join('、')} 像是同一件事，自动挂了 refs`)
+        }
+      }
+    } catch {
+      /* 尺坏了不挡记账 */
+    }
+    const autoRefSet = new Set(autoRefIds)
     // 原话层的失败维持「log 不炸」（批 A2）——但要出声：节点记上了、
     // 溯源缺一行，回执的 notes 里要提，不许装没发生。
     let lineWriteFailed = false
@@ -733,6 +766,9 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
         private: Boolean(node.private),
         tags: node.tags,
         refs: node.refs,
+        // 生命内核二期：翻篇章（open/resolved，写时参数——照 anchor/tags 的镜像先例）；
+        // 旧行没有这字段 = 中性。undefined 经 JSON 序列化自然掉键。
+        status: node.status,
         contexts: node.contexts,
         sessionId: ctx.sessionId,
         cwd: ctx.cwd,
@@ -747,6 +783,7 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     const refNotes = []
     for (const rid of (node.refs ?? []).map((r) => String(r ?? '').trim()).filter(Boolean)) {
       if (rid === node.id) continue
+      if (autoRefSet.has(rid)) continue // 机器牵的线不算「被引用」——热度只记我主动的引用（写前翻旧分寸）
       const old = findNode(rid)
       if (!old || old.sealed) continue
       const touched = touchNode(old, `被 ${node.id} 引用`, t)
@@ -797,6 +834,10 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     }
     if (refNotes.length) {
       notes.push(`${refNotes.join('、')} 被这条引用，记了一笔「被引用」（它们此刻更热一点）`)
+    }
+    // 写前翻旧（生命内核二期）：机器发现的新旧关联要出声——不声不响挂线等于没挂（饭桶一条）
+    if (autoRefIds.length) {
+      notes.push(`发现可能相关的旧账 ${autoRefIds.join('、')}，已自动挂 refs（新条指旧条；旧账一字没动）`)
     }
     if (node.kind === 'habit') {
       notes.push(`第 1 次：还只是一条普通记忆；同一个情境再写一次就是第 2 次（习惯成立），第 3 次起走快通路`)

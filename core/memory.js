@@ -495,6 +495,16 @@ export function makeNode(input = {}, now = Date.now()) {
       node.verificationEvidence = src.verificationEvidence.map(String).slice(0, 5)
     }
   }
+  /**
+   * 生命内核二期（子弹与红线，2026-12-19）：status ——「这事翻篇了吗」。
+   *   resolved = 已闭环（旧事有了结局、心结解开——链条尾 recall 标「已闭环」）；
+   *   open     = 还没完（埋下的子弹，等着后续）；
+   *   无字段    = 中性（旧行为逐字不变——不是所有事都需要状态章）。
+   * 照 origin/verificationStatus 的白名单透传模式：值域外不上键（盘上旧行零变化，
+   * 加载路径经此保真，重启+saveNodes 不洗掉）。只增不改：status 只在新写时落，
+   * 没有改旧条状态的操作。
+   */
+  if (src.status === 'open' || src.status === 'resolved') node.status = src.status
   return node
 }
 
