@@ -390,6 +390,26 @@ export const DEFAULTS_V2 = {
     },
   },
   /**
+   * 经历量与成长阶段（生命内核四期 G1，2026-12-19 任务书）：
+   *   points = 累计「真实经历量」——mood-events 有效情绪事件（sprout/praise/insult/sad，
+   *   comment/静默/未知 kind 不算）每条 1 点 + dsh-remember 账本最近 windowDays 天新增节点
+   *   每条 1 点（不按挂机天数）。阶段判定：
+   *     points < transitionMin(300)     → growth 成长期（可塑性 1.0）
+   *     300 ≤ points < settledMin(1500) → transition 过渡期（0.5）
+   *     points ≥ settledMin(1500)       → settled 定型期（0.1）
+   *   ★ 300/1500 是初始拍板可调值：先按「日常聊天节奏下成长期约数周、定型期月余」的量级拍的，
+   *   真跑一段后按她的实际节奏再校（任务书原文「数值写注释说明是初始拍板可调」）。
+   *   ledgerScanMinMinutes = 账本扫描节流（IO 每 45 分钟一次；计数纯逻辑住 lib/growth.mjs，
+   *   核内 twin 三行对表钉在 test/growth.test.mjs）。plasticity = G2 基线漂移速率乘数（见下）。
+   */
+  growth: {
+    transitionMin: 300,
+    settledMin: 1500,
+    windowDays: 30,
+    ledgerScanMinMinutes: 45,
+    plasticity: { growth: 1, transition: 0.5, settled: 0.1 },
+  },
+  /**
    * 注意门控 v1（生命内核三期，2026-12-19，设计稿 §三·2「喂给大脑时……同时联动注意门控」）：
    * 7 通道读数 → 一句「回复倾向」人话的规则表——只提示不闸（说不说、何时说，仍由当轮的
    * 我自己判断；绝不拦截/改写/延迟）。表本体与判定单实现住 lib/gate.js（gateReplyLine/
@@ -492,6 +512,68 @@ function mergeCfg(cfg) {
 
 // ────────────────────────────── 状态（v2 形状 + v1 兼容入读） ──────────────────────────────
 
+// ── 经历量与可塑性（生命内核四期 G1/G2 · 核内 twin）──
+// 单实现住 lib/growth.mjs（壳侧/测试）；核内零 import（C0-8）的代价是 twin——
+// 对表钉在 test/growth.test.mjs，阈值本体只住 DEFAULTS_V2.growth 一处，改就两边一起改。
+
+function phaseOfPointsCore(points, growth) {
+  const g = growth && typeof growth === 'object' ? growth : {}
+  const tMin = Number.isFinite(Number(g.transitionMin)) ? Number(g.transitionMin) : 300
+  const sMin = Number.isFinite(Number(g.settledMin)) ? Number(g.settledMin) : 1500
+  const p = Math.max(0, Math.floor(Number(points) || 0))
+  return p >= sMin ? 'settled' : p >= tMin ? 'transition' : 'growth'
+}
+
+function plasticityOfCore(phase, growth) {
+  const g = growth && typeof growth === 'object' && growth.plasticity && typeof growth.plasticity === 'object' ? growth.plasticity : {}
+  const v = Number(g[phase])
+  if (Number.isFinite(v) && v >= 0) return v
+  return phase === 'transition' ? 0.5 : phase === 'settled' ? 0.1 : 1
+}
+
+/** 四期新状态面入读兜底（G1–G3）：旧 v2 盘上状态没有这些键 → 走默认；带了坏形 → 整键回默认 */
+function normExperience(raw, dflt) {
+  const d = dflt && typeof dflt === 'object' ? dflt : { points: 0, phase: 'growth', ledgerLastAtMs: 0 }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...d }
+  const points = Math.max(0, Math.floor(Number(raw.points) || 0))
+  const phase = ['growth', 'transition', 'settled'].includes(raw.phase) ? raw.phase : 'growth'
+  const at = Number(raw.ledgerLastAtMs)
+  return { points, phase, ledgerLastAtMs: Number.isFinite(at) && at > 0 ? at : 0 }
+}
+
+function normChBase(raw) {
+  const out = {}
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const k of EMOTION_CHANNELS) {
+      const v = Number(raw[k])
+      if (Number.isFinite(v)) out[k] = clamp(v, 0, 100)
+    }
+  }
+  return out
+}
+
+function normChWin(raw) {
+  const out = {}
+  for (const k of EMOTION_CHANNELS) out[k] = []
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const k of EMOTION_CHANNELS) {
+      const arr = Array.isArray(raw[k]) ? raw[k] : []
+      out[k] = arr
+        .map((e) => ({ t: Math.floor(Number(e && e.t)), v: Number(e && e.v) }))
+        .filter((e) => Number.isFinite(e.t) && e.t > 0 && Number.isFinite(e.v))
+        .slice(-512) // 有界：72h 窗 × 采样节流后远小于此，512 是防呆上限
+    }
+  }
+  return out
+}
+
+function normShape(raw) {
+  const empty = { pending: [], watch: [], bigShots: [] }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return empty
+  const arr = (v, cap) => (Array.isArray(v) ? v.filter((e) => e && typeof e === 'object').slice(-cap) : [])
+  return { pending: arr(raw.pending, 16), watch: arr(raw.watch, 16), bigShots: arr(raw.bigShots, 128) }
+}
+
 export function defaultStateV2(nowMs = 0) {
   return {
     v: 2,
@@ -538,6 +620,11 @@ export function defaultStateV2(nowMs = 0) {
     lastTopUp: null,
     lastMeal: null,
     lastMoodEvent: null,
+    // 生命内核四期（G1–G3）状态面：
+    experience: { points: 0, phase: 'growth', ledgerLastAtMs: 0 }, // 经历量：累计点数与成长阶段（G1）
+    chBase: {}, // 基线漂移：各通道当前有效基线（G2；缺 = 用 cfg 常态基线）
+    chWin: {}, // 基线漂移窗：各通道读数采样环（G2；72h 有界）
+    shape: { pending: [], watch: [], bigShots: [] }, // 重大变故台账（G3）：pending=待结算（冷静期）/ watch=破极观察 / bigShots=14 天大冲击环
   }
 }
 
@@ -546,7 +633,15 @@ function normalizeState(prev, nowMs) {
   const base = defaultStateV2(nowMs)
   if (!prev || typeof prev !== 'object') return base
   const p = JSON.parse(JSON.stringify(prev))
-  if (Number(p.v) === 2) return { ...base, ...p, channels: normalizeChannels(p.channels) }
+  if (Number(p.v) === 2) {
+    const out = { ...base, ...p, channels: normalizeChannels(p.channels) }
+    // 四期新状态面（G1–G3）兜底：旧盘上 v2 状态缺键走默认、坏形整键回默认（不炸不猜）
+    out.experience = normExperience(p.experience, base.experience)
+    out.chBase = normChBase(p.chBase)
+    out.chWin = normChWin(p.chWin)
+    out.shape = normShape(p.shape)
+    return out
+  }
   let atMs = Number(p.atMs)
   if (!Number.isFinite(atMs) || atMs <= 0) atMs = Number(p.lastTickMs)
   if (!Number.isFinite(atMs) || atMs <= 0) atMs = nowMs
@@ -1514,5 +1609,10 @@ export function migrateStateV1toV2(v1State, nowMs, daySeed) {
     lastTopUp: convTopUp(v1State.lastTopUp),
     lastMeal: convMeal(v1State.lastMeal),
     lastMoodEvent: convMoodEvent(v1State.lastMoodEvent),
+    // 生命内核四期（G1–G3）状态面：迁移零跳变——与 defaultStateV2 同默认（M-3 钉要求逐字段对齐）
+    experience: { points: 0, phase: 'growth', ledgerLastAtMs: 0 },
+    chBase: {},
+    chWin: {},
+    shape: { pending: [], watch: [], bigShots: [] },
   }
 }
