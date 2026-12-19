@@ -53,6 +53,7 @@ import {
 import { mergeEventsByTime, readSproutEvents, resolveV2Switch } from './lib/v2-events.mjs'
 import { planLocalEvents } from './lib/v2-wiring.mjs'
 import { rowsFromUtterances } from './lib/v2-vocab.mjs'
+import { observeShocks, settleCheck } from './lib/shaping.js' // 重大变故与冷静期（生命内核四期 G3：纯逻辑住 lib/shaping.js，壳只接线）
 import {
   collectActivityRows,
   learnRhythm,
@@ -791,13 +792,34 @@ export function apply(ctx, baseConfig = {}) {
     for (const line of plan.logs) log(line)
 
     // ⑤ 核单拍：状态全部由核结算（壳不碰驱动轴）
+    const mergedEvents = mergeEventsByTime([got.events, plan.events])
     const r = tickV2Core(st, {
       nowMs: now,
-      events: mergeEventsByTime([got.events, plan.events]),
+      events: mergedEvents,
       cfg: cfg2,
       tzOffsetMinutes: tzMin,
     })
     st = r.state
+
+    // ⑤.5 生命内核四期 G3：重大变故观察与冷静期结算（设计稿 §四·2；纯逻辑住 lib/shaping.js）
+    // 情绪事件逐条过 observeShocks（大冲击环/破极观察档案/条件②柱子三撞），心跳挂 settleCheck
+    // （条件①破极判定 + 冷静期结算）。触发即记账不动本性——结算要等冷静期到点且情绪回落。
+    // 炸了不拖心跳（与作息采集同分寸），任何一步失败只记一行。
+    try {
+      if (cfg2.emotion?.enabled !== false) {
+        for (const ev of mergedEvents) {
+          const obs = observeShocks(st, ev, now, cfg2.emotion?.eventShocks)
+          st = obs.state
+          for (const ch of obs.watchAdded) log(`破极观察：${ch} 这一撞打得很深，先记着看它散不散得开`)
+          for (const tr of obs.triggered) log(`重大变故：${tr.channel} 的柱子被反复撞碎，进冷静期`)
+        }
+        const sc = settleCheck(st, now, cfg2.emotion?.channels)
+        st = sc.state
+        for (const line of sc.logs) log(line)
+      }
+    } catch (err) {
+      log(`重大变故观察出错（不拖心跳）：${String(err?.message ?? err).slice(0, 160)}`)
+    }
 
     // ⑥ 状态生长句/事件句 → body-events.jsonl（append-only；v1 fast.js 原样，
     //    kind='state' 不扩 v1 FAST_KINDS——remember 侧未知 kind→'other' 不折情绪，C0-5）
