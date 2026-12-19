@@ -218,6 +218,34 @@ const FEAT_SALT = { appetite: 11, resilience: 13, sociability: 17, sensitivity: 
 const SALT_EVENT = 7 // §6 事件冲击量程抽签
 const SALT_VOCAB = 9 // §7 选句抽签
 
+// ────────────────────────────── 情绪 7 通道（生命内核一期，2026-12-19） ──────────────────────────────
+// 设计稿 knowledge/life-kernel-design.md §三：6 个新通道（0–100 连续值）＋既有 energy = 7 通道。
+// 与五驱力并行：不替换 mood/anger/sadness，旧驱力保持原样（兼容层）；通道只做「调色盘」的
+// 连续底色，事件给增量、时间向各自基线回落（一阶指数，半存期照设计稿快慢档：去甲最快、
+// 多巴胺快、皮质醇/内啡肽中速、血清素慢、催产素很慢）。全程无随机、不消费 seq——
+// 既有四元组重放与五驱力逐位不变。注意门控本期只留伏笔：通道值落 state 供将来消费，
+// 核内不用它做任何决策。中英文映射与翻译在 lib/emotion-palette.mjs（渲染侧）。
+export const EMOTION_CHANNELS = ['dopamine', 'norepinephrine', 'cortisol', 'endorphin', 'serotonin', 'oxytocin']
+export const EMOTION_CHANNEL_DEFAULTS = {
+  dopamine: 45, // 多巴胺 · 兴致/期待/好奇 · 快变快退 · 半存期 25 分钟
+  norepinephrine: 30, // 去甲肾上腺素 · 提神/激动/专注 · 最快 · 半存期 8 分钟
+  cortisol: 20, // 皮质醇 · 压力/烦躁/委屈 · 中速 · 半存期 90 分钟
+  endorphin: 35, // 内啡肽 · 释怀/舒坦 · 中速 · 半存期 50 分钟
+  serotonin: 55, // 血清素 · 情绪底盘/安全/笃定 · 慢 · 半存期 18 小时
+  oxytocin: 30, // 催产素 · 亲近/信任/依恋 · 很慢 · 半存期 72 小时
+}
+
+/** 通道入读归一：缺字段/坏值兜默认基线，超界 clamp 到 0–100（v1 旧状态无 channels 也走这里） */
+function normalizeChannels(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const out = {}
+  for (const k of EMOTION_CHANNELS) {
+    const v = Number(r[k])
+    out[k] = r[k] != null && Number.isFinite(v) ? clamp(v, 0, 100) : EMOTION_CHANNEL_DEFAULTS[k]
+  }
+  return out
+}
+
 // ────────────────────────────── 昼夜基线（PCHIP 单调三次插值） ──────────────────────────────
 
 function pchipTangents(xs, ys) {
@@ -321,6 +349,46 @@ export const DEFAULTS_V2 = {
   },
   anger: { theta: 0.55, accelDiv: 60, sigma: 1.2 }, // 高值加速 θ_eff=θ×(1+X/60)
   sadness: { theta: 0.28, accelDiv: 80, sigma: 0.9 }, // 高值加速 θ_eff=θ×(1+X/80)
+  /**
+   * 情绪 7 通道调色盘（生命内核一期，2026-12-19，设计稿 §三）：
+   *   channels —— 每个通道的常态基线 baseline（0–100）与回落半存期 halfLifeMin（偏离基线后
+   *     向基线指数回落，半存期越短越快消）。
+   *   eventShocks —— 外在事件（mood-events 归一形状）→ 通道增量映射；增量加到通道当前值上
+   *     （clamp 0–100），不乘五驱力增益、不抽签（确定性）。sprout 按 dominant 再细分，增量
+   *     随 level（0–1）缩放。
+   *   enabled=false 时事件不加、时间不回落，通道保持原值（向后兼容/测试对照）。
+   *   注意门控本期只留伏笔：通道值落 state 供将来消费，核内不做门控决策。
+   */
+  emotion: {
+    enabled: true,
+    channels: {
+      dopamine: { baseline: 45, halfLifeMin: 25 },
+      norepinephrine: { baseline: 30, halfLifeMin: 8 },
+      cortisol: { baseline: 20, halfLifeMin: 90 },
+      endorphin: { baseline: 35, halfLifeMin: 50 },
+      serotonin: { baseline: 55, halfLifeMin: 1080 },
+      oxytocin: { baseline: 30, halfLifeMin: 4320 },
+    },
+    eventShocks: {
+      praise: { dopamine: 12, oxytocin: 6, cortisol: -4 },
+      insult: { norepinephrine: 14, cortisol: 10, serotonin: -5, dopamine: -4 },
+      sad: { cortisol: 10, serotonin: -6, dopamine: -4 },
+      meal: { endorphin: 8, serotonin: 4, cortisol: -3 },
+      topup: { endorphin: 5, serotonin: 2, oxytocin: 2, cortisol: -2 },
+      missed: { cortisol: 6, serotonin: -3, dopamine: -2 },
+      silence: { cortisol: 4, serotonin: -4, oxytocin: -3 },
+      hungerEdge: { cortisol: 4, norepinephrine: 2 },
+      sprout: {
+        warm: { oxytocin: 6, dopamine: 4, cortisol: -3 },
+        pleased: { dopamine: 8, endorphin: 5, cortisol: -2 },
+        curious: { dopamine: 8, norepinephrine: 4 },
+        tense: { norepinephrine: 8, cortisol: 6 },
+        down: { serotonin: -5, cortisol: 4, dopamine: -3 },
+        restless: { norepinephrine: 8, cortisol: 4 },
+        lonely: { oxytocin: -4, cortisol: 5, serotonin: -4 },
+      },
+    },
+  },
   night: { enabled: true, fromHour: 23, toHour: 1, mul: 1.2 }, // Q8 拍板 A
   stateGain: {
     hungerThr: 60,
@@ -423,6 +491,8 @@ export function defaultStateV2(nowMs = 0) {
     mood: 0,
     anger: 0,
     sadness: 0,
+    // 情绪 7 通道（生命内核一期）：6 个新通道，＋既有 energy = 7 个 0–100 连续量
+    channels: { ...EMOTION_CHANNEL_DEFAULTS },
     dayMoodEventSum: 0,
     mealsEaten: [],
     missedCountToday: 0,
@@ -460,7 +530,7 @@ function normalizeState(prev, nowMs) {
   const base = defaultStateV2(nowMs)
   if (!prev || typeof prev !== 'object') return base
   const p = JSON.parse(JSON.stringify(prev))
-  if (Number(p.v) === 2) return { ...base, ...p }
+  if (Number(p.v) === 2) return { ...base, ...p, channels: normalizeChannels(p.channels) }
   let atMs = Number(p.atMs)
   if (!Number.isFinite(atMs) || atMs <= 0) atMs = Number(p.lastTickMs)
   if (!Number.isFinite(atMs) || atMs <= 0) atMs = nowMs
@@ -481,6 +551,7 @@ function normalizeState(prev, nowMs) {
     mood: clamp(Number.isFinite(moodNum) ? moodNum : 0, -100, 100),
     anger: clamp(p.anger, 0, 100),
     sadness: clamp(p.sadness, 0, 100),
+    channels: normalizeChannels(p.channels),
   }
 }
 
@@ -769,6 +840,20 @@ export function tick(prevState, input) {
     }
   }
 
+  // —— 情绪 7 通道：事件增量（确定性、无抽签；mul 供 sprout.level 这种 0–1 强度缩放）
+  const emoCfg = cfg.emotion && typeof cfg.emotion === 'object' ? cfg.emotion : {}
+  const emotionOn = emoCfg.enabled !== false
+  const channelShock = (map, mul = 1) => {
+    if (!emotionOn || !map || typeof map !== 'object') return
+    const m = Number.isFinite(Number(mul)) ? Number(mul) : 1
+    if (m <= 0) return
+    for (const k of EMOTION_CHANNELS) {
+      const raw = Number(map[k])
+      if (!Number.isFinite(raw) || raw === 0) continue
+      s.channels[k] = clamp(s.channels[k] + raw * m, 0, 100)
+    }
+  }
+
   // —— 词汇输出（节流三层：全局日帽 / 桶帽+冷却 / 24h 不复用，§7.3）
   const pruneRecent = () => {
     const cutoff = nowMs - cfg.vocab.textCooldownH * HOUR_MS
@@ -828,6 +913,7 @@ export function tick(prevState, input) {
         twoStage('sadness', cfg.shocks.meal.calmSadness, 'meal')
       }
       moodDelta(Number(tier.mood) || 0, {})
+      channelShock(emoCfg.eventShocks?.meal)
       if (ev.id) {
         const key = `${civ.dayKey}:${ev.id}`
         if (!s.mealsEaten.includes(key)) s.mealsEaten.push(key)
@@ -853,6 +939,7 @@ export function tick(prevState, input) {
         twoStage('anger', cfg.shocks.topup.calmAnger, 'topup')
         twoStage('sadness', -Math.round(tier.mood / 2), 'topup')
         moodDelta(tier.mood, {})
+        channelShock(emoCfg.eventShocks?.topup)
         s.topUpCount = (Number(s.topUpCount) || 0) + 1
         s.lastTopUp = { atMs: nowMs, amount, fill: tier.fill, mood: tier.mood, tierLabel: tier.label }
         s.lastMeal = { atMs: nowMs, id: 'topup', label: '加饭', tier: 'topup', fill: tier.fill }
@@ -868,6 +955,7 @@ export function tick(prevState, input) {
       twoStage('anger', drawn_a / traits.resilience, 'missed') // ÷resilience（§4.1 负向冲击）
       twoStage('sadness', drawn_s / traits.resilience, 'missed')
       moodDelta(-6, { resilience: true })
+      channelShock(emoCfg.eventShocks?.missed)
       s.missedCountToday += labels.length
       s.lastMissedAtMs = nowMs
       s.lastNegativeEventAtMs = nowMs
@@ -881,6 +969,7 @@ export function tick(prevState, input) {
       // R1C-17 同族（幻影防）：level 缺失/为 0 的行一个标量都不动、lastMoodEvent 不置位
       if (base && level > 0) {
         moodDelta(base * level, { sensitivity: true })
+        channelShock(emoCfg.eventShocks?.sprout?.[dominant], level)
         if (base < 0) s.lastNegativeEventAtMs = nowMs
         s.lastMoodEvent = { atMs: nowMs, kind: 'sprout', reason: SPROUT_TEXT[dominant] || '心头一动', from: 'dsh-remember' }
       }
@@ -910,17 +999,20 @@ export function tick(prevState, input) {
       moodDelta(cfg.shocks.praise.mood, { sensitivity: true })
       twoStage('anger', cfg.shocks.praise.anger * posMul(true), 'praise')
       twoStage('sadness', cfg.shocks.praise.sadness * posMul(true), 'praise')
+      channelShock(emoCfg.eventShocks?.praise)
       continue
     }
     if (t === 'insult') {
       moodDelta(cfg.shocks.insult.mood, { resilience: true })
       twoStage('anger', (cfg.shocks.insult.anger / traits.resilience) * negMul(false), 'insult')
+      channelShock(emoCfg.eventShocks?.insult)
       s.lastNegativeEventAtMs = nowMs
       continue
     }
     if (t === 'sad') {
       moodDelta(cfg.shocks.sadEvent.mood, { resilience: true })
       twoStage('sadness', (cfg.shocks.sadEvent.sadness / traits.resilience) * negMul(false), 'sad')
+      channelShock(emoCfg.eventShocks?.sad)
       s.lastNegativeEventAtMs = nowMs
       continue
     }
@@ -931,6 +1023,7 @@ export function tick(prevState, input) {
       const drawn_m = drawRange(cfg.silence.moodMin, cfg.silence.moodMax, SALT_EVENT)
       twoStage('sadness', (drawn_s / traits.resilience) * (inNight ? cfg.night.mul : 1), 'silence')
       moodDelta(-drawn_m, { resilience: true })
+      channelShock(emoCfg.eventShocks?.silence)
       s.silenceCountToday++
       s.lastSilenceAtMs = nowMs
       s.lastNegativeEventAtMs = nowMs
@@ -1054,6 +1147,19 @@ export function tick(prevState, input) {
       s.sadness = clamp(s.sadness + thEff * (Bs - s.sadness) * dtH + cfg.sadness.sigma * sqrtDt * xi, 0, 100)
     }
 
+    // 情绪 7 通道：向各自常态基线一阶指数回落（半存期照配置；无噪声、不碰 seq）
+    if (emotionOn) {
+      for (const k of EMOTION_CHANNELS) {
+        const c = emoCfg.channels && typeof emoCfg.channels === 'object' ? emoCfg.channels[k] : null
+        const bRaw = Number(c?.baseline)
+        const b = Number.isFinite(bRaw) ? clamp(bRaw, 0, 100) : EMOTION_CHANNEL_DEFAULTS[k]
+        const hlRaw = Number(c?.halfLifeMin)
+        const hl = Number.isFinite(hlRaw) && hlRaw > 0 ? hlRaw : 60
+        const decayed = b + (s.channels[k] - b) * Math.pow(2, -dtMin / hl)
+        s.channels[k] = clamp(decayed, 0, 100)
+      }
+    }
+
     s.atMs = nowMs
 
     // 采样环（状态句的「阵」「回光」检测用；有界）
@@ -1088,6 +1194,7 @@ export function tick(prevState, input) {
     if (s.missedCountToday > 0) {
       const drawn = drawRange(cfg.shocks.hungerEdge.aMin, cfg.shocks.hungerEdge.aMax, SALT_EVENT)
       twoStage('anger', drawn / traits.resilience, 'hungerEdge')
+      channelShock(emoCfg.eventShocks?.hungerEdge)
       s.armedHunger75 = false
     }
   } else if (s.hunger < cfg.shocks.hungerEdge.rearmBelow) {
@@ -1155,6 +1262,7 @@ export function tick(prevState, input) {
   s.anger = clamp(s.anger, 0, 100)
   s.sadness = clamp(s.sadness, 0, 100)
   s.mood = clamp(s.mood, -100, 100)
+  s.channels = normalizeChannels(s.channels)
 
   return { state: s, utterances, shocks }
 }
@@ -1360,6 +1468,7 @@ export function migrateStateV1toV2(v1State, nowMs, daySeed) {
     mood, // 显示读数与弹簧同值（echo 全零），迁移瞬间读数逐位不变
     anger,
     sadness,
+    channels: { ...EMOTION_CHANNEL_DEFAULTS }, // 情绪 7 通道：迁移从常态基线起（不虚报 v1 时代没有的底色）
     dayMoodEventSum: 0,
     mealsEaten: Array.isArray(v1State.mealsToday)
       ? v1State.mealsToday.filter((k) => typeof k === 'string' && k).slice(-64)
