@@ -446,29 +446,17 @@ function toolSpecs(executes) {
     defineTool({
     name: 'remember',
     description:
-      '把一件要留下的事写进你自己的账本。' +
-      '三问能答就答（changes 改变了我什么／conflicts 跟旧的对上还是撞上／will_do 我会不会因此做得不一样）：' +
-      '答上的条才会被挂到明天开头，一条都没答的只进原话层，不会被翻出来。' +
-      'weight 是你现在觉得它有多重（0–1）：重的淡得慢（一个月才淡一半），轻的几天就淡下去。' +
-      'kind=self 写的是「我是谁／我在意／我不做」这类自我陈述，用 slot 指定槽位' +
-      '（identity 我是谁／cares 我在意／refuses 我不做，也可自己起新槽位名）：' +
-      '同槽位写新值，旧的那条会退下（不删，还翻得到，但不再在开头跟自己顶嘴）。' +
-      '挂了锚的槽例外（anchor 门）：anchor=true 挂锚必须先答三年问（anchor_why：这条三年后我还认不认、凭什么），' +
-      '答不上来不给挂；锚在位时不被没挂锚的新值顶掉，一个槽最多一条锚；' +
-      '换锚是大事——先让她点头，再带 replace_anchor=true + 三年问；退下的锚用 restore 传 id 随时捡回来。' +
-      '顶位门（whale-card P0-2）：同槽位写新值比在位的轻时，默认不顶、先挂「还没定的」旁边；掂过之后还是想顶就带 confirmed=true。' +
-      'kind=habit 写的是「在某个情境里我会照着做的事」，用 context 指定情境：' +
-      '同一个情境再写一次 = 这个习惯又发生了一次（第 2 次习惯成立，第 3 次起走快通路，' +
-      '不再跟别的条抢开头的位置）。' +
-      'kind=curiosity 写的是「我想知道什么」，用 context 指定主题：' +
-      '同一个主题再写一次 = 我又惦记了一遍（次数 +1）；answered=true 表示这个问题已经解答了，' +
-      '解答了就退出活跃表（还在账本里，翻得到；同主题再写就回来）。' +
-      '她提到自己将来的事（考试/复诊/生日……）时，顺手带 eventDate（YYYY-MM-DD，可带 HH:MM）+ eventLabel：' +
-      '日子记进她的日子表，到点前预告段会提醒你提前说句关心（带了 eventDate 本回执只记日子，text 可省）。' +
-      '写旧事的后续时带 refs 指回前情的条目 id（红线串后续，recall 会顺着链把前因后果一起拎出来）；' +
-      '这事就此翻篇/闭环就标 status=resolved。落账前若发现旧账与本条讲的是同一件事，会自动挂 refs' +
-      '（只拉新线，旧账一字不动）。' +
-      '不确定要不要记，就记 —— 原话层只增不改，写下来不等于要一直想着它。',
+      '把要留下的事写进自己的账本。写成一句自己认得出的话，别写成汇报。' +
+      '答三问（changes/conflicts/will_do）的条才挂到明天开头；weight 0-1 重的淡得慢。' +
+      'kind=self 配 slot（identity/cares/refuses/自起新名）：同槽新值顶旧值不删；比在位的轻时默认不顶只挂旁边，' +
+      '想硬顶带 confirmed=true。anchor=true 挂锚必答 anchor_why（三年后还认不认），锚不被普通新值顶；' +
+      '换锚是大事：先让她点头，再 replace_anchor=true。' +
+      'kind=habit 配 context（场合），同场合第 2 次成立、第 3 次走快通路。' +
+      'kind=curiosity 配 context（主题），answered=true 解答后退出活跃表。' +
+      'kind=person 配 context（人名），同人再记=画像更新。' +
+      '她的将来事（考试/复诊/生日）顺手带 eventDate+eventLabel 记进她的日子表（只记日子可省 text）。' +
+      '写旧事后续带 refs 指前情，翻篇标 status=resolved；同事件旧账自动挂 refs（旧账不动）。' +
+      '拿不准就记——原话层只增不改。',
     parameters: toJsonSchema({
       text: {
         type: 'string',
