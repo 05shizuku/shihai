@@ -469,10 +469,12 @@ function toolSpecs(executes) {
     parameters: toJsonSchema({
       text: {
         type: 'string',
-        required: false,
+        required: true,
         description:
           '要留下的那件事本身。写成一句你自己认得出的话，不要写成给别人看的汇报。' +
-          '带 eventDate 记她的日子时可以省——只记日子不记账。',
+          '（2026-12-19 改为必填：原 optional 导致调用方系统性漏掉 text 参数——参数名太普通，' +
+          '在 40+ 参数的 schema 里被生成过程漏掉，连续十次「要记的是空的」。' +
+          '只记日子的场景用 text:"(仅记日子)" 占位。）',
       },
       eventDate: {
         type: 'string',
