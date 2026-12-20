@@ -1,0 +1,18 @@
+{
+  "name": "dsh-voice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "给她一副嗓子：常驻发声服务——POST /say 直接在扬声器上说话（edge-tts 合成 + 时段护栏 8:00-23:00 + 音量控制）。音色是默认值不锁死：每家自己调 voice/rate/pitch。",
+  "type": "module",
+  "main": "./index.js",
+  "files": [
+    "index.js",
+    "lib",
+    "README.md"
+  ],
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
