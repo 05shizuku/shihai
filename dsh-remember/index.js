@@ -192,7 +192,7 @@ export const name = 'dsh-remember'
  * 2026-10-31 在 dsh-reach 上真机踩过：只写 ['tools'] 时，开机那一刻 webServer
  * 还没起来，safeGet 拿回 null，路由一辈子没挂上（设置页显示「读不到：HTTP 404」）。
  */
-export const inject = ['tools', 'webServer', 'connection']
+export const inject = ['tools', 'webServer', 'connection', 'sessionController']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
@@ -2257,13 +2257,17 @@ export function apply(ctx, baseConfig = {}) {
    * 开机前就抄过的旧事件不算（baseline 就是启动时的副本）；
    * 没递进去不算醒过（下一拍再试）；每一拍都不许抛。
    */
+  let wakeScMissingLogged = false
   async function wakeBeat(now = Date.now()) {
     if (instanceYielded()) return
     wakeState.beats += 1
     const cfg = getCfg()
     if (!cfg.enabled || cfg.wakeEnabled === false || cfg.fastEnabled === false) return
     const sc = safeGet('sessionController')
-    if (!sc || typeof sc.prompt !== 'function') return
+    if (!sc || typeof sc.prompt !== 'function') {
+      if (!wakeScMissingLogged) { wakeScMissingLogged = true; log('叫醒链待机：sessionController 拿不到（inject 未声明或宿主没有）——本拍不叫，之后不再重复这条') }
+      return
+    }
     let fresh = []
     try {
       const before = new Set(fastAllEvents(now).map((e) => e.id))

@@ -415,9 +415,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: C.row },
-            h('span', { style: C.sub }, '主动唤醒一天最多（空手＋心事灯一道池）'),
-            h('input', { style: { ...C.input, minWidth: 56 }, type: 'number', value: cur.maxWakePerDay ?? 3, onChange: (ev) => setField('maxWakePerDay', Number(ev.target.value)) }),
-            h('span', { style: C.sub }, '次；心灯冷却'),
+            h('span', { style: C.sub }, '心灯冷却'),
             h('input', { style: { ...C.input, minWidth: 56 }, type: 'number', value: cur.urgeCooldownMinutes ?? 30, onChange: (ev) => setField('urgeCooldownMinutes', Number(ev.target.value)) }),
             h('span', { style: C.sub }, '分钟'),
           ),

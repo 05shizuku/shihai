@@ -20,7 +20,7 @@
  *   · 随时能关：enabled=false 或 设置页那个开关，一句话的事。
  *
  * 代价（写在 README 里，不粉饰）：每叫醒一次 = 一次模型调用 = 一次钱和一段上下文。
- * 所以默认一天最多三次（maxWakePerDay=3，R1C-11 勘正头注），且他刚说过话的九十分钟里不叫。
+ * 次数帽已拆（R11 批 F：maxWakePerDay 不再当闸，只留统计），且他刚说过话的九十分钟里不叫。
  *
  * 零依赖是刻意的：本插件用 `link:` 方式装在 profile 外面，Node 从真实路径往上
  * 找不到 profile 里的包（dsh-body / dsh-fish 同样零依赖）。
@@ -88,7 +88,11 @@ export const name = 'dsh-reach'
  * Cordis 的 inject 让 apply 等到这些服务可用再跑，写进来就不会踩这个时序。
  * sessionController 不写：拿不到只是投递失败，不该挡住插件启动。
  */
-export const inject = ['tools', 'webServer', 'connection']
+/* R14-S1 审查轮：sessionController 显式入 inject（同桥 index.js:67 的活法）——
+ * 旧的 fail-soft（safeGet 拿不到就静默待机）在桌面部署里变成了 42 天的叫醒静默失效：
+ * 插件活着、闸门全过、递送那一步永远拿不到 sc 且一行日志不留。桌面部署此服务永在，
+ * 声明它不挡启动；纯服务壳部署若真没有，卡住的也只是「本来就不能递话的插件」。 */
+export const inject = ['tools', 'webServer', 'connection', 'sessionController']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, 'package.json'), {})
@@ -649,7 +653,15 @@ export function apply(ctx, baseConfig = {}) {
     pendingSections.set(entry.sessionId, pendArr)
     const live = liveAgents.get(entry.sessionId)
     if (live) attachDelivery(live, entry)
-    const cleanup = setTimeout(() => pendingSections.delete(entry.sessionId), PENDING_CLEANUP_MS)
+    // R14-S1 审查轮（P3→修）：定时器按条清理——同会话 2 分钟窗口内后到的未挂段落，
+    // 不再被先到条的定时器整组误删（正文兜底仍在，但双保险不该降级成单保险）。
+    const cleanup = setTimeout(() => {
+      const arr = pendingSections.get(entry.sessionId)
+      if (arr === undefined) return
+      const next = arr.filter((x) => x.id !== entry.id)
+      if (next.length > 0) pendingSections.set(entry.sessionId, next)
+      else pendingSections.delete(entry.sessionId)
+    }, PENDING_CLEANUP_MS)
     cleanup.unref?.()
 
     const running = await isRunning(entry.sessionId)
@@ -920,9 +932,10 @@ export function apply(ctx, baseConfig = {}) {
       // 共享池与冷却（这里）、同票不重叫（lastUrgeToken）。
       if (cfg.urgeEnabled && cfg.urgeFile) {
         const cooled = now - (state.lastUrgeAt || 0) >= clamp(cfg.urgeCooldownMinutes, 1, 1440) * 60000
-        const underCap = state.wakeCount < clamp(cfg.maxWakePerDay, 0, 48)
+        // R11 批 F 收尾（审查轮钉出的漏拆）：每日唤醒池已拆除——这两盏灯的 underCap
+        // 是漏网的两处，与 reach.js nextCheckInAt 的拆除注记对齐。天然节流：冷却+时段窗。
         const sig = parseUrge(readJsonSafe(cfg.urgeFile, null), now, cfg)
-        if (sig.ok && cooled && underCap && sig.urge.token !== state.lastUrgeToken) {
+        if (sig.ok && cooled && sig.urge.token !== state.lastUrgeToken) {
           const r = await runUrgeWake(sig.urge, `impulse ${sig.urge.intensity}`)
           if (r.ok) wokeThisTick = true
           else log(`心事灯这次没叫成：${r.why}`)
@@ -935,9 +948,9 @@ export function apply(ctx, baseConfig = {}) {
       // 问候灯 30 分钟内有效（parseGreet 新鲜窗），下一拍心事不在场时接上。
       if (cfg.urgeEnabled && cfg.greetFile && !wokeThisTick) {
         const cooled = now - (state.lastUrgeAt || 0) >= clamp(cfg.urgeCooldownMinutes, 1, 1440) * 60000
-        const underCap = state.wakeCount < clamp(cfg.maxWakePerDay, 0, 48)
+        // 同上：maxWakePerDay 已拆，问候灯不再过次数帽（R11 批 F 收尾）。
         const gsig = parseGreet(readJsonSafe(cfg.greetFile, null), now, cfg)
-        if (gsig.ok && cooled && underCap && gsig.greet.token !== state.lastGreetToken) {
+        if (gsig.ok && cooled && gsig.greet.token !== state.lastGreetToken) {
           const r = await runGreetWake(gsig.greet, '问候灯')
           if (r.ok) wokeThisTick = true
           else log(`问候灯这次没叫成：${r.why}`)
@@ -1295,7 +1308,10 @@ export function apply(ctx, baseConfig = {}) {
         size += b.length
         if (size > maxBytes) {
           req.destroy()
-          reject(new Error('body too large'))
+          // R14-S1 审查轮（P3→修）：超限回 413（Payload Too Large），不再混进 500
+          const err = new Error('body too large')
+          err.statusCode = 413
+          reject(err)
           return
         }
         chunks.push(b)

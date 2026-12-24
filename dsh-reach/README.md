@@ -108,7 +108,7 @@
 | `checkInEnabled` | `true` | 空手回合 |
 | `checkInEveryMinutes` | `360` | 空手回合之间至少多久（15–1440） |
 | `checkInWindowStart` / `checkInWindowEnd` | `09:00` / `23:00` | 允许叫的时段（起点 > 终点 = 跨夜） |
-| `maxWakePerDay` | `3` | 主动唤醒一天上限（空手＋心事灯**共享一道池**），`0` = 不叫 |
+| `maxWakePerDay` | `3` | **已拆除（R11 批 F）**：不再当闸，仅保留统计（wakeCount 照旧累计）；键留作兼容，改了没有效果 |
 | `checkInMinQuietMinutes` | `90` | 他刚说过话的这段时间里不叫 |
 | `urgeEnabled` | `true` | 心事灯总开关：认家里的 urge.mjs 灯，亮灯时空手叫醒 |
 | `urgeFile` | `''` | 心事灯的账（`state/urge.json` 路径）；**留空 = 不认灯** |

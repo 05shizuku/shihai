@@ -1033,7 +1033,10 @@ export function apply(ctx, baseConfig = {}) {
         size += b.length
         if (size > maxBytes) {
           req.destroy()
-          reject(new Error('body too large'))
+          // R14-S1 审查轮（P3→修）：超限回 413（Payload Too Large），不再混进 500
+          const err = new Error('body too large')
+          err.statusCode = 413
+          reject(err)
           return
         }
         chunks.push(b)
