@@ -54,7 +54,7 @@ import { mergeEventsByTime, readSproutEvents, resolveV2Switch } from './lib/v2-e
 import { planLocalEvents } from './lib/v2-wiring.mjs'
 import { rowsFromUtterances } from './lib/v2-vocab.mjs'
 import { observeShocks, settleCheck } from './lib/shaping.js' // 重大变故与冷静期（生命内核四期 G3：纯逻辑住 lib/shaping.js，壳只接线）
-import { countLedgerNew, phaseOfPoints } from './lib/growth.js' // 经历量计量与成长阶段（生命内核四期 G1：纯逻辑住 lib/growth.js，壳只接线）
+import { countLedgerNew, phaseOfPoints } from './lib/growth.mjs' // 经历量计量与成长阶段（生命内核四期 G1：纯逻辑住 lib/growth.mjs，壳只接线；2026-12-23 修路径：文件是 .mjs 不是 .js）
 import {
   collectActivityRows,
   learnRhythm,
