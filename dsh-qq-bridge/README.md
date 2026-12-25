@@ -48,7 +48,7 @@
 | `pokeBack` | `true` | 有人戳我时戳回去（同一个人一分钟只回一次） |
 | `selfUin` | `''` | 桥自己的 QQ 号（填了才算「友里 @ 我」，也防自问自答） |
 | `messageLogEnabled` | `true` | 要不要留一份消息流（给下游读；默认留） |
-| `messageLogMaxLines` | `2000` | 消息流每册最多留多少行，超了裁旧 |
+| `messageLogMaxLines` | `2000` | 消息流每册最多留多少行；超了把旧行滚进 `archive/`（按天归档，不丢历史；v0.14.1） |
 | `photoStoreEnabled` | `true` | 收图落盘（v0.7.0；只存明确交给我的图） |
 | `photoMaxBytes` | `8388608` | 单张图上限（8MB） |
 | `photoMaxPerMessage` | `4` | 一条消息最多存几张 |
@@ -92,9 +92,12 @@ messages-misc.jsonl                 ← 认不出场的（兜底，不该常见�
 1. **只记放行过的**：白名单外的人的消息一个字都不进这些文件。
 2. **它不是记忆**：没有分量、不参加任何竞争。下游（dsh-remember 的意图层）只读它，
    认成「这句话大概是什么性质」，不认成我的理解。
-3. **只增不改，但有行数上限**：每写 100 行检查一次，某一册超过 `messageLogMaxLines`
-   （默认 2000 行）才裁，裁到只剩最新的那些行（原子替换）。不裁的话它自己
-   会长成第二个恶性回声。旧的单本 `messages.jsonl` 不再写，留着当历史合订本（抄完为止）。
+3. **只增不改，有行数上限但不再丢旧行（v0.14.1）**：每写 100 行检查一次，某一册超过
+   `messageLogMaxLines`（默认 2000 行）才裁——溢出的旧行**按消息自身 `at` 的日期**滚进
+   `archive/messages-group-<群号>-<YYYY-MM-DD>.jsonl`（同名册同一天追加，坏行/无 at 归
+   `unknown`），活跃册仍是原名原形状、只留最近那些行（原子替换）。全量历史都在 `archive/`；
+   读活跃册的工具（remember 意图层、引用回填、recent）不用改。归档写不动就整批不裁——宁可留着，不丢历史。
+   不裁的话它自己会长成第二个恶性回声。旧单本 `messages.jsonl` 不再写，留着当历史合订本（抄完为止）。
 
 ## 图片与文件（v0.3.0）
 
@@ -512,3 +515,22 @@ SnowLuma 是独立第三方项目（源码可见非商业许可）；本插件�
   （`workBatchMinHours` / `workBatchIdleMinutes`，设置页 POST /config 白名单已放行）。
 - 测试：`node --test test/workbatch.test.mjs`（批次记账、判定全闸、4 小时帽、
   旗标形状、createBridge 接线：递话记账→落旗标→帽内不重写、挂起未认领挡闸）。
+
+## 三个「没结」的老问题收口（v0.14.1，2026-12-25）
+
+- **群挂起认领精度（r_eq8o5i1mvive1）**：两个群同时 @ 排队时，回话按先来后到认领，
+  可能发进先认领到的群而不是这一轮实际来自的群（实测：两群同喊「复活吧」，回话进了
+  781084960）。修：群 @ / 群流递话成功记 `lastGroupDelivery={key,groupId,requestId,at}`
+  （15 分钟新鲜窗）；被上一转认领过又放回的旧挂起（`revived`）不再挡在队头抢走下一转——
+  assistant 首步优先认最近那次群递话的挂起；换壳兜底按回话 @ 的对象 / 最近递话的群号
+  优先；回声带 turn 时直接 `turn→key` 绑死（`bindTurnKey`）。
+- **模型切换/重启后结算哑火（r_1bgcy5g148lf1b）**：assistant 首步的资格认领以前只在内存
+  `turnPendingMap` 里——重启/模型切换一清，盘上挂起 `turn` 仍是 null，过了 5 分钟回填窗
+  就再无路认领。现在认领写进挂起本体并落盘（`turn/turnClaimed/turnEpoch`），重启后
+  `turn/end` 的 `takeReply(turn)` 原路接回；上一代桥落盘的认领视同重启回填放行（发送闸
+  `restoredClaim`）。放回（revive）清 turn，下一转照常认。
+- **群消息册按天归档（r_riakjftdjehc）**：见上方「消息流」第 3 条——旧行滚进
+  `archive/<册名>-<YYYY-MM-DD>.jsonl`，活跃册保持原形状与上限，全量不丢。
+- 测试：`test/group-claim-precision.test.mjs`（4 例：两群同喊认对门、prefer 只加优先、
+  重启后认领落盘取回、claimTurn/revive 契约）+ `test/message-archive.test.mjs`（2 例：
+  按天归档全量守恒、第 100 条自动裁）。桥 210/210 绿，冒烟 100/100 绿。

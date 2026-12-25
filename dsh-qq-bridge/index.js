@@ -15,7 +15,7 @@
 
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync, writeSync } from 'node:fs' // R1（R1-L3，2026-11-29）：writeSync 此前未导入 —— atomicWriteJson 一调就 ReferenceError，/config POST 的保存一直炸；R6 顺延（R3A-005）：readdirSync/rmSync 供留证清扫用
 import { homedir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   PendingReplies,
@@ -409,12 +409,44 @@ export function makeMessageLog(dir, maxLines = 2000, scoped = null) {
     }
     return join(dir, 'messages-misc.jsonl')
   }
+  /**
+   * 2026-12-25（r_riakjftdjehc 群消息册按天归档）：裁头不再丢旧行——溢出的行按消息
+   * 自身 `at` 的日期归到 `archive/<册名>-<YYYY-MM-DD>.jsonl`（只增；坏行/无 at 归
+   * `unknown`）。活跃册仍是原名原形状、只留最近 maxLines 行——读它的工具（remember
+   * 意图层、recent/引用回填）不用改。归档写不动就整批不裁（宁可留着，不丢历史）。
+   */
+  const archiveDir = join(dir, 'archive')
+  const dayOf = (ms) => {
+    const n = Number(ms)
+    if (!Number.isFinite(n) || n <= 0) return 'unknown'
+    const d = new Date(n)
+    const p2 = (x) => String(x).padStart(2, '0')
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+  }
+  const archiveOverflow = (file, rows) => {
+    const byDay = new Map()
+    for (const line of rows) {
+      let day = 'unknown'
+      try { day = dayOf(JSON.parse(line)?.at) } catch { /* 坏行归 unknown，原文照留 */ }
+      if (!byDay.has(day)) byDay.set(day, [])
+      byDay.get(day).push(line)
+    }
+    if (!byDay.size) return
+    const base = basename(file).replace(/\.jsonl$/i, '')
+    const targets = [...byDay.keys()].map((day) => join(archiveDir, `${base}-${day}.jsonl`))
+    if (scoped && targets.some((t) => !scoped(t))) return // 栅栏拦了归档 → 不裁（不丢行）
+    mkdirSync(archiveDir, { recursive: true })
+    for (const [day, lines] of byDay) {
+      appendFileSync(join(archiveDir, `${base}-${day}.jsonl`), lines.join('\n') + '\n', 'utf8')
+    }
+  }
   const trim = (file) => {
     try {
       if (scoped && !scoped(file)) return
       const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean)
       if (lines.length <= maxLines) return
       const kept = lines.slice(-maxLines)
+      archiveOverflow(file, lines.slice(0, lines.length - maxLines))
       const tmp = `${file}.${process.pid}.tmp`
       writeFileSync(tmp, kept.join('\n') + '\n', 'utf8')
       renameSync(tmp, file)
@@ -1448,6 +1480,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         clientTimeZone: 'Asia/Shanghai'
       }, AbortSignal.timeout(30000))
       noteDelivered() // 工作收尾例外：递话成功记活跃账（群流合并递入也算她在忙）
+      noteGroupDelivery(String(groupId), { key, requestId })
       log(`群流递入 ${sid}（群 ${groupId}，${cache.length} 条合并为一轮）`)
     } catch (err) {
       pending.fail(key)
@@ -1566,6 +1599,38 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
   // 进模块，本处只留 chain 引用；行为逐字等价（155 钉+93 smoke 锁）。
   const chain = createClaimChain({ pending, log })
   const { turnPendingMap, seededKeys, owedReplies } = chain
+  // 2026-12-25（r_eq8o5i1mvive1 群挂起认领精度）：最近一次成功的群递话（@ / 群流）——
+  // { key, groupId, requestId, at }。两个群同时排队时，收尾/资格认领靠它优先挑「这一转
+  // 实际来自的群」的同群挂起，而不是先来后到的队头（实测：两群同喊「复活吧」，回话进了
+  // 先递的那个群）。只活内存：丢了下一次递话再记，失效退回 FIFO（旧行为）。
+  let lastGroupDelivery = null
+  const GROUP_DELIVERY_FRESH_MS = 15 * 60 * 1000
+  // 这一代桥的代号：资格认领落盘时写进挂起（turnEpoch）。重启后读回的「上一代认领」
+  // 仍可用于发送闸放行（它当时就在这转名下、且回声精认过）；本代 GUI 轮认领不享受。
+  const bridgeEpoch = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const noteGroupDelivery = (groupId, fwd) => {
+    if (!fwd) return
+    const at = Date.now()
+    const key = String(fwd.key ?? '')
+    lastGroupDelivery = { key, groupId: String(groupId ?? ''), requestId: String(fwd.requestId ?? ''), at }
+    // 递话成功那一刻，它对应的挂起若已在资格队里，标记为「最新递话」——队头若是被上一转
+    // 认领过又放回的旧递话（revived），下一转不该再让它抢走这条新的（见 assistant 首步）。
+  }
+  /** 同一群/同一 @ 对象的优先 key（资格队里还在的那条）；没有返回 null。 */
+  const preferOwedKey = (nickname = '') => {
+    if (!lastGroupDelivery) return null
+    if (Date.now() - lastGroupDelivery.at > GROUP_DELIVERY_FRESH_MS) return null
+    const has = (k) => Boolean(k) && owedReplies.some((o) => o.key === k)
+    if (has(lastGroupDelivery.key)) return lastGroupDelivery.key
+    if (nickname) {
+      const hit = owedReplies.find((o) => {
+        const e = pending.entries().find((x) => x.key === o.key)
+        return e && nicknameFromDelivery(e.text) === nickname
+      })
+      if (hit) return hit.key
+    }
+    return null
+  }
   // R13-E8：echo 旗（sawPromptTurn）在 chain 内；断流清扫拆两半——turn 映射归 chain.sweep()，
   // turnTexts 归桥侧（它不在认领链里）。本包装保持心跳调用面不变。
   const sweepTurnMaps = () => {
@@ -2143,6 +2208,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
       const fwd = await transport.forward({ kind: 'group', sid, line, userId: String(ev.user_id ?? ''), groupId: String(ev.group_id ?? ''), mid: midG })
       if (fwd.ok) {
         targetSid = String(fwd.sid ?? '') || sid
+        noteGroupDelivery(String(ev.group_id ?? ''), fwd)
         noteDelivered() // 工作收尾例外：递话成功记活跃账
         // 群参与 v1：群 @ 递话成功 = 话题开始，开窗（窗内非 @ 消息开始攒）
         openTopicWindow(ev.group_id)
@@ -2451,6 +2517,10 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // 把挂起吃到自己的转上、turn/end 放行，GUI 正文原样发进她的私聊（端到端复现过，
           // v0.8.7 要防的事故类从闸的眼皮底下走过去了）。
           if (bound && pending.isVerified(bound)) {
+            // 2026-12-25（群挂起认领精度）：回声带 turn 时，这一转的名字就在眼前——
+            // bindTurn 已把挂起 turn 认成它（rpcId 精认）；这里再把 turn→key 记进认领表
+            // 并从资格队摘掉，别让 FIFO 队头把别的群的递话认给这一转。
+            if (Number.isFinite(turn)) chain.bindTurnKey(turn, bound)
             // 这一转带我们的递话 —— turn/end 的发送闸看这面旗（GUI 轮不带）。
             // R13-E7：旗绑 turn 号（有 turn 精确绑定；无 turn 记 'any' 保旧行为）。
             chain.bindEcho(turn)
@@ -2499,7 +2569,18 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 把队头那条记到这一转名下；后面再 prime 的是排队里的下一条，不抢。
         // 没资格就不认 —— GUI 轮、环境轮、没认上号的转，一个挂起都碰不到
         // （2026-11-10 真事：群友扩展榜的挂起被中间轮首步盲认领走又作废）。
-        if (!turnPendingMap.has(turn) && owedReplies.length) chain.claimOwed(turn)
+        // 2026-12-25（r_eq8o5i1mvive1）：①盘上已有这转的认领（重启前落过盘）就不再抢别的；
+        // ②队头若是「被上一转认领过又放回」的旧递话（revived），而最近一次群递话的那条
+        //   还在资格队里 → 优先认新的那条（两群同喊时，旧群不再贪走下一转的回话）；
+        // ③认领结果写进挂起本体并落盘（claimTurn）——重启/热重载后 turn/end 照旧接得上。
+        if (!turnPendingMap.has(turn) && !pending.hasTurnClaim(turn) && owedReplies.length) {
+          const head = owedReplies[0]
+          const prefer = head?.revived && lastGroupDelivery && lastGroupDelivery.key
+            ? preferOwedKey()
+            : null
+          const claimed = chain.claimOwed(turn, prefer)
+          if (claimed) pending.claimTurn(claimed, turn, bridgeEpoch)
+        }
         const text = assistantText(data.message)
         if (text) {
           if (isToolCallMarker(text)) {
@@ -2550,7 +2631,12 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
         // 一个挂起都不许动（2026-11-05 真事：盲取把给群里的答复塞进了私信）。
         let r = pending.takeReply(turn, Date.now())
         if (r && Number.isFinite(turn)) turnPendingMap.delete(turn) // 精认成功也清认领表（慢泄漏，2026-11-17 复核抓的）
-        let how = '精认'
+        // 2026-12-25：资格认领时落盘过 turn（claimTurn）的挂起由 takeReply 取回——它不是
+        // 回声精认的，仍按「认领」口径过发送闸（不冒充精认豁免）。若这个认领是上一代桥
+        // 落盘的（重启/模型切换把内存里回声旗和认领表都清了，见 turnEpoch），则视同
+        // 重启回填（seededKeys 同等待遇）放行——它当时就在这转名下、回声精认过。
+        let how = r?.turnClaimed ? '认领' : '精认'
+        const restoredClaim = Boolean(r?.turnClaimed && r.turnEpoch && r.turnEpoch !== bridgeEpoch)
         if (!r) {
           const entry = Number.isFinite(turn) ? turnPendingMap.get(turn) : null
           const k = entry?.key ?? null
@@ -2566,7 +2652,11 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // takeLatestPrimed 退役成测试用例。2026-11-10 真事：她 08:15「早～」
           // 的回话静默丢（重启把内存队列清空）—— 现在重启会回填资格（见
           // owedReplies 初始化），资格在就能接上。
-          const k = chain.takeOwed()
+          // 2026-12-25（群挂起认领精度）：正文是群答复（@ 开头）时，优先取最近那次群递话
+          // 对应的挂起（或同 @ 对象的那条）——两个群同时排队也不会先来后到认错门。
+          const groupAnswerForPick = groupReplyText(texts)
+          const pickNick = groupAnswerForPick.trim() ? ((String(groupAnswerForPick).match(/^\s*@\s*([^\s，。@]+)/) || [])[1] ?? '') : ''
+          const k = chain.takeOwed(pickNick ? preferOwedKey(pickNick) : null)
           if (k) {
             r = pending.takeByKey(k, Date.now())
             if (r) how = '兜底认领'
@@ -2602,7 +2692,14 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           // '[object Object]' 永远查不到 → r 恒 null，且条目已被消费 = 兜底永不生效、
           // 换壳场景的回话照样丢（审核钉见 test/model-switch-fallback.test.mjs）。
           if (groupAnswer0.trim()) {
-            const cand = pending.takeLatestPrimedOf('group', Date.now(), 15 * 60 * 1000)
+            // 2026-12-25：多个群挂起都在等时，按回话 @ 的对象 / 最近递话的群优先挑
+            // （takeLatestPrimedOf 的 prefer 只加优先、不缩窗口——没命中照旧取最新的）。
+            const gNick = (String(groupAnswer0).match(/^\s*@\s*([^\s，。@]+)/) || [])[1] ?? ''
+            const preferG = {
+              nickname: gNick,
+              groupId: lastGroupDelivery && Date.now() - lastGroupDelivery.at <= GROUP_DELIVERY_FRESH_MS ? lastGroupDelivery.groupId : '',
+            }
+            const cand = pending.takeLatestPrimedOf('group', Date.now(), 15 * 60 * 1000, preferG)
             if (cand) { r = cand; how = '换壳兜底' }
           } else {
             const cand = pending.takeLatestPrimedOf('private', Date.now(), fallbackPrivateWinMs)
@@ -2629,7 +2726,7 @@ export function createBridge({ cfg, log = () => {}, sessionController, livenessB
           }
           return
         }
-        if (r && how !== '精认' && !hadPrompt && !seededKeys.has(r.key)) {
+        if (r && how !== '精认' && !hadPrompt && !seededKeys.has(r.key) && !restoredClaim) {
           // 发送闸（v0.8.7）：认领到的挂起，只有带我们递话的转才许发 ——
           // GUI 打字/环境更新开的转没带 echo，认了也只许放回队首等正主
           // （2026-11-05 turn 232 同类事故：没认上号的转把小结当回话发）。

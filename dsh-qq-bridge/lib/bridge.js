@@ -383,6 +383,10 @@ export class PendingReplies {
           userId: String(item.userId ?? ''),
           text: String(item.text ?? ''),
           turn: Number.isFinite(item.turn) ? item.turn : null,
+          // 2026-12-25：turn 是不是「资格认领时挂上去的」（不是回声 bindTurn 精认的）——
+          // takeReply 认回时要按旧口径仍走发送闸（认领路），不能冒充精认豁免。
+          turnClaimed: item.turnClaimed === true,
+          turnEpoch: String(item.turnEpoch ?? ''), // 认领落盘时那代桥的代号（区分「上一代认领的」=重启恢复；见 index.js 发送闸）
           at: Number(item.at) || Date.now(),
           primedAt: Number.isFinite(item.primedAt) ? item.primedAt : null,
           boundAt: Number.isFinite(item.boundAt) ? item.boundAt : null,
@@ -418,6 +422,7 @@ export class PendingReplies {
       userId: String(userId),
       text: String(text ?? ''),
       turn: null,
+      turnClaimed: false,
       at: now,
       meta: meta && typeof meta === 'object' ? meta : {}
     })
@@ -445,7 +450,7 @@ export class PendingReplies {
       // 认 turn（或等 turn/start 的 primedAt），过期时钟从这一刻起算（批 D8③ 宽窗）。
       // 兜底认领（primed=false）什么都不写——不认 turn、不领宽窗、不占精认豁免。
       if (primed) {
-        if (Number.isFinite(turn)) p.turn = turn
+        if (Number.isFinite(turn)) { p.turn = turn; p.turnClaimed = false }
         else p.primedAt = now
         p.boundAt = now
         p.boundVerified = true
@@ -506,6 +511,32 @@ export class PendingReplies {
     delete p.primedAt
     this._changed()
     return bestKey
+  }
+
+  /**
+   * 2026-12-25（r_1bgcy5g148lf1b「pending 认领了却没落盘」）：把「这一转认领了这条」
+   * 写进挂起本体并落盘——以前只在内存 turnPendingMap 里，桥一重启/热重载，认领映射
+   * 没了、挂起盘上 turn 仍是 null；过了 5 分钟回填窗就再无路认领（模型切换/重启现场
+   * 回话静默丢）。落盘后 turn/end 的 takeReply(turn) 原路可接。turnClaimed 记明是
+   * 资格认领（不是回声精认）——发送闸照旧按旧口径走，不冒充精认豁免。
+   */
+  claimTurn(key, turn, epoch = '') {
+    const k = String(key ?? '')
+    if (!k || !Number.isFinite(turn)) return false
+    const p = this.map.get(k)
+    if (!p || p.turn === turn) return false
+    p.turn = turn
+    p.turnClaimed = true
+    p.turnEpoch = String(epoch ?? '')
+    this._changed()
+    return true
+  }
+
+  /** 这一转名下有没有已经认领的挂起（重启后从盘上读回，assistant 首步据此不再抢别的）。 */
+  hasTurnClaim(turn) {
+    if (!Number.isFinite(turn)) return false
+    for (const p of this.map.values()) if (p.turn === turn) return true
+    return false
   }
 
   /** 同一条 turn 的 assistant 回话；拿到就摘掉。 */
@@ -579,7 +610,9 @@ export class PendingReplies {
   revive(entry) {
     if (!entry || typeof entry.key !== 'string' || !entry.key) return false
     if (this.map.has(entry.key)) return false
-    this.map.set(entry.key, entry)
+    // 2026-12-25：放回 = 这一转不再拥有它——turn 清空（不然认领表里仍挂在旧 turn 名下，
+    // 下一转 claimOwed 会跳过它、takeReply(旧turn) 也再不会来）。
+    this.map.set(entry.key, { ...entry, turn: null, turnClaimed: false, turnEpoch: '' })
     this._changed()
     return true
   }
@@ -604,6 +637,8 @@ export class PendingReplies {
       userId: p.userId,
       text: p.text,
       turn: p.turn,
+      turnClaimed: p.turnClaimed === true,
+      turnEpoch: String(p.turnEpoch ?? ''),
       at: p.at,
       primedAt: Number.isFinite(p.primedAt) ? p.primedAt : null,
       boundAt: Number.isFinite(p.boundAt) ? p.boundAt : null,
@@ -676,10 +711,17 @@ export class PendingReplies {
    * 2026-11-05 盲取真事照守。调用方（index.js）先验正文形状（群要 @ 点名气泡、
    * 私聊要无群答复），这里只管按新鲜度挑。
    */
-  takeLatestPrimedOf(chatType, now = Date.now(), withinMs = 5 * 60 * 1000) {
+  takeLatestPrimedOf(chatType, now = Date.now(), withinMs = 5 * 60 * 1000, prefer = null) {
     const win = Math.max(1000, Math.floor(Number(withinMs) || 5 * 60 * 1000))
+    // 2026-12-25（r_eq8o5i1mvive1 群挂起认领精度）：两群同时排队时按「最近递话」精确挑——
+    // prefer.nickname（回话 @ 的那位）或 prefer.groupId（最近一次群递话的群）命中者优先；
+    // 没有命中的候选时照旧按新鲜度取（旧行为不变）。
+    const preferNick = String(prefer?.nickname ?? '').trim()
+    const preferGid = String(prefer?.groupId ?? '').trim()
     let bestKey = null
     let bestAt = -Infinity
+    let bestPrefKey = null
+    let bestPrefAt = -Infinity
     for (const [key, p] of this.map) {
       if (p.turn !== null) continue
       const stamp = Number.isFinite(p.boundAt) ? p.boundAt : p.primedAt
@@ -692,12 +734,19 @@ export class PendingReplies {
         bestAt = stamp
         bestKey = key
       }
+      if (chatType === 'group' && ((preferNick && nicknameFromDelivery(p.text) === preferNick) || (preferGid && String(p.meta?.groupId ?? '') === preferGid))) {
+        if (stamp > bestPrefAt) {
+          bestPrefAt = stamp
+          bestPrefKey = key
+        }
+      }
     }
-    if (bestKey === null) return null
-    const p = this.map.get(bestKey)
-    this.map.delete(bestKey)
+    const pick = bestPrefKey ?? bestKey
+    if (pick === null) return null
+    const p = this.map.get(pick)
+    this.map.delete(pick)
     this._changed()
-    p.key = bestKey
+    p.key = pick
     return p
   }
 

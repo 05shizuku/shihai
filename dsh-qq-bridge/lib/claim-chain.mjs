@@ -51,34 +51,59 @@ export function createClaimChain({
   /** 从资格队取一条：过期的资格直接丢（挂起本体还在，sweep 会收），取到就给。
    *  [v0.12.3 结算看门狗②] 丢弃 stale 资格必须可见——2026-12-12 02:16 claimOwed(110)
    *  把滞留 9 小时的资格整队静默排空、全程零日志的事故，这行日志就是断点证据。 */
-  const takeOwed = () => {
-    while (owedReplies.length) {
-      const head = owedReplies[0]
-      owedReplies.shift()
-      if (now() - head.at > owedFreshMs) {
-        log(`回话资格过期丢弃：${head.key}（认下已 ${Math.round((now() - head.at) / 60000)} 分钟，超 ${owedFreshMs / 60000} 分钟新鲜窗）——资格没了，挂起本体还在（等侧门/换壳兜底）`)
-        continue
+  const takeOwed = (preferKey = null) => {
+    const grab = (i) => {
+      const [entry] = owedReplies.splice(i, 1)
+      if (now() - entry.at > owedFreshMs) {
+        log(`回话资格过期丢弃：${entry.key}（认下已 ${Math.round((now() - entry.at) / 60000)} 分钟，超 ${owedFreshMs / 60000} 分钟新鲜窗）——资格没了，挂起本体还在（等侧门/换壳兜底）`)
+        return null
       }
-      return head.key
+      return entry.key
+    }
+    // 2026-12-25（r_eq8o5i1mvive1 群挂起认领精度）：给了首选 key 且它还在资格队里 →
+    // 跳过队头先取它（两个群同时排队时，「这一转实际来自的群」靠最近递话/回声认出来）。
+    if (preferKey) {
+      const i = owedReplies.findIndex((o) => o.key === preferKey)
+      if (i >= 0) {
+        const k = grab(i)
+        if (k) return k
+        // 首选那条的资格过期被丢了 → 退回 FIFO 继续找
+      }
+    }
+    while (owedReplies.length) {
+      const k = grab(0)
+      if (k) return k
     }
     return null
   }
 
-  /** 资格去重后再入队（同一条挂起在队里只留一份，防 GUI 轮放回 + 重绑后双份）。 */
+  /** 资格去重后再入队（同一条挂起在队里只留一份，防 GUI 轮放回 + 重绑后双份）。
+   *  revived=true = 这条是「被某个转认领过又放回」的（不是新递话）——下一转认领时
+   *  它不该挡在队头抢走别的群的新递话（2026-12-25 群挂起认领精度）。 */
   const reOwe = (key, front) => {
     const i = owedReplies.findIndex((o) => o.key === key)
     if (i >= 0) owedReplies.splice(i, 1)
-    const entry = { key, at: now() }
+    const entry = { key, at: now(), revived: Boolean(front) }
     if (front) owedReplies.unshift(entry)
     else owedReplies.push(entry)
   }
 
   /** assistant 首步用：把资格记到这一转名下（turn/end 走「认领」路要查这张表）。
    *  value { key, at } 带登记时间——turn/end 是唯一正常删除点，断流靠 sweep 兜。 */
-  const claimOwed = (turn) => {
-    const k = takeOwed()
+  const claimOwed = (turn, preferKey = null) => {
+    const k = takeOwed(preferKey)
     if (k && Number.isFinite(turn)) turnPendingMap.set(turn, { key: k, at: now() })
     return k
+  }
+
+  /** 2026-12-25：user/message 回声带 turn 时，直接把这转绑到回声认准的那条挂起
+   *  （rpcId 精认：requestId → 挂起 → 群号），并从资格队摘掉，别再让队头认错门。 */
+  const bindTurnKey = (turn, key) => {
+    if (!Number.isFinite(turn) || !key) return false
+    const i = owedReplies.findIndex((o) => o.key === key)
+    if (i >= 0) owedReplies.splice(i, 1)
+    turnPendingMap.set(turn, { key, at: now() })
+    return true
   }
 
   /** 资格队容量闸（user/message 认下后修剪，PRIMED_MAX=32）。 */
@@ -116,6 +141,7 @@ export function createClaimChain({
     takeOwed,
     reOwe,
     claimOwed,
+    bindTurnKey,
     trimOwed,
     bindEcho,
     hadPromptAndClear,
