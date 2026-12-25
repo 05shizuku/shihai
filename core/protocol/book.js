@@ -615,7 +615,7 @@ const RECALL_ECHO_MAX = 5
  * 翻到就记一笔「被想起」（自 index.js 的 recallEcho 逐行搬来，收 book）。
  * 同一组条 10 分钟内不重复记 —— 一次对话里连翻几下是同一次醒，不是几次。
  */
-export function noteEcho(book, list, query, now = Date.now(), dir = null, deep = false) {
+export function noteEcho(book, list, query, now = Date.now(), dir = null, deep = false, source = 'recall') {
   try {
     // 按住的不熏（三种按法都算）—— 回声喂的是复现轴，按住的条不参与竞争；
     // 只查 !n.sealed 会漏掉 until/cond 按住的（include_sealed 路径翻到它们）。
@@ -644,7 +644,8 @@ export function noteEcho(book, list, query, now = Date.now(), dir = null, deep =
       // 缘起链的原始数据：哪条种子、在什么缘（query）下现行。机器可读，别让下游去解析 text
       query: String(query ?? '').slice(0, 80),
       refs: ids,
-      source: 'recall',
+      // 来源：recall（默认，旧行为零变化）｜wander（五期 DMN 走神撞到的）。只增不改：行里的 source 写死。
+      source: String(source || 'recall').slice(0, 20),
       // 深观旗（识海路线图七，2026-11-28）：这次现行来自 deep recall——query 可能是
       // private 层的原文，普通 recall 渲染缘起链时要打码（见 recall.mjs originSuffix）
       deep: deep === true,

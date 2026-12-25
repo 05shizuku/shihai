@@ -420,6 +420,8 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 | 段 | 内容 | 默认 |
 | --- | --- | --- |
 | `dsh-remember:self` | 【我】三个槽位现在各自的那一句 | order 8660，≤400 字 |
+| `dsh-remember:obsession` | 【执念】还挂着的旧事（五期：读侧派生 kind=open/status=open，挂满天才露头） | order 8666，≤240 字，最多 2 条 |
+| `dsh-remember:wishes` | 【憧憬】将来惦记的事（五期：`wishes.jsonl` 旁路存储） | order 8667，≤320 字，最多 3 条 |
 | `dsh-remember:curiosity` | 【好奇】活跃的那些（我想知道什么） | order 8670，≤320 字 |
 | `dsh-remember:knowledge` | 【知识】纯知识／可吸收的观点（不衰减、不看时间，与记忆分离） | order 8676，≤480 字，最多 8 条 |
 | `dsh-remember:habit` | 【习惯】走快通路的那些 | order 8680，≤320 字 |
@@ -501,7 +503,7 @@ dsh-body / dsh-reach 同款：宿主挂两条 HTTP 路由，浏览器半边 `cli
    - 组四 我与思（默认收）：self×3 + unsettled×3 + habit×4 + curiosity×4 + narration×4；
    - 组五 界（默认收）：recallAudience（off/soft/hard 三选一）+ targetRoot/allowRoots/denyRoots。
 
-   合计 **55 键**，与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
+   合计 **87 键**（五期 +13），与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
 5. **观测台 fold**——账本概览（含**思量链 / 智 / 执受**三行）、最重的几条、按住的、原样段、日志。
 
 改哪存哪：保存只提交改过的键（`applyConfigPatch` 白名单校验），并广播
@@ -602,6 +604,8 @@ NEG_FLOOR(0.5) 才算假命中（2026-11-22 标定：绝对分后负题 top 落 
 | `DSH 安装目录/.dsh\.dsh-remember\vikarma.jsonl` | 违熏档：种子说会做、实际没做到的账（`seedId`+`echoId` 双键），只增不改，不进复现轴 |
 | `DSH 安装目录/.dsh\.dsh-remember\wake.json` | 叫醒的账：上回醒的时刻、递的话、递进哪条会话 |
 | `DSH 安装目录/.dsh\.dsh-remember\her-events.jsonl` | 她的日子（v0.36.0 · G1 预告的关心）：`{"at":"2026-12-20","label":"考试","remindBeforeHours":24}` 一行一条，`remember` 的 `eventDate/eventLabel` 快捷参数或手写皆可；预告段（`dsh-remember:anticipate`，order 紧跟群里这位）每天首次渲染查未来 24h（或每条自定提前量）内的事，命中注入「预告：明天她有考试——可以提前说句加油」；没有事件空段不占位 |
+| `DSH 安装目录/.dsh\.dsh-remember\wishes.jsonl` | 憧憬（五期）：只增不改的旁路账——`{"id":"w_…","at":…,"action":"add","text":"…","due":"YYYY-MM-DD"}` / `{"id":"w_…","at":…,"action":"done"}`；不进 memory.json 协议。写入口 `node tools/wish.mjs --add "…" [--due YYYY-MM-DD]`、`--done <id>`、`--list` |
+| `DSH 安装目录/.dsh\.dsh-remember\wander.json` | 走神的账（五期 DMN）：`{lastAt, day, count}`——间隔与本地日上限接着算；`wanderEnabled` 默认关，打开后每 `wanderEveryMinutes` 分钟在记忆图（refs + 反向引用）上随机走一步，撞到就记一笔 `source:'wander'` 的 echo；手动 `node tools/wander.mjs [--dry]` |
 
 这些文件**不在插件包里**，在数据目录里：`dataDir` 留空时就是
 `DSH 安装目录/.dsh\.dsh-remember`（即 `<DSH_HOME>/.dsh-remember`；`<DSH_HOME>` =

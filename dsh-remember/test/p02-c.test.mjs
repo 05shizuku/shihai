@@ -52,6 +52,8 @@ const SECTION_NAMES = [
   'dsh-remember:time', 'dsh-remember:self',
   'dsh-remember:narration',
   'dsh-remember:unsettled',
+  'dsh-remember:obsession',
+  'dsh-remember:wishes',
   'dsh-remember:curiosity',
   'dsh-remember:knowledge',
   'dsh-remember:habit',

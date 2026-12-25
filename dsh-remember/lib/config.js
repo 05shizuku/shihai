@@ -48,6 +48,22 @@ export const EDITABLE = {
   knowledgeMaxChars: 'number',
   /** 知识段最多挂几条（按 weight 高者优先） */
   knowledgeSectionLimit: 'number',
+  /** 五期 · 执念（读侧派生：kind=open / status=open 的旧事，挂久了还沉的那些） */
+  obsessionEnabled: 'boolean',
+  obsessionMinAgeDays: 'number',
+  obsessionLimit: 'number',
+  obsessionSectionOrder: 'number',
+  obsessionMaxChars: 'number',
+  /** 五期 · 憧憬（<dataDir>/wishes.jsonl 旁路存储，不改账本协议） */
+  wishesEnabled: 'boolean',
+  wishesLimit: 'number',
+  wishesSectionOrder: 'number',
+  wishesMaxChars: 'number',
+  /** 五期 · DMN 走神（记忆图上随机漫步，撞到记一笔 echo；默认关） */
+  wanderEnabled: 'boolean',
+  wanderEveryMinutes: 'number',
+  wanderMinAgeHours: 'number',
+  wanderDailyCap: 'number',
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
    *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
    *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
@@ -206,6 +222,16 @@ function inRange(key, value) {
     knowledgeSectionOrder: [1000, 9999],
     knowledgeMaxChars: [80, 2000],
     knowledgeSectionLimit: [0, 20],
+    obsessionMinAgeDays: [0, 365],
+    obsessionLimit: [0, 10],
+    obsessionSectionOrder: [1000, 9999],
+    obsessionMaxChars: [80, 2000],
+    wishesLimit: [0, 10],
+    wishesSectionOrder: [1000, 9999],
+    wishesMaxChars: [80, 2000],
+    wanderEveryMinutes: [30, 1440],
+    wanderMinAgeHours: [1, 720],
+    wanderDailyCap: [1, 20],
     fastMaxEvents: [0, 5000],
     intentMaxEvents: [0, 5000],
     wakeCooldownMinutes: [0, 720],

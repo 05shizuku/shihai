@@ -73,6 +73,8 @@ import { DEFAULTS } from '../dsh-remember/index.js'
 import { createRuntimeInit } from '../dsh-remember/lib/runtime-init.mjs'
 // 接续卡（生命内核三期 A）：拼卡/写卡单实现住 lib/continuity.js——服务壳的拍子与 inline 同调一份。
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from '../dsh-remember/lib/continuity.js'
+// 五期 · DMN 走神：walk/记回声单实现住 lib/wander.js（服务壳的拍子与 inline 同调一份）。
+import { WANDER_FILE, runWander } from '../dsh-remember/lib/wander.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, '..', 'dsh-remember', 'package.json'), {})
@@ -937,6 +939,9 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           continuity: statusCommands.currentContinuitySection(t),
           // 第一原则段（生命内核四期 G4 骨气）：她给自己立的规矩跟着进回合——决策本体在 commands/status.mjs
           principles: statusCommands.currentPrinciplesSection(t),
+          // 五期：执念（还挂着的旧事，读侧派生）与憧憬（wishes.jsonl）——决策本体在 commands/status.mjs
+          obsession: statusCommands.currentObsessionSection(t),
+          wishes: statusCommands.currentWishesSection(t),
         }))
         const usedAud = aud.value ?? ledgerAud.currentAudience(t)
         // R6 批 B：os=1 增量（§0.2 请求驱动的可选查询参数，非字段私扩，v:1 信封不动）。
@@ -1098,6 +1103,18 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
         // 停机前 close 再补一张带 lastSeen 的——「上次」的来源。
         if (cc.enabled && cc.continuityEnabled !== false && now - lastCardAt >= Math.max(1, Number(cc.continuityWriteMinutes) || 30) * 60_000) {
           if (buildAndWriteContinuityCard(now)) lastCardAt = now
+        }
+        // 五期 · DMN 走神（默认关）：lib/wander.js 自己判间隔/日帽；撞到就在记忆图上记一笔 echo。
+        if (cc.enabled && cc.wanderEnabled === true) {
+          try {
+            const wobbleFile = join(dataDir, WANDER_FILE)
+            const st = readJsonSafe(wobbleFile, {})
+            const got = runWander({ book, cfg: cc, now, state: st })
+            if (got && got.state && got.state !== st) atomicWriteJson(wobbleFile, got.state)
+            if (got?.ok) log(`走神：想起 ${got.node?.id ?? '?'}（${got.why}）`)
+          } catch (err) {
+            log(`走神拍出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
         }
       }
       beat()

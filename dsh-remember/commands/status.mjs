@@ -81,6 +81,22 @@ import { CONTINUITY_FILE, readCard, renderContinuitySection } from '../lib/conti
 // 第一原则（生命内核四期 G4 骨气）：原则库读侧（写面在 commands/remember.mjs，
 // store 纯逻辑单实现住 lib/principles.js——写读各一个口，先例 = anticipate 的账分开写）
 import { PRINCIPLES_FILE, activePrinciples, readPrinciples } from '../lib/principles.js'
+// 五期 · 执念（读侧派生，不新建存储）与憧憬（wishes.jsonl 旁路存储）
+import {
+  OBSESSION_DEFAULT_LIMIT,
+  OBSESSION_DEFAULT_MAX_CHARS,
+  OBSESSION_DEFAULT_MIN_AGE_DAYS,
+  activeObsessions,
+  renderObsessionSection,
+} from '../lib/obsession.js'
+import {
+  WISHES_DEFAULT_LIMIT,
+  WISHES_DEFAULT_MAX_CHARS,
+  WISHES_FILE,
+  activeWishes,
+  readWishesFile,
+  renderWishesSection,
+} from '../lib/wishes.js'
 
 /** 与 index.js:328 同一版 clamp（就地拷贝保等价） */
 function clamp(n, lo, hi) {
@@ -514,6 +530,71 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     }
   }
 
+  /* ---------------- 五期 · 执念段 ----------------
+   * 读侧派生，不新建任何存储：账本里 kind=open 或 status='open' 的旧事，挂满
+   * obsessionMinAgeDays 天、原分量够重、还活着的，按 weight×年纪 排序露出来。
+   * 空 → ''（不占位、不编）；出口 wrapUntrusted（正文是账本里的外部字）。 */
+  function currentObsessionSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.obsessionEnabled === false) return ''
+    try {
+      const text = renderObsessionSection(hardAudNodes(book.nodes, t), {
+        now: t,
+        minAgeDays: clamp(c.obsessionMinAgeDays ?? OBSESSION_DEFAULT_MIN_AGE_DAYS, 0, 365),
+        limit: clamp(c.obsessionLimit ?? OBSESSION_DEFAULT_LIMIT, 0, 10),
+        maxChars: clamp(c.obsessionMaxChars ?? OBSESSION_DEFAULT_MAX_CHARS, 80, 2000),
+        title: '执念',
+      })
+      return text ? wrapUntrusted(text) : ''
+    } catch (err) {
+      log(`执念段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /* ---------------- 五期 · 憧憬段 ----------------
+   * 数据流：<dataDir>/wishes.jsonl（lib/wishes.js 单实现，懒创建、出厂空）→ 按 id 折叠后
+   * 渲染未完成的憧憬。文件戳缓存（改了就重读，先例 = principlesCache）。空 → '' 不占位。 */
+  const wishesCache = { stamp: '', rows: null }
+
+  /** 读 wishes 的最新折叠态（文件戳缓存；文件不存在 → []）。 */
+  function wishesNow() {
+    const file = join(book.dataDir, WISHES_FILE)
+    let stamp = ''
+    try {
+      const stx = statSync(file)
+      stamp = `${stx.size}:${stx.mtimeMs}`
+    } catch {
+      wishesCache.stamp = ''
+      wishesCache.rows = []
+      return wishesCache.rows
+    }
+    if (wishesCache.stamp !== stamp) {
+      wishesCache.stamp = stamp
+      wishesCache.rows = readWishesFile(file)
+    }
+    return wishesCache.rows ?? []
+  }
+
+  function currentWishesSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.wishesEnabled === false) return ''
+    try {
+      const rows = wishesNow()
+      if (!rows.length) return ''
+      const text = renderWishesSection(rows, {
+        now: t,
+        limit: clamp(c.wishesLimit ?? WISHES_DEFAULT_LIMIT, 0, 10),
+        maxChars: clamp(c.wishesMaxChars ?? WISHES_DEFAULT_MAX_CHARS, 80, 2000),
+        title: '憧憬',
+      })
+      return text ? wrapUntrusted(text) : ''
+    } catch (err) {
+      log(`憧憬段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
   /* ---------------- buildStatus（设置页数据全量；身份/wake/workspaces 由注入面给） ---------------- */
 
   function buildStatus() {
@@ -614,8 +695,41 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         curiositySection: currentCuriositySection(t),
         knowledgeEnabled: c.knowledgeEnabled !== false,
         knowledgeSection: currentKnowledgeSection(t),
+        obsessionEnabled: c.obsessionEnabled !== false,
+        obsessionSection: currentObsessionSection(t),
+        wishesEnabled: c.wishesEnabled !== false,
+        wishesSection: currentWishesSection(t),
         habitEnabled: c.habitEnabled !== false,
         habitSection: currentHabitSection(t),
+      },
+      // 五期：执念（只读派生）与憧憬（wishes.jsonl）的机读列表——面板/状态一眼看得见
+      obsessions: {
+        enabled: c.obsessionEnabled !== false,
+        minAgeDays: clamp(c.obsessionMinAgeDays ?? OBSESSION_DEFAULT_MIN_AGE_DAYS, 0, 365),
+        limit: clamp(c.obsessionLimit ?? OBSESSION_DEFAULT_LIMIT, 0, 10),
+        list: activeObsessions(hardAudNodes(book.nodes, t), t, {
+          minAgeDays: clamp(c.obsessionMinAgeDays ?? OBSESSION_DEFAULT_MIN_AGE_DAYS, 0, 365),
+        })
+          .slice(0, 8)
+          .map((n) => ({
+            id: n.id,
+            kind: n.kind,
+            status: n.status ?? '',
+            days: Math.floor((t - (Number(n.at) || t)) / 86_400_000),
+            weight: Number(Number(n.weight || 0).toFixed(2)),
+            text: String(n.text ?? '').slice(0, 160),
+          })),
+      },
+      wishes: {
+        enabled: c.wishesEnabled !== false,
+        limit: clamp(c.wishesLimit ?? WISHES_DEFAULT_LIMIT, 0, 10),
+        active: wishesNow().filter((w) => w && w.id && !w.done).length,
+        list: activeWishes(wishesNow(), t, { limit: 20 }).map((w) => ({
+          id: w.id,
+          text: String(w.text ?? '').slice(0, 160),
+          due: w.due ?? '',
+          at: new Date(Number(w.at) || 0).toISOString(),
+        })),
       },
       self: {
         // 同伴的名字（星图中心那颗是谁）：配置来的数据，不写死；留空页面显示「我」
@@ -957,6 +1071,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentAnticipateSection,
     currentContinuitySection,
     currentPrinciplesSection,
+    currentObsessionSection,
+    currentWishesSection,
     hardAudNodes,
   }
 }

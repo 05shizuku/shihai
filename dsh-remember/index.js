@@ -83,6 +83,8 @@ import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 // 接续卡（生命内核三期 A：「不断片的时间连续感」）：拼卡/渲染单实现住 lib/continuity.js——
 // inline 心跳在这里写卡，注入段渲染走 commands/status.mjs（同调一份 lib）。
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from './lib/continuity.js'
+// 五期 DMN 走神：walk/调度/记回声单实现住 lib/wander.js——定时拍（inline/service）与 tools/wander.mjs 同调一份。
+import { WANDER_FILE, runWander } from './lib/wander.js'
 // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
 // service/server.mjs 的批 B 同源双拷 twin 随本批归位删除（详见 lib/runtime-init.mjs 头注）。
 import { createRuntimeInit } from './lib/runtime-init.mjs'
@@ -304,6 +306,32 @@ export const DEFAULTS = {
   knowledgeMaxChars: 480,
   /** 知识段最多挂几条（按 weight 高者优先） */
   knowledgeSectionLimit: 8,
+  /** 五期 · 执念（读侧派生：kind=open / status=open 的旧事，挂久了还沉的那些） */
+  obsessionEnabled: true,
+  /** 挂满几天才算「执念」（新写的还没完先让主段晒一阵） */
+  obsessionMinAgeDays: 7,
+  /** 执念段最多挂几条 */
+  obsessionLimit: 2,
+  /** 执念段顺序（紧跟「还没定的」之后） */
+  obsessionSectionOrder: 8666,
+  /** 执念段最长多少字 */
+  obsessionMaxChars: 240,
+  /** 五期 · 憧憬（<dataDir>/wishes.jsonl 旁路存储，不改账本协议） */
+  wishesEnabled: true,
+  /** 憧憬段最多挂几条 */
+  wishesLimit: 3,
+  /** 憧憬段顺序（紧跟执念之后） */
+  wishesSectionOrder: 8667,
+  /** 憧憬段最长多少字 */
+  wishesMaxChars: 320,
+  /** 五期 · DMN 走神（记忆图上随机漫步，撞到记一笔 echo；默认关——会主动写回声） */
+  wanderEnabled: false,
+  /** 走神间隔（分钟）：开了以后每这么久最多走一次 */
+  wanderEveryMinutes: 180,
+  /** 多老的账才拿来走神（小时） */
+  wanderMinAgeHours: 48,
+  /** 每个本地日最多走几次 */
+  wanderDailyCap: 4,
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: true,
   /** 快层事件流在哪（留空 = 自己找 dsh-body 那边的 body-events.jsonl） */
@@ -1263,6 +1291,8 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
       ['dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), 'unsettled', true],
       ['dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), 'curiosity', cfg.curiosityEnabled !== false],
       ['dsh-remember:knowledge', clamp(cfg.knowledgeSectionOrder, 1000, 9999), 'knowledge', cfg.knowledgeEnabled !== false],
+      ['dsh-remember:obsession', clamp(cfg.obsessionSectionOrder, 1000, 9999), 'obsession', cfg.obsessionEnabled !== false],
+      ['dsh-remember:wishes', clamp(cfg.wishesSectionOrder, 1000, 9999), 'wishes', cfg.wishesEnabled !== false],
       ['dsh-remember:habit', clamp(cfg.habitSectionOrder, 1000, 9999), 'habit', cfg.habitEnabled !== false],
       ['dsh-remember:stream', clamp(cfg.streamSectionOrder, 1000, 9999), 'stream', cfg.streamEnabled !== false],
       [String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion', cfg.emotionSectionEnabled !== false],
@@ -1917,6 +1947,16 @@ export function apply(ctx, baseConfig = {}) {
     return statusCommands.currentKnowledgeSection(now)
   }
 
+  /** 五期 · 执念段：读侧从现有账本派生的「还挂着的旧事」（不新建存储）。 */
+    function currentObsessionSection(now = Date.now()) {
+    return statusCommands.currentObsessionSection(now)
+  }
+
+  /** 五期 · 憧憬段：<dataDir>/wishes.jsonl 里还惦记着的事。 */
+    function currentWishesSection(now = Date.now()) {
+    return statusCommands.currentWishesSection(now)
+  }
+
   /**
    * 情绪笔记那一段。默认不挂。
    * 为什么默认关：这一段写的是「上次的我的笔记」——它不该替我说话，
@@ -2490,6 +2530,44 @@ export function apply(ctx, baseConfig = {}) {
     }
   }, 'dsh-remember: continuity beat')
 
+  // 五期 · DMN 走神拍（默认关）：每分钟看一眼到点没（间隔/日帽在 lib/wander.js 的 wanderDue 里），
+  // 到点就在记忆图上随机走一步，撞到的条走 noteEcho 记一笔「被想起」（source='wander'）。
+  // 状态 { lastAt, day, count } 落 <dataDir>/wander.json——重启后间隔与日帽接着算。
+  const wanderStateFile = join(dataDir, WANDER_FILE)
+  ctx.effect(() => {
+    let timer = null
+    let stopped = false
+    const beat = () => {
+      if (stopped) return
+      timer = setTimeout(() => {
+        if (!stopped && !instanceYielded()) {
+          try {
+            const c = getCfg()
+            if (c.enabled && c.wanderEnabled === true) {
+              const st = readJsonSafeSticky(wanderStateFile, {})
+              const got = runWander({ book, cfg: c, now: Date.now(), state: st })
+              if (got && got.state && got.state !== st) atomicWriteJson(wanderStateFile, got.state)
+              if (got?.ok) log(`走神：想起 ${got.node?.id ?? '?'}（${got.why}）`)
+            }
+          } catch (err) {
+            log(`走神拍出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
+        }
+        beat()
+      }, 60_000)
+      if (typeof timer?.unref === 'function') timer.unref()
+    }
+    beat()
+    return () => {
+      stopped = true
+      try {
+        if (timer) clearTimeout(timer)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, 'dsh-remember: wander beat')
+
   /** 到点的器官挨个跑：各自的开关 / 周期 / 状态文件自己判，互不拖累。 */
   function runOrganSchedules(t) {
     const c = getCfg()
@@ -2684,6 +2762,13 @@ export function apply(ctx, baseConfig = {}) {
       add('dsh-remember:narration', clamp(cfg.narrationSectionOrder, 1000, 9999), () => currentNarrationSection())
     }
     add('dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), () => currentUnsettledSection())
+    // 五期：执念（还挂着的旧事）与憧憬（将来惦记的事）——紧跟「还没定的」，空段不占位
+    if (cfg.obsessionEnabled !== false) {
+      add('dsh-remember:obsession', clamp(cfg.obsessionSectionOrder, 1000, 9999), () => currentObsessionSection())
+    }
+    if (cfg.wishesEnabled !== false) {
+      add('dsh-remember:wishes', clamp(cfg.wishesSectionOrder, 1000, 9999), () => currentWishesSection())
+    }
     // 好奇段：排在自我段之后 —— 我想知道什么，是「我」之后的下一层
     if (cfg.curiosityEnabled !== false) {
       add('dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), () => currentCuriositySection())
