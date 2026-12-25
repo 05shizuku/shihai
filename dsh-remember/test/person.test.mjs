@@ -110,7 +110,7 @@ function lineRows(dir) {
 // ------------------------------------------------- 1. 枚举扩展（P0-1）
 
 test('枚举扩展（P0-1）：KINDS 旧 10 类 + person，person 归一与标签', () => {
-  assert.equal(KINDS.length, 12, '旧 10 类 + person + principle（生命内核四期 G4 骨气原则）')
+  assert.equal(KINDS.length, 13, '旧 10 类 + person + principle + knowledge（2026-12-25 知识）')
   assert.ok(KINDS.includes('person'), 'person 在 KINDS 里')
   assert.equal(normKind('person'), 'person')
   assert.equal(normKind('  PERSON  '), 'person', '大小写与空白归一')

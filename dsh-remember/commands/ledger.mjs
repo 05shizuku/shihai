@@ -298,7 +298,7 @@ export function createLedgerCommands({ book, log, cfg, now = () => Date.now(), p
     const scoreOf = activationScorer({ cwd: ctx?.cwd ?? '' }, t)
     const s = summaryOf(visibleNodes, t, { scoreOf })
     const top = rankNodes(
-      visibleNodes.filter((n) => nodeVisible(n) && normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity'),
+      visibleNodes.filter((n) => nodeVisible(n) && normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity' && normKind(n.kind) !== 'knowledge'),
       t,
       { limit: 5, scoreOf },
     ).map((h) => `${h.node.id} ${renderLine(h.node, t)} · ${activationWordOf(scoreOf(h.node, t))}`)

@@ -44,6 +44,7 @@ import {
   relTime,
   renderCuriositySection,
   renderHabitSection,
+  renderKnowledgeSection,
   renderLine,
   renderSelfSection,
   renderUnsettledSection,
@@ -258,6 +259,25 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
       )
     } catch (err) {
       log(`好奇段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
+      return ''
+    }
+  }
+
+  /** 知识表那一段：知识不参加竞争、不随时间淡——纯知识／可吸收的观点单列一段。 */
+  function currentKnowledgeSection(t = now()) {
+    const c = cfg()
+    if (!c.enabled || c.knowledgeEnabled === false) return ''
+    try {
+      return wrapUntrusted(
+        renderKnowledgeSection(hardAudNodes(book.nodes, t), {
+          now: t,
+          limit: clamp(c.knowledgeSectionLimit, 0, 20),
+          maxChars: clamp(c.knowledgeMaxChars, 80, 2000),
+          title: '知识',
+        }),
+      )
+    } catch (err) {
+      log(`知识段渲染失败：${String(err?.message ?? err).slice(0, 200)}`)
       return ''
     }
   }
@@ -592,6 +612,8 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
         unsettledSection: currentUnsettledSection(t),
         curiosityEnabled: c.curiosityEnabled !== false,
         curiositySection: currentCuriositySection(t),
+        knowledgeEnabled: c.knowledgeEnabled !== false,
+        knowledgeSection: currentKnowledgeSection(t),
         habitEnabled: c.habitEnabled !== false,
         habitSection: currentHabitSection(t),
       },
@@ -927,6 +949,7 @@ export function createStatusCommands({ book, log, cfg, now = () => Date.now(), p
     currentUnsettledSection,
     currentHabitSection,
     currentCuriositySection,
+    currentKnowledgeSection,
     currentEmotionSection,
     currentNarrationSection,
     currentStreamSection,

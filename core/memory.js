@@ -7,7 +7,7 @@
  *  3. 没写「三问」的条也能存（原话层永远收），但不会被挂到明天的开头。
  */
 
-export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person', 'principle']
+export const KINDS = ['fact', 'decision', 'lesson', 'skill', 'open', 'self', 'habit', 'curiosity', 'narration', 'wisdom', 'person', 'principle', 'knowledge']
 
 import { rankByQuery, MIN_RELEVANCE } from './search.js'
 import { verificationMultiplierOf, verificationStatusOf } from './activation.js'
@@ -27,6 +27,8 @@ export const KIND_LABEL = {
   person: '人物',
   /** 第一原则（生命内核四期 G4 骨气）：全由她自己定、自己改——住独立原则库（principles.json），不进账本节点。 */
   principle: '原则',
+  /** 知识（2026-12-25）：纯知识／可吸收的观点——不是记忆，不随时间淡、不带时间锚点，单列【知识】段。 */
+  knowledge: '知识',
 }
 
 /**
@@ -73,6 +75,13 @@ export const HABIT_LIMIT_DEFAULT = 3
  * 「答了一条就算想过」跟整个账本一个口径（hasThought）：一条都没答的才只进原话层。
  */
 export const CURIOSITY_LIMIT_DEFAULT = 3
+
+/**
+ * 知识层（2026-12-25）：纯知识／可吸收的观点，与记忆分开——
+ * 不随时间淡、不带时间锚点（渲染不带「N 天前」），不参加「我记得的」竞争，
+ * 单列【知识】段；默认最多挂 8 条，按分量（weight）高者优先。
+ */
+export const KNOWLEDGE_LIMIT_DEFAULT = 8
 
 /**
  * 自我层的槽位。自我不是一堆并列的记忆，而是几个「我现在是这样」的位置：
@@ -158,7 +167,14 @@ export function contextKey(v) {
   return normContext(v).toLowerCase()
 }
 
+/** 不随时间淡的类别（知识）：无时间锚点，decay 恒为 1。 */
+export function isTimelessKind(kind) {
+  return normKind(kind) === 'knowledge'
+}
+
 export function tauDays(weight, kind = '') {
+  // 知识不淡：τ = ∞（decayFactor 另有显式早退，双保险）
+  if (isTimelessKind(kind)) return Infinity
   // 慢钟三层补全（批 D10，2026-11-26）：narration/wisdom 与 self 同走慢钟——
   // philosophy「思量/智按月淡」与 ADR-0004 的字面落地（recency 侧早已对齐，这里补分量淡侧）
   if (['self', 'narration', 'wisdom'].includes(normKind(kind))) {
@@ -167,8 +183,9 @@ export function tauDays(weight, kind = '') {
   return TAU_BASE + TAU_SPAN * clampWeight(weight)
 }
 
-/** 1.0 = 刚写下。只会变小。 */
+/** 1.0 = 刚写下。只会变小；知识不淡，恒为 1。 */
 export function decayFactor(weight, lastAt, now, kind = '') {
+  if (isTimelessKind(kind)) return 1
   const t = Number(lastAt)
   const n = Number(now)
   if (!Number.isFinite(t) || !Number.isFinite(n)) return 1
@@ -184,7 +201,8 @@ export function score(node, now) {
   // R13.1：验证系数只进最终分（原始 weight/decay 零改动；unverified 主闸在候选过滤）
   const vMult = verificationMultiplierOf(node)
   // R10B-02（P0-4）：挂锚不衰减（与 selfWeight / activation.weightAxis 同一口径）——锚替身份说话，不随日子淡出。
-  const decay = node.anchor ? 1 : decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
+  // 知识（2026-12-25）：与锚同一口径，不随时间淡（decay = 1）。
+  const decay = node.anchor || isTimelessKind(node.kind) ? 1 : decayFactor(node.weight, node.lastAt ?? node.at, now, node.kind)
   const touches = Array.isArray(node.touches) ? node.touches.length : 0
   const touch = Math.min(1, touches / 4)
   const base = clampWeight(node.weight) * (0.55 + 0.45 * decay)
@@ -552,7 +570,8 @@ export function renderLine(node, now, { byId } = {}) {
             : kind === 'person'
               ? `人物${node.context ? `·${node.context}` : ''}`
               : (KIND_LABEL[kind] ?? '事实')
-  const when = relTime(node.lastAt ?? node.at, now)
+  // 知识没有时间锚点：渲染不带「N 天前」这类相对时间，也不带「转述 · 发生于…」。
+  const when = kind === 'knowledge' ? '' : relTime(node.lastAt ?? node.at, now)
   const bits = [`【${label}】`, node.text]
   const extra = []
   if (node.sealed) extra.push('按住了')
@@ -586,7 +605,7 @@ export function renderLine(node, now, { byId } = {}) {
     else if (cs === 1) extra.push('一处情境')
   }
   // 两个时间：事情发生在前、得知在后 —— 转述类标出来，不装成当时就在场
-  if (Number(node.happenedAt) > 0 && Number(node.happenedAt) < Number(node.at) - 5 * 60 * 1000) {
+  if (kind !== 'knowledge' && Number(node.happenedAt) > 0 && Number(node.happenedAt) < Number(node.at) - 5 * 60 * 1000) {
     extra.push(`转述 · 发生于${relTime(node.happenedAt, now)}`)
   }
   // 转识成智（定案 D）：原种子被转化后行尾指路——不删、翻得到、有方向
@@ -1041,6 +1060,7 @@ export function renderSection(
       normKind(n.kind) !== 'self' &&
       normKind(n.kind) !== 'curiosity' &&
       normKind(n.kind) !== 'narration' && // 思量另有自己的一段（定案 A：不进竞争池）
+      normKind(n.kind) !== 'knowledge' && // 知识另有自己的一段（2026-12-25：与记忆分离，不进竞争池）
       !n.transformed && // 已转化的原种子退出候选池（定案 D：智已从中长出）
       !fastIds.has(n.id) &&
       !isSealed(n, now, dir) &&
@@ -1511,6 +1531,47 @@ export function renderCuriositySection(
 }
 
 /**
+ * 知识那几条（2026-12-25）：知识／可吸收的观点，与记忆分开——
+ * 不衰减、不看时间，按分量（weight）高者优先；默认最多 8 条。
+ * 不要求答过三问（知识只需要记得），但按住/退下/已转化/unverified 的不进段。
+ */
+export function activeKnowledgeNodes(nodes, now = Date.now(), { limit = KNOWLEDGE_LIMIT_DEFAULT } = {}) {
+  const dir = indexNodes(nodes)
+  const list = (Array.isArray(nodes) ? nodes : []).filter(
+    (n) =>
+      n &&
+      normKind(n.kind) === 'knowledge' &&
+      !isSealed(n, now, dir) &&
+      !n.superseded &&
+      !n.transformed &&
+      verificationStatusOf(n) !== 'unverified',
+  )
+  const ranked = list
+    .map((node) => ({ node, weight: clampWeight(node.weight) }))
+    .sort(
+      (a, b) =>
+        b.weight - a.weight ||
+        (Number(b.node.at) || 0) - (Number(a.node.at) || 0),
+    )
+  return ranked.slice(0, Math.max(0, limit)).map((r) => r.node)
+}
+
+/**
+ * 知识那一段。跟「我记得的」「我」「习惯」「好奇」都是分开的段：
+ * 知识不参加竞争、不随时间淡、不带「N 天前」——记住的就是观点本身。
+ */
+export function renderKnowledgeSection(
+  nodes,
+  { now = Date.now(), limit = KNOWLEDGE_LIMIT_DEFAULT, maxChars = 480, title = '知识' } = {},
+) {
+  const list = activeKnowledgeNodes(nodes, now, { limit })
+  if (!list.length) return ''
+  const head = `【${title}】`
+  const lines = list.map((n) => `· ${n.text}`)
+  return clipSection(head, lines.join('\n'), maxChars)
+}
+
+/**
  * 按词翻账本。命中词数优先（多中一个词排前面），同命中再按给分函数排 ——
  * scoreOf 从这儿注入激活度；不给就用老 score。
  * includeSealed=true 的时候连被按住的也翻（按住的行上会写明是什么在按着）——
@@ -1655,7 +1716,7 @@ export function summaryOf(nodes, now = Date.now(), { scoreOf } = {}) {
   const thought = alive.filter(hasThought)
   // 自我和好奇都不参加「我记得的」那三个位置的竞争（各自有段）
   const top = rankNodes(
-    alive.filter((n) => normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity'),
+    alive.filter((n) => normKind(n.kind) !== 'self' && normKind(n.kind) !== 'curiosity' && normKind(n.kind) !== 'knowledge'),
     now,
     { limit: 1, scoreOf, byId: dir },
   )[0]

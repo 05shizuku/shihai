@@ -94,7 +94,7 @@ function toolSpecs(executes) {
         required: false,
         enum: KINDS,
         description:
-          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）／principle 第一原则（骨气，配 refs 用：挂在真实经历的账本种子上，至多三条；放下带 retire）。默认 fact。',
+          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）／principle 第一原则（骨气，配 refs 用：挂在真实经历的账本种子上，至多三条；放下带 retire）／knowledge 知识（纯知识／可吸收的观点——不淡、不看时间，单列【知识】段；不需要三问，记住即可）。默认 fact。',
       },
       source: {
         type: 'string',

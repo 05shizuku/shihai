@@ -874,7 +874,11 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
     const notes = []
     if (stripNote) notes.push(stripNote) // R5 批 P②-B（契约 6）：剥动出声——回执 notes 提示，不记原文
     if (lineWriteFailed) notes.push('原话层这行没写上（节点已记，溯源缺一行）')
-    if (!hasThought(node)) notes.push('没写三问，只进了原话层，不会挂到明天开头')
+    if (!hasThought(node) && node.kind !== 'knowledge') notes.push('没写三问，只进了原话层，不会挂到明天开头')
+    // 知识（2026-12-25）：与记忆分离、不衰减、不看时间——记住即挂【知识】段（不需要三问）。
+    if (node.kind === 'knowledge') {
+      notes.push('知识：与记忆分离——不衰减、不看时间，单列【知识】段（默认最多 8 条，按分量高的优先）；不进「我记得的」竞争，recall 照样翻得到')
+    }
     if (supersededIds.length) {
       notes.push(
         node.kind === 'person'

@@ -42,6 +42,12 @@ export const EDITABLE = {
   curiosityMaxChars: 'number',
   /** 活跃表上同时留几条好奇（超出的沉进账本里） */
   curiosityLimit: 'number',
+  /** 知识段（2026-12-25）：纯知识／可吸收的观点，与记忆分离，不衰减、不看时间 */
+  knowledgeEnabled: 'boolean',
+  knowledgeSectionOrder: 'number',
+  knowledgeMaxChars: 'number',
+  /** 知识段最多挂几条（按 weight 高者优先） */
+  knowledgeSectionLimit: 'number',
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
    *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
    *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
@@ -197,6 +203,9 @@ function inRange(key, value) {
     curiositySectionOrder: [1000, 9999],
     curiosityMaxChars: [80, 2000],
     curiosityLimit: [0, 10],
+    knowledgeSectionOrder: [1000, 9999],
+    knowledgeMaxChars: [80, 2000],
+    knowledgeSectionLimit: [0, 20],
     fastMaxEvents: [0, 5000],
     intentMaxEvents: [0, 5000],
     wakeCooldownMinutes: [0, 720],

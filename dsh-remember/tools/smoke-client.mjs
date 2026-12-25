@@ -117,7 +117,7 @@ ok(hubSlot?.component === mod.HubSection, '识海槽组件就是 HubSection')
 const status = {
   ok: true,
   plugin: { name: 'dsh-remember', version: '0.24.0', startedAt: new Date().toISOString(), uptimeMs: 1000, dataDir: 'C:\\tmp\\remember' },
-  injection: { enabled: true, targetRoot: '', allowRoots: [], count: 0, lastAt: null, lastError: null, section: '', selfEnabled: true, selfSection: '', curiosityEnabled: true, curiositySection: '', habitEnabled: true, habitSection: '' },
+  injection: { enabled: true, targetRoot: '', allowRoots: [], count: 0, lastAt: null, lastError: null, section: '', selfEnabled: true, selfSection: '', curiosityEnabled: true, curiositySection: '', knowledgeEnabled: true, knowledgeSection: '', habitEnabled: true, habitSection: '' },
   self: { slots: [], seeds: [{ key: 'identity', label: '我是谁' }, { key: 'cares', label: '我在意' }, { key: 'refuses', label: '我不做' }] },
   habits: { fast: [], candidates: [], limit: 3 },
   curiosity: { active: 0, thinking: 1, answered: 0, total: 1, limit: 3, list: [] },
@@ -224,6 +224,10 @@ const status = {
       curiositySectionOrder: 8670,
       curiosityMaxChars: 320,
       curiosityLimit: 3,
+      knowledgeEnabled: true,
+      knowledgeSectionOrder: 8676,
+      knowledgeMaxChars: 480,
+      knowledgeSectionLimit: 8,
       fastEnabled: true,
       fastSource: '',
       fastMaxEvents: 500,
@@ -303,6 +307,8 @@ ok(mod.emptyForm().conditionsEnabled === true, 'emptyForm: 待众缘生产闸默
 // 既有键回归（抽查）
 ok(form.selfEnabled === true && form.selfSectionOrder === '8660', 'formFrom: 自我层键')
 ok(form.habitLimit === '3' && form.curiosityLimit === '3', 'formFrom: 习惯/好奇上限')
+ok(form.knowledgeEnabled === true && form.knowledgeSectionOrder === '8676' && form.knowledgeMaxChars === '480' && form.knowledgeSectionLimit === '8', 'formFrom: 知识四键')
+ok(mod.formToPatch({ ...form, knowledgeEnabled: false, knowledgeSectionLimit: '12' }).knowledgeSectionLimit === '12', 'formToPatch: 知识四键能改')
 ok(form.fastEnabled === true && form.fastMaxEvents === '500', 'formFrom: 快层键')
 ok(form.intentMaxEvents === '2000' && form.emotionTickMinutes === '1' && form.wakeCooldownMinutes === '30', 'formFrom: 意图/情绪/叫醒键')
 const fastPatch = mod.formToPatch({ ...form, fastSource: '  D:\\x\\events.jsonl  ' })

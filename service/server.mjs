@@ -925,6 +925,7 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           self: statusCommands.currentSelfSection(t),
           unsettled: statusCommands.currentUnsettledSection(t),
           curiosity: statusCommands.currentCuriositySection(t),
+          knowledge: statusCommands.currentKnowledgeSection(t),
           habit: statusCommands.currentHabitSection(t),
           stream: statusCommands.currentStreamSection(t),
           narration: statusCommands.currentNarrationSection(t),

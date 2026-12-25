@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
       self: '我',
       habit: '习惯',
       curiosity: '好奇',
+      knowledge: '知识',
     }
 
     /** 快层事件的类目（身体那边写下来的），跟账本的 kind 不是一回事。 */
@@ -235,6 +236,7 @@ window.__ModuleLoader__.load({
     const KIND_COLOR = {
       fact: '#6c5ce7', decision: '#0984e3', lesson: '#00b894', skill: '#fdcb6e',
       open: '#e17055', self: '#e84393', habit: '#636e72', curiosity: '#a29bfe',
+      knowledge: '#74b9ff',
     }
 
     /** 甜甜圈：parts = [{label, value, color}]；中心数字 = 总数。纯 SVG，零依赖。 */
@@ -571,6 +573,10 @@ window.__ModuleLoader__.load({
       curiositySectionOrder: '8670',
       curiosityMaxChars: '320',
       curiosityLimit: '3',
+      knowledgeEnabled: true,
+      knowledgeSectionOrder: '8676',
+      knowledgeMaxChars: '480',
+      knowledgeSectionLimit: '8',
       fastEnabled: true,
       fastSource: '',
       bodyDir: '', // R6 顺延（R1A-06）：身体家目录（留空 = 默认 .dsh-body；改后重载生效）
@@ -658,6 +664,10 @@ window.__ModuleLoader__.load({
         curiositySectionOrder: String(cfg.curiositySectionOrder ?? ''),
         curiosityMaxChars: String(cfg.curiosityMaxChars ?? ''),
         curiosityLimit: String(cfg.curiosityLimit ?? ''),
+        knowledgeEnabled: cfg.knowledgeEnabled !== false,
+        knowledgeSectionOrder: String(cfg.knowledgeSectionOrder ?? ''),
+        knowledgeMaxChars: String(cfg.knowledgeMaxChars ?? ''),
+        knowledgeSectionLimit: String(cfg.knowledgeSectionLimit ?? ''),
         fastEnabled: cfg.fastEnabled !== false,
         fastSource: String(cfg.fastSource ?? ''),
         bodyDir: String(cfg.bodyDir ?? ''), // R6 顺延（R1A-06）：身体家目录进表单（与 EDITABLE 1:1）
@@ -737,6 +747,10 @@ window.__ModuleLoader__.load({
         curiositySectionOrder: numOrClear(form?.curiositySectionOrder),
         curiosityMaxChars: numOrClear(form?.curiosityMaxChars),
         curiosityLimit: numOrClear(form?.curiosityLimit),
+        knowledgeEnabled: Boolean(form?.knowledgeEnabled),
+        knowledgeSectionOrder: numOrClear(form?.knowledgeSectionOrder),
+        knowledgeMaxChars: numOrClear(form?.knowledgeMaxChars),
+        knowledgeSectionLimit: numOrClear(form?.knowledgeSectionLimit),
         fastEnabled: Boolean(form?.fastEnabled),
         fastSource: String(form?.fastSource ?? '').trim(),
         bodyDir: String(form?.bodyDir ?? '').trim(), // R6 顺延（R1A-06）：保存不打折（与 EDITABLE 1:1）
@@ -1353,6 +1367,10 @@ window.__ModuleLoader__.load({
         inj.curiositySection
           ? h('pre', { style: C.section }, inj.curiositySection)
           : h('p', { style: C.sub }, inj.curiosityEnabled === false ? '好奇这段关着。' : '好奇这段现在读出来是空的（还没有答了三问、还没解答的好奇）。'),
+        h('p', { style: { ...C.cardTitle, marginTop: 6 } }, `知识（顺序 ${cfg.knowledgeSectionOrder ?? '—'}）`),
+        inj.knowledgeSection
+          ? h('pre', { style: C.section }, inj.knowledgeSection)
+          : h('p', { style: C.sub }, inj.knowledgeEnabled === false ? '知识这段关着。' : '知识这段现在读出来是空的（账本里还没有 knowledge 的条）。'),
         h('p', { style: { ...C.cardTitle, marginTop: 6 } }, `习惯（顺序 ${cfg.habitSectionOrder ?? '—'}）`),
         inj.habitSection
           ? h('pre', { style: C.section }, inj.habitSection)
@@ -1442,6 +1460,10 @@ window.__ModuleLoader__.load({
         field('curiositySectionOrder', '好奇段顺序', '', 78),
         field('curiosityMaxChars', '好奇段最长', '字', 72),
         field('curiosityLimit', '活跃留几条', '', 56),
+        toggle('knowledgeEnabled', form?.knowledgeEnabled !== false, '挂「知识」这一段（纯知识／可吸收的观点——不淡、不看时间）'),
+        field('knowledgeSectionOrder', '知识段顺序', '', 78),
+        field('knowledgeMaxChars', '知识段最长', '字', 72),
+        field('knowledgeSectionLimit', '知识挂几条', '（按分量高的优先）', 56),
         toggle('narrationEnabled', form?.narrationEnabled !== false, '挂「思量」段（恒审思量是我的动作，系统只给时机）'),
         field('narrationIntervalDays', '思量到期', '天（1–30，超过就提示「有一阵没这么看过自己了」）', 64),
         field('narrationSectionOrder', '思量段顺序', '（8662，紧跟我）', 78),

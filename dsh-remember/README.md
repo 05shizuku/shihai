@@ -421,6 +421,7 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 | --- | --- | --- |
 | `dsh-remember:self` | 【我】三个槽位现在各自的那一句 | order 8660，≤400 字 |
 | `dsh-remember:curiosity` | 【好奇】活跃的那些（我想知道什么） | order 8670，≤320 字 |
+| `dsh-remember:knowledge` | 【知识】纯知识／可吸收的观点（不衰减、不看时间，与记忆分离） | order 8676，≤480 字，最多 8 条 |
 | `dsh-remember:habit` | 【习惯】走快通路的那些 | order 8680，≤320 字 |
 | dsh-remember:narration | 【思量】链头最新一条 + due 提示 | order 8662，≤320 字 |
 | dsh-remember:stream | 【昨日之流】昨日账动聚合（读侧，同 UTC 日缓存） | order 8715，≤360 字 |
@@ -444,7 +445,7 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 
 | 工具 | 干什么 |
 | --- | --- |
-| `remember` | 记一条：`text` 必填（带 `eventDate` 记她的日子时可省），`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问）；`source`（v0.33.0 · 分层记忆来源）：`user` 用户原话／`tool` 工具验证／`review` 自己复盘／`infer` 从残片推断（缝合）——原话和验证过的可信度高于推断，不填 = 未标（出口不占字）；`eventDate`（YYYY-MM-DD，可带 HH:MM）+`eventLabel`（v0.36.0 · G1 预告的关心）：她的日子随手记进 `her-events.jsonl`（独立通路，不落账本节点），到点前预告段会提醒你提前说句关心 |
+| `remember` | 记一条：`text` 必填（带 `eventDate` 记她的日子时可省），`kind`（fact/decision/lesson/skill/open/self/habit/curiosity/person/knowledge）、`weight`、`changes`、`conflicts`、`will_do`、`tags`、`refs`、`answered` 可选；`kind=self` 时用 `slot` 指定槽位，`kind=habit` 时用 `context` 写情境，`kind=curiosity` 时用 `context` 写**主题**、`answered=true` 表示这个问题已经解答了；`kind=person`（v0.31.0 · R9 记忆人物类）时用 `context` 写**人名**（身份键）——同一人再记旧画像退下不删、不衰减挂锚照 self 同构（`anchor`+`anchor_why` 三年问）；`source`（v0.33.0 · 分层记忆来源）：`user` 用户原话／`tool` 工具验证／`review` 自己复盘／`infer` 从残片推断（缝合）——原话和验证过的可信度高于推断，不填 = 未标（出口不占字）；`eventDate`（YYYY-MM-DD，可带 HH:MM）+`eventLabel`（v0.36.0 · G1 预告的关心）：她的日子随手记进 `her-events.jsonl`（独立通路，不落账本节点），到点前预告段会提醒你提前说句关心 |
 | `recall` | 翻账本：`query`（几个词）、`limit`（默认 5，**每一路的上限**，不指定 `kind` 时账本/快层/意图层各翻这么多，最多 3 倍）、`kind`、`include_sealed`、`group`（只翻意图层里某个场：群号，或 `'private'` 只翻私聊）、`full`（要原文全文，默认每条截到 `recallItemMax` 字） |
 | `forget` | `fade` 分量减半 / `seal` 按住（`until` 到点自松／`cond` 等一条翻篇自松／都不给 = 手动按住）/ `restore` 松开（三种按法一把全清） |
 | `memory_list` | 账本现在什么样：几条、最重的是哪些、现在好奇的是哪些、哪些习惯上了快通路、最近写了什么 |
@@ -525,6 +526,11 @@ status 顶层的 `ledger.broken` 会亮红灯、`ledger.backupOk` 说明原文�
 
 好奇表那四个键：`curiosityEnabled`（开不开，默认开）、`curiositySectionOrder`（1000–9999，
 默认 8670）、`curiosityMaxChars`（80–2000，默认 320）、`curiosityLimit`（0–10，默认 3）。
+
+知识段那四个键：`knowledgeEnabled`（开不开，默认开）、`knowledgeSectionOrder`（1000–9999，
+默认 8676，夹在好奇 8670 与习惯 8680 之间）、`knowledgeMaxChars`（80–2000，默认 480）、
+`knowledgeSectionLimit`（0–20，默认 8，按 weight 高者优先）。kind=knowledge 不衰减、不看时间
+（无时间锚点，渲染不带「N 天前」），不参加【我记得的】竞争，`recall` 仍能搜到。
 
 快层那三个键：`fastEnabled`（开不开，默认开）、`fastSource`（源文件路径，留空自己找）、
 `fastMaxEvents`（索引里最多留几条，0–5000，默认 500）。

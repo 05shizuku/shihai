@@ -296,6 +296,14 @@ export const DEFAULTS = {
   curiosityMaxChars: 320,
   /** 活跃表上同时留几条好奇（超出的沉进账本里，翻得到但不挂开头） */
   curiosityLimit: 3,
+  /** 知识段（2026-12-25）：纯知识／可吸收的观点——与记忆分离，不衰减、不看时间，单列【知识】段 */
+  knowledgeEnabled: true,
+  /** 知识段顺序（排在好奇之后、习惯之前） */
+  knowledgeSectionOrder: 8676,
+  /** 知识段最长多少字 */
+  knowledgeMaxChars: 480,
+  /** 知识段最多挂几条（按 weight 高者优先） */
+  knowledgeSectionLimit: 8,
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: true,
   /** 快层事件流在哪（留空 = 自己找 dsh-body 那边的 body-events.jsonl） */
@@ -496,7 +504,7 @@ function toolSpecs(executes) {
         required: false,
         enum: KINDS,
         description:
-          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）／principle 第一原则（骨气，配 refs 用：挂在真实经历的账本种子上，至多三条；放下带 retire）。默认 fact。',
+          'fact 事实／decision 决定／lesson 教训／skill 会了／open 没结／self 我（自我陈述，配 slot 用）／habit 习惯（配 context 用）／curiosity 好奇（配 context 当主题用）／person 人物（配 context 用：记住一个人是谁——画像随相处更新，最新画像代表现在的认识）／principle 第一原则（骨气，配 refs 用：挂在真实经历的账本种子上，至多三条；放下带 retire）／knowledge 知识（纯知识／可吸收的观点——不淡、不看时间，单列【知识】段；不需要三问，记住即可）。默认 fact。',
       },
       source: {
         type: 'string',
@@ -1254,6 +1262,7 @@ function applyServiceMode({ ctx, baseConfig, dataDir, log, serviceUrl }) {
       ['dsh-remember:narration', clamp(cfg.narrationSectionOrder, 1000, 9999), 'narration', cfg.narrationEnabled !== false],
       ['dsh-remember:unsettled', clamp(cfg.unsettledSectionOrder, 1000, 9999), 'unsettled', true],
       ['dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), 'curiosity', cfg.curiosityEnabled !== false],
+      ['dsh-remember:knowledge', clamp(cfg.knowledgeSectionOrder, 1000, 9999), 'knowledge', cfg.knowledgeEnabled !== false],
       ['dsh-remember:habit', clamp(cfg.habitSectionOrder, 1000, 9999), 'habit', cfg.habitEnabled !== false],
       ['dsh-remember:stream', clamp(cfg.streamSectionOrder, 1000, 9999), 'stream', cfg.streamEnabled !== false],
       [String(cfg.emotionSectionName || 'dsh-remember:emotion'), clamp(cfg.emotionSectionOrder, 1000, 9999), 'emotion', cfg.emotionSectionEnabled !== false],
@@ -1898,6 +1907,14 @@ export function apply(ctx, baseConfig = {}) {
     function currentCuriositySection(now = Date.now()) {
     // 批 A：决策本体在 commands/status.mjs（七段同源——批 C /sections 与注入区共用）
     return statusCommands.currentCuriositySection(now)
+  }
+
+  /**
+   * 知识那一段（2026-12-25）。跟「我记得的」是分开的段：
+   * 纯知识／可吸收的观点——不衰减、不看时间，不参加记忆的竞争。
+   */
+    function currentKnowledgeSection(now = Date.now()) {
+    return statusCommands.currentKnowledgeSection(now)
   }
 
   /**
@@ -2670,6 +2687,10 @@ export function apply(ctx, baseConfig = {}) {
     // 好奇段：排在自我段之后 —— 我想知道什么，是「我」之后的下一层
     if (cfg.curiosityEnabled !== false) {
       add('dsh-remember:curiosity', clamp(cfg.curiositySectionOrder, 1000, 9999), () => currentCuriositySection())
+    }
+    // 知识段（2026-12-25）：排在好奇之后、习惯之前 —— 纯知识／可吸收的观点，与记忆分离
+    if (cfg.knowledgeEnabled !== false) {
+      add('dsh-remember:knowledge', clamp(cfg.knowledgeSectionOrder, 1000, 9999), () => currentKnowledgeSection())
     }
     // 习惯段（快通路）：排在自我段之后、账本段之前 —— 习惯是身体反应那一档
     if (cfg.habitEnabled !== false) {
