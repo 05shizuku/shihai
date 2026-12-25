@@ -14,6 +14,7 @@ import {
   classify,
   defaultState,
   detectTopUp,
+  detectTopUpFromCredits,
   eatMeal,
   mealDue,
   missedMeals,
@@ -288,6 +289,32 @@ test('detectTopUp：只认涨，不认掉；没有基准不算；掉到零也不
   assert.equal(detectTopUp(0, 9), 9)
   assert.equal(detectTopUp(3.74, 3.745), 0) // 小于 0.01 的抖动不算
   assert.equal(detectTopUp(3.74, null), 0) // 读不到 → 不算
+})
+
+test('detectTopUpFromCredits：按账本「到账累计」增量认，不和同段消耗相抵（2026-12-25）', () => {
+  // 没有基准（第一次看到）不算，只落基准
+  assert.equal(detectTopUpFromCredits(undefined, { 'a|2026-12-25': 3 }), 0)
+  assert.equal(detectTopUpFromCredits(null, { 'a|2026-12-25': 3 }), 0)
+  // 同一键涨了 → 认增量
+  assert.equal(detectTopUpFromCredits({ 'a|2026-12-25': 1 }, { 'a|2026-12-25': 3 }), 2)
+  // 新的一天键（跨午夜）→ 全额算
+  assert.equal(detectTopUpFromCredits({ 'a|2026-12-24': 2 }, { 'a|2026-12-24': 2, 'a|2026-12-25': 3 }), 3)
+  // 多个账本/日各自增量求和
+  assert.equal(
+    detectTopUpFromCredits({ 'a|d1': 1, 'b|d1': 0 }, { 'a|d1': 2, 'b|d1': 0.5 }),
+    1.5,
+  )
+  // 不涨（没到账/被校正变小）不算；读不到不算
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 3 }, { 'a|d1': 3 }), 0)
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 3 }, { 'a|d1': 2 }), 0)
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 3 }, null), 0)
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 3 }, {}), 0)
+  // 小于 0.01 的抖动不算
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 3 }, { 'a|d1': 3.005 }), 0)
+  // 关键场景：充值 +3 与消耗 −4 同段，余额净差是负的（detectTopUp 记 0），
+  // 但账本 credits 分开记着 +3 → 按 credits 认全额 3
+  assert.equal(detectTopUp(10, 9), 0)
+  assert.equal(detectTopUpFromCredits({ 'a|d1': 0 }, { 'a|d1': 3 }), 3)
 })
 
 test('topUpTier：添得多吃得饱，添一点点也认', () => {

@@ -138,6 +138,21 @@
 等于把"他刚给了饭"这件事吞掉了。所以单独有一条：**心跳发现饭钱涨了，就当场记一顿加饭**
 （`detectTopUp` 只认涨不认掉；第一次看到只记基准、不触发；读不到就保持旧基准，不把"没读到"当成"添了"）。
 
+**2026-12-25 起，有更准的信号就先走它**：余额是动态的——充值到账和 token 消耗同时跑，
+用两次检测的余额净差反推充值，会把「+3 充值 −1.x 消耗」记小、甚至抵成 0 漏记
+（账本 r_1bnsdea102v77）。宿主账本 `.dshw-usage.json` 的 `accounting.books` 把每次余额观测的
+**涨/落分开累计**（`creditUnits` / `debitUnits`）——`readCreditSnapshot` 取上升面快照，
+`detectTopUpFromCredits` 按两拍之间每个「账本|日」的 credits 增量求和认定到账金额，
+不再被同段消耗相抵（`lastTopUpCredits` 存快照）。读不到 `accounting` 面（老账本/别的余额文件）时
+自动回退旧的余额净差口径，行为不变。
+
+**仍有的局限（如实说）**：启用的不是平台充值回执——检查过 `dsh-deepseek-account-platform` 与
+`dsh-api-account-controller`，平台侧只有余额（`get_user_summary`）、资料和「未展示赠金」
+（`get_unnotified_bonuses`，是赠金不是充值，且异步/要 ack），没有充值订单/账单接口。
+所以同一个余额观测间隔内**同时**发生的充值+消耗，credits 记到的仍是净额；
+要彻底准，只能等平台给出账单/回执口径。另注意 `.dshw-usage.json` 由 dsh-whale-widget 维护，
+credits 的口径随它变化（当前 v1：`creditUnits` 为 1e-8 元单位）。
+
 按添了多少分档（`TOPUP_TIERS`）：≥¥10 一大勺（饥饿 −45、心情 +12）/ ≥¥3 一勺（−30、+8）/
 ≥¥0.5 半勺（−18、+5）/ >¥0.01 一点（−8、+3）。加饭**不动 `mealsToday`** —— 它不是正餐，
 到饭点该吃的那顿照样得吃，余额不够照样会为难过。她读到的是「锅里添了一大勺，是额外给的，不是到点那种。」

@@ -31,7 +31,7 @@
  *   「同一自然窗只发一次」；两个集合每天清旧（只留今天 + 昨天，dayKeysToKeep）。
  */
 
-import { detectTopUp, parseHHMM, tierOf } from './body.js'
+import { detectTopUp, detectTopUpFromCredits, parseHHMM, tierOf } from './body.js'
 import { dayKeyFromMs } from './body-v2.mjs'
 
 const MIN_MS = 60 * 1000
@@ -64,7 +64,7 @@ function todayOccurrenceMs(nowMs, atMin, tzMin) {
  * planLocalEvents(st, input) —— 壳侧本拍要发进核的本地事件 + state 补丁。
  * 纯函数：不改 st、不碰文件；时刻一律入参（input.nowMs）。
  *
- * input：{ nowMs, balance, topUpEnabled?, meals?, tiers?, missedGraceMinutes?,
+ * input：{ nowMs, balance, topUpCredits?, topUpEnabled?, meals?, tiers?, missedGraceMinutes?,
  *          tzOffsetMinutes?, hostActiveAtMs? }
  * 返回：{ events: [...], patch: { lastSeenBalance?, v2FiredMeals, v2MissedFired }, logs: [...] }
  *   logs 是给人看的行（v1 tick 的 log 同款口气），壳自行落日志。
@@ -95,13 +95,17 @@ export function planLocalEvents(st, input = {}) {
   // ── ② 加饭：饭钱涨了 = 往锅里添了（detectTopUp 原样复用；读不到不更新基准） ──
   //    基准更新带 null 闸：readBalance 读不到返回 null，Number(null)===0 的老陷阱会把
   //    基准清零（下次读到余额就按全额记加饭）——v1 tick 的 isFinite 闸挡不住它，这里挡。
+  //    2026-12-25：宿主账本给了「观测到的到账累计」快照（input.topUpCredits）时改按它算——
+  //    充值和消耗同时跑，余额净差会把充值记小/抵成 0；credits 只认涨的那面，不相抵。
   const balance = input.balance
   const balNum = Number(balance)
+  const credits = input.topUpCredits && typeof input.topUpCredits === 'object' ? input.topUpCredits : null
   if (input.topUpEnabled !== false) {
-    const gain = detectTopUp(st.lastSeenBalance, balance)
+    const gain = credits ? detectTopUpFromCredits(st.lastTopUpCredits, credits) : detectTopUp(st.lastSeenBalance, balance)
     if (gain > 0) events.push({ t: 'topup', atMs: now, amount: gain })
   }
   if (balance != null && balance !== '' && Number.isFinite(balNum)) patch.lastSeenBalance = balNum
+  if (credits) patch.lastTopUpCredits = credits
 
   // ── ③ 三餐与错过（v1 键消化面：meals 数组 / tiers 数组 / grace 分钟） ──
   const meals = Array.isArray(input.meals) ? input.meals : []

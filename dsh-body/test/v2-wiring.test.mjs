@@ -96,6 +96,29 @@ test('W-2 加饭：饭钱涨 → topup 事件 + 基准更新；读不到 → 基
   assert.equal(first.patch.lastSeenBalance, 9, '首拍记基准')
 })
 
+test('W-2b 加饭优先级：给了账本 credits 就按 credits 增量算（净差为负也认得到账），并落快照', () => {
+  // 场景：上一拍余额 3.0，这拍余额 1.8（净跌）——旧口径 detectTopUp 记 0；
+  // 但账本观测到 +3 到账（credits 0→3），同段消耗 4.2。按 credits 认 3 元。
+  const prev = { 'acct-CNY|2026-12-05': 0 }
+  const cur = { 'acct-CNY|2026-12-05': 3 }
+  const r = planLocalEvents(v2State({ lastTopUpCredits: prev }), input({ balance: 1.8, topUpCredits: cur }))
+  const top = r.events.find((e) => e.t === 'topup')
+  assert.ok(top, '净差为负仍认到账')
+  assert.equal(top.amount, 3, '金额来自 credits 增量，不被同段消耗抵掉')
+  assert.equal(r.patch.lastSeenBalance, 1.8, '余额基准照走')
+  assert.deepEqual(r.patch.lastTopUpCredits, cur, 'credits 快照落盘')
+  // 首拍无 credits 基准：只落快照不触发
+  const first = planLocalEvents(v2State(), input({ balance: 1.8, topUpCredits: cur }))
+  assert.ok(!first.events.some((e) => e.t === 'topup'), '首拍不触发')
+  assert.deepEqual(first.patch.lastTopUpCredits, cur, '首拍记快照')
+  // 有 credits 时不看余额净差（避免双记）：余额涨 3 但 credits 没涨 → 不认
+  const flat = planLocalEvents(
+    v2State({ lastTopUpCredits: cur }),
+    input({ balance: 4.8, topUpCredits: cur }),
+  )
+  assert.ok(!flat.events.some((e) => e.t === 'topup'), 'credits 没涨就不认（不拿余额净差补记）')
+})
+
 test('W-3 三餐：窗内未吃 → meal 事件（tier 用 v1 tierOf 直查）；同拍重复规划不重发', () => {
   const r = planLocalEvents(v2State(), input())
   const meal = r.events.find((e) => e.t === 'meal')

@@ -4,7 +4,41 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { atomicWriteJson, loadState, readMoodEvents } from '../lib/store.js'
+import { atomicWriteJson, loadState, readCreditSnapshot, readMoodEvents } from '../lib/store.js'
+
+test('readCreditSnapshot：只取宿主账本上升面 credits，只留今天+昨天；没有 accounting → null（2026-12-25）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'body-credits-'))
+  try {
+    const f = join(dir, 'usage.json')
+    const now = Date.parse('2026-12-25T12:00:00+08:00')
+    writeFileSync(f, JSON.stringify({
+      lastBalance: 5.07,
+      accounting: {
+        version: 1,
+        active: 'acct-CNY',
+        books: {
+          'acct-CNY': {
+            currency: 'CNY',
+            days: {
+              '2026-12-25': { creditUnits: 300000000, debitUnits: 420000000 },
+              '2026-12-24': { creditUnits: 100000000, debitUnits: 0 },
+              '2026-12-23': { creditUnits: 99900000000, debitUnits: 0 }, // 太旧，不进快照
+              '2026-12-22': { creditUnits: 0, debitUnits: 5 },
+            },
+          },
+        },
+      },
+    }))
+    const snap = readCreditSnapshot(f, dir, now)
+    assert.deepEqual(snap, { 'acct-CNY|2026-12-25': 3, 'acct-CNY|2026-12-24': 1 }, '只留今天+昨天的非零到账')
+    // 没有 accounting 面（老账本 / 别的余额文件）：返回 null，调用方回退旧净差口径
+    writeFileSync(f, JSON.stringify({ lastBalance: 5.07 }))
+    assert.equal(readCreditSnapshot(f, dir, now), null)
+    assert.equal(readCreditSnapshot(join(dir, 'missing.json'), dir, now), null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('atomicWriteJson：落盘即完整、二次写覆盖、无 tmp 残骸（批 D5）', () => {
   const dir = mkdtempSync(join(tmpdir(), 'body-atomic-'))

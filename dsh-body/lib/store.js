@@ -205,6 +205,41 @@ export function readBalance(balanceFile, dshHome) {
 }
 
 /**
+ * 加饭（充值）金额的第二信号：宿主记账本里「按观测分开记的余额上升累计」（credits）。
+ *
+ * 背景（2026-12-25，账本 r_1bnsdea102v77）：余额是动态的——充值和 token 消耗同时跑，
+ * 用 lastBalance 首尾净差反推充值，会把「充值 + 同段消耗」记小甚至抵成 0。宿主账本
+ * （.dshw-usage.json 的 accounting.books）把每次观测的涨/落分开累计（creditUnits/debitUnits），
+ * 这里只取上升面：两拍之间每个（账本, 日）的 credits 增量之和 = 观测到的到账额，不再被
+ * 同段消耗相抵。仍不是平台回执——同一观测间隔内同时发生的充值+消耗还是净额。
+ *
+ * 返回 { `${scope}|${day}`: 累计到账(元) }（只留今天+昨天，键不会因剪枝回跳）；读不到/无记账 → null。
+ */
+export function readCreditSnapshot(balanceFile, dshHome, nowMs = Date.now()) {
+  const file = balanceFile || join(dshHome, '.dshw-usage.json')
+  const j = readJsonSafe(file, null)
+  const books = j?.accounting?.books
+  if (!books || typeof books !== 'object') return null
+  const t = Number(nowMs)
+  if (!Number.isFinite(t)) return null
+  const bj = new Date(t + 8 * 3600000) // 宿主账本的 day 按北京时间记
+  const today = bj.toISOString().slice(0, 10)
+  const yesterday = new Date(bj.getTime() - 86400000).toISOString().slice(0, 10)
+  const out = {}
+  for (const [scope, book] of Object.entries(books)) {
+    const days = book?.days
+    if (!days || typeof days !== 'object') continue
+    for (const [day, row] of Object.entries(days)) {
+      if (day !== today && day !== yesterday) continue
+      const units = Number(row?.creditUnits)
+      if (!Number.isFinite(units) || units <= 0) continue
+      out[`${scope}|${day}`] = Math.round(units) / 1e8 // creditUnits 是 1e-8 元
+    }
+  }
+  return out
+}
+
+/**
  * 外部心情事件（别的插件/脚本往 mood-events.jsonl 追加行）：
  *   {"kind":"praise|insult|comment|sad","text":"...","from":"..."}
  * 只读尚未消费过的行，返回新的行下标。

@@ -33,6 +33,7 @@ import {
   clamp,
   defaultState,
   detectTopUp,
+  detectTopUpFromCredits,
   eatMeal,
   mealDue,
   minutesOfDay,
@@ -72,6 +73,7 @@ import {
   loadState,
   makeFileLogger,
   readBalance,
+  readCreditSnapshot,
   readJsonSafe,
   readMoodEvents,
   resolveDshHome,
@@ -675,11 +677,16 @@ export function apply(ctx, baseConfig = {}) {
     // 饭钱：既是"这顿吃几分饱"的依据，也是"他刚添了饭"的信号
     const balance = readBalance(cfg.balanceFile, dshHome)
     const balNum = Number(balance)
+    // 宿主账本的「观测到的到账累计」快照（2026-12-25）：有它时加饭按 credits 增量算，
+    // 不再用余额净差——充值和消耗同时跑时净差会把充值记小甚至抵成 0（账本 r_1bnsdea102v77）。
+    const topUpCredits = readCreditSnapshot(cfg.balanceFile, dshHome, now)
 
     // 加饭：饭钱涨了就是往锅里添了 —— 不等饭点，当场吃。
     // 第一次看到饭钱只记基准不触发；读不到就保持上次的基准，别把"没读到"当成"添了"。
     if (cfg.topUpEnabled) {
-      const gain = detectTopUp(st.lastSeenBalance, balance)
+      const gain = topUpCredits
+        ? detectTopUpFromCredits(st.lastTopUpCredits, topUpCredits)
+        : detectTopUp(st.lastSeenBalance, balance)
       if (gain > 0) {
         const before = st.hunger
         st = applyTopUp(st, gain, now)
@@ -694,6 +701,7 @@ export function apply(ctx, baseConfig = {}) {
       }
     }
     if (Number.isFinite(balNum)) st.lastSeenBalance = balNum
+    if (topUpCredits) st.lastTopUpCredits = topUpCredits
 
     // grace 显式配 0 也算数（`Number(x) || 5` 会把 0 吞成 5，2026-11-16 修）
     const graceRaw = Number(cfg.missedGraceMinutes)
@@ -782,9 +790,11 @@ export function apply(ctx, baseConfig = {}) {
 
     // ④ 本地事件（壳侧现算：活动/加饭/三餐/错过）与 sprout 流按时序合并喂核
     const balance = readBalance(cfg.balanceFile, dshHome)
+    const topUpCredits = readCreditSnapshot(cfg.balanceFile, dshHome, now)
     const plan = planLocalEvents(st, {
       nowMs: now,
       balance,
+      topUpCredits,
       topUpEnabled: cfg.topUpEnabled !== false,
       meals: cfg.meals,
       tiers: cfg.tiers,

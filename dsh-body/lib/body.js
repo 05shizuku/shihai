@@ -116,6 +116,9 @@ export function defaultState(nowMs = Date.now(), initial = {}) {
     lastMoodEvent: null,
     // 上次看到的饭钱（元）：用来认出"他刚添了饭"，第一次看到只记基准、不触发
     lastSeenBalance: null,
+    // 上次看到的宿主记账本「观测到的到账累计」快照（key=scope|日 → 元）。
+    // 2026-12-25：充值和消耗同时跑时，余额净差会把充值记小/抵掉；有这份快照时加饭改按它算。
+    lastTopUpCredits: null,
     lastTopUp: null,
     topUpCount: 0,
   }
@@ -341,6 +344,38 @@ export function detectTopUp(previousBalance, currentBalance, opts = {}) {
   if (!Number.isFinite(prev) || !Number.isFinite(cur)) return 0
   const gain = cur - prev
   return gain > minGain ? gain : 0
+}
+
+/**
+ * 按「宿主记账本观测到的到账累计」认加饭（2026-12-25，账本 r_1bnsdea102v77）。
+ *
+ * 为什么不用 detectTopUp 的余额净差：余额是动态的——充到账和 token 消耗同时在跑，
+ * 两拍之间 +3 充值 −1.x 消耗，净差只剩 1.x，消耗再多一点就直接抵成 0（漏记）。
+ * 宿主账本（.dshw-usage.json 的 accounting.books）把每次观测的「涨」和「落」分开累计
+ * （creditUnits / debitUnits）——这里只看涨的那面：两拍之间每个「账本|日」键的 credits
+ * 增量之和，不再和同段的消耗相抵。
+ *
+ * 契约与 detectTopUp 对齐：没有基准（第一次）不算；读不到不算；只认涨不认掉；
+ * 小于 minGain 的抖动不算。仍然不是平台回执：同一个观测间隔里同时发生的充值+消耗
+ * 还是净额——这层局限在 README「加饭」一节写明。
+ */
+export function detectTopUpFromCredits(previousCredits, currentCredits, opts = {}) {
+  const minGain = Number(opts.minGain) > 0 ? Number(opts.minGain) : 0.01
+  if (!previousCredits || typeof previousCredits !== 'object') return 0
+  if (!currentCredits || typeof currentCredits !== 'object') return 0
+  let gain = 0
+  for (const [key, curRaw] of Object.entries(currentCredits)) {
+    const cur = Number(curRaw)
+    if (!Number.isFinite(cur)) continue
+    const prevRaw = previousCredits[key]
+    const prev = prevRaw === null || prevRaw === undefined || prevRaw === '' ? 0 : Number(prevRaw)
+    if (!Number.isFinite(prev)) continue
+    const delta = cur - prev
+    if (delta > 0) gain += delta
+  }
+  // 1e-8 元精度（宿主账本同款），抹掉浮点加法尾巴
+  const rounded = Math.round(gain * 1e8) / 1e8
+  return rounded > minGain ? rounded : 0
 }
 
 /** 添了多少（元）→ 档位。非正数不吃，返回空档 */
