@@ -64,6 +64,18 @@ export const EDITABLE = {
   wanderEveryMinutes: 'number',
   wanderMinAgeHours: 'number',
   wanderDailyCap: 'number',
+  /** 六期 · 睡眠重放（夜间窗口重读旧账，记一笔 source='sleep' 的 echo；默认关） */
+  sleepReplayEnabled: 'boolean',
+  /** 夜间窗口开始小时（本地钟，0–23） */
+  sleepReplayStartHour: 'number',
+  /** 夜间窗口结束小时（本地钟，0–24；24 = 午夜） */
+  sleepReplayEndHour: 'number',
+  /** 多老的账才拿来夜里重读（天） */
+  sleepReplayMinAgeDays: 'number',
+  /** 一晚最少重读几条 */
+  sleepReplayMinItems: 'number',
+  /** 一晚最多重读几条 */
+  sleepReplayMaxItems: 'number',
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
    *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
    *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
@@ -232,6 +244,11 @@ function inRange(key, value) {
     wanderEveryMinutes: [30, 1440],
     wanderMinAgeHours: [1, 720],
     wanderDailyCap: [1, 20],
+    sleepReplayStartHour: [0, 23],
+    sleepReplayEndHour: [0, 24],
+    sleepReplayMinAgeDays: [0, 365],
+    sleepReplayMinItems: [1, 20],
+    sleepReplayMaxItems: [1, 20],
     fastMaxEvents: [0, 5000],
     intentMaxEvents: [0, 5000],
     wakeCooldownMinutes: [0, 720],

@@ -769,6 +769,12 @@ try {
   eq(DEFAULTS.emotionSectionEnabled, false, '情绪笔记段默认不挂 —— 笔记不该替我说话')
   eq(DEFAULTS.emotionSectionOrder, 8710, '情绪段默认排在 8710')
   eq(DEFAULTS.emotionMaxChars, 200, '情绪笔记默认 200 字')
+  eq(DEFAULTS.sleepReplayEnabled, false, '睡眠重放默认关（会写回声，由人拍板打开）')
+  eq(DEFAULTS.sleepReplayStartHour, 2, '睡眠重放默认本地 02:00 起')
+  eq(DEFAULTS.sleepReplayEndHour, 5, '睡眠重放默认本地 05:00 止')
+  eq(DEFAULTS.sleepReplayMinAgeDays, 7, '睡眠重放默认重读 7 天前的旧账')
+  eq(DEFAULTS.sleepReplayMinItems, 5, '睡眠重放默认一晚最少 5 条')
+  eq(DEFAULTS.sleepReplayMaxItems, 8, '睡眠重放默认一晚最多 8 条')
 
   // 真正注册进去的那四段：名字、顺序值、相对位置都要对
   eq(Number(sec('dsh-remember:self').order), 8660, '「我」那一段真的排在 8660')

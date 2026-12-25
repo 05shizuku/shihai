@@ -75,6 +75,8 @@ import { createRuntimeInit } from '../dsh-remember/lib/runtime-init.mjs'
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from '../dsh-remember/lib/continuity.js'
 // 五期 · DMN 走神：walk/记回声单实现住 lib/wander.js（服务壳的拍子与 inline 同调一份）。
 import { WANDER_FILE, runWander } from '../dsh-remember/lib/wander.js'
+// 六期 · 睡眠重放：夜间窗口重读旧账单实现住 lib/sleep-replay.js（服务壳的拍子与 inline 同调一份）。
+import { SLEEP_REPLAY_FILE, runSleepReplay } from '../dsh-remember/lib/sleep-replay.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = readJsonSafe(join(HERE, '..', 'dsh-remember', 'package.json'), {})
@@ -1114,6 +1116,18 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
             if (got?.ok) log(`走神：想起 ${got.node?.id ?? '?'}（${got.why}）`)
           } catch (err) {
             log(`走神拍出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
+        }
+        // 六期 · 睡眠重放（默认关）：lib/sleep-replay.js 自己判夜间窗口/一晚一次；到点就重读旧账记 source='sleep' 的 echo。
+        if (cc.enabled && cc.sleepReplayEnabled === true) {
+          try {
+            const sleepFile = join(dataDir, SLEEP_REPLAY_FILE)
+            const st = readJsonSafe(sleepFile, {})
+            const got = runSleepReplay({ book, cfg: cc, now, state: st, dataDir })
+            if (got && got.state && got.state !== st) atomicWriteJson(sleepFile, got.state)
+            if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行）`)
+          } catch (err) {
+            log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)
           }
         }
       }

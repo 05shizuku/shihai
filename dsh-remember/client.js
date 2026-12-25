@@ -590,6 +590,12 @@ window.__ModuleLoader__.load({
       wanderEveryMinutes: '180',
       wanderMinAgeHours: '48',
       wanderDailyCap: '4',
+      sleepReplayEnabled: false,
+      sleepReplayStartHour: '2',
+      sleepReplayEndHour: '5',
+      sleepReplayMinAgeDays: '7',
+      sleepReplayMinItems: '5',
+      sleepReplayMaxItems: '8',
       fastEnabled: true,
       fastSource: '',
       bodyDir: '', // R6 顺延（R1A-06）：身体家目录（留空 = 默认 .dsh-body；改后重载生效）
@@ -694,6 +700,12 @@ window.__ModuleLoader__.load({
         wanderEveryMinutes: String(cfg.wanderEveryMinutes ?? '180'),
         wanderMinAgeHours: String(cfg.wanderMinAgeHours ?? '48'),
         wanderDailyCap: String(cfg.wanderDailyCap ?? '4'),
+        sleepReplayEnabled: cfg.sleepReplayEnabled === true,
+        sleepReplayStartHour: String(cfg.sleepReplayStartHour ?? '2'),
+        sleepReplayEndHour: String(cfg.sleepReplayEndHour ?? '5'),
+        sleepReplayMinAgeDays: String(cfg.sleepReplayMinAgeDays ?? '7'),
+        sleepReplayMinItems: String(cfg.sleepReplayMinItems ?? '5'),
+        sleepReplayMaxItems: String(cfg.sleepReplayMaxItems ?? '8'),
         fastEnabled: cfg.fastEnabled !== false,
         fastSource: String(cfg.fastSource ?? ''),
         bodyDir: String(cfg.bodyDir ?? ''), // R6 顺延（R1A-06）：身体家目录进表单（与 EDITABLE 1:1）
@@ -790,6 +802,12 @@ window.__ModuleLoader__.load({
         wanderEveryMinutes: numOrClear(form?.wanderEveryMinutes),
         wanderMinAgeHours: numOrClear(form?.wanderMinAgeHours),
         wanderDailyCap: numOrClear(form?.wanderDailyCap),
+        sleepReplayEnabled: Boolean(form?.sleepReplayEnabled),
+        sleepReplayStartHour: numOrClear(form?.sleepReplayStartHour),
+        sleepReplayEndHour: numOrClear(form?.sleepReplayEndHour),
+        sleepReplayMinAgeDays: numOrClear(form?.sleepReplayMinAgeDays),
+        sleepReplayMinItems: numOrClear(form?.sleepReplayMinItems),
+        sleepReplayMaxItems: numOrClear(form?.sleepReplayMaxItems),
         fastEnabled: Boolean(form?.fastEnabled),
         fastSource: String(form?.fastSource ?? '').trim(),
         bodyDir: String(form?.bodyDir ?? '').trim(), // R6 顺延（R1A-06）：保存不打折（与 EDITABLE 1:1）
@@ -1490,7 +1508,7 @@ window.__ModuleLoader__.load({
         toggle('debug', !!form?.debug, '把每次挂载写进日志'),
       ]
 
-      // 组四 我与思（18 键，默认收）：我是谁、我在想什么、我明白了什么
+      // 组四 我与思（42 键，默认收）：我是谁、我在想什么、我明白了什么
       const selfGroup = [
         field('companionName', '她的名字', '（星图中心那颗是谁；随部署而异，留空显示「我」）', 140),
         toggle('selfEnabled', form?.selfEnabled !== false, '挂「我」这一段（排在「我记得的」前面）'),
@@ -1524,6 +1542,12 @@ window.__ModuleLoader__.load({
         field('wanderEveryMinutes', '走神间隔', '分钟（30–1440）', 64),
         field('wanderMinAgeHours', '多老的账才走', '小时（1–720）', 64),
         field('wanderDailyCap', '走神每日上限', '次/天（1–20）', 64),
+        toggle('sleepReplayEnabled', !!form?.sleepReplayEnabled, '睡眠重放：夜间窗口重读旧账，记一笔被想起（默认关）'),
+        field('sleepReplayStartHour', '夜间窗口开始', '点（0–23，本地钟；默认 2 点）', 56),
+        field('sleepReplayEndHour', '夜间窗口结束', '点（0–24，本地钟；默认 5 点）', 56),
+        field('sleepReplayMinAgeDays', '多老的账才重读', '天（0–365，默认 7 天）', 64),
+        field('sleepReplayMinItems', '一晚最少重读', '条（1–20，默认 5）', 56),
+        field('sleepReplayMaxItems', '一晚最多重读', '条（1–20，默认 8）', 56),
         toggle('narrationEnabled', form?.narrationEnabled !== false, '挂「思量」段（恒审思量是我的动作，系统只给时机）'),
         field('narrationIntervalDays', '思量到期', '天（1–30，超过就提示「有一阵没这么看过自己了」）', 64),
         field('narrationSectionOrder', '思量段顺序', '（8662，紧跟我）', 78),

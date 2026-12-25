@@ -85,6 +85,8 @@ import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from './lib/continuity.js'
 // 五期 DMN 走神：walk/调度/记回声单实现住 lib/wander.js——定时拍（inline/service）与 tools/wander.mjs 同调一份。
 import { WANDER_FILE, runWander } from './lib/wander.js'
+// 六期 睡眠重放：夜间窗口重读旧账，记一笔 source='sleep' 的 echo——定时拍（inline/service）与 tools/sleep-replay.mjs 同调一份。
+import { SLEEP_REPLAY_FILE, runSleepReplay } from './lib/sleep-replay.js'
 // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
 // service/server.mjs 的批 B 同源双拷 twin 随本批归位删除（详见 lib/runtime-init.mjs 头注）。
 import { createRuntimeInit } from './lib/runtime-init.mjs'
@@ -332,6 +334,18 @@ export const DEFAULTS = {
   wanderMinAgeHours: 48,
   /** 每个本地日最多走几次 */
   wanderDailyCap: 4,
+  /** 六期 · 睡眠重放（夜间窗口重读旧账，记一笔 source='sleep' 的 echo；默认关——会主动写回声） */
+  sleepReplayEnabled: false,
+  /** 夜间窗口开始小时（本地钟，0–23；默认 02:00） */
+  sleepReplayStartHour: 2,
+  /** 夜间窗口结束小时（本地钟，0–24；默认 05:00） */
+  sleepReplayEndHour: 5,
+  /** 多老的账才拿来重读（天；默认 7 天） */
+  sleepReplayMinAgeDays: 7,
+  /** 一晚最少重读几条（默认 5） */
+  sleepReplayMinItems: 5,
+  /** 一晚最多重读几条（默认 8） */
+  sleepReplayMaxItems: 8,
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: true,
   /** 快层事件流在哪（留空 = 自己找 dsh-body 那边的 body-events.jsonl） */
@@ -2567,6 +2581,44 @@ export function apply(ctx, baseConfig = {}) {
       }
     }
   }, 'dsh-remember: wander beat')
+
+  // 六期 · 睡眠重放拍（默认关）：每分钟看一眼夜间窗口到点没（窗口/一晚一次在 lib/sleep-replay.js 里判），
+  // 到点就在够老、够分量的旧账里按 weight 加权抽 5–8 条重读，走 noteEcho 记一笔「被想起」（source='sleep'）。
+  // 状态 { night, at } 落 <dataDir>/sleep-replay.json——同一夜只重放一次；日志追加 <dataDir>/sleep-replay.jsonl。
+  const sleepReplayStateFile = join(dataDir, SLEEP_REPLAY_FILE)
+  ctx.effect(() => {
+    let timer = null
+    let stopped = false
+    const beat = () => {
+      if (stopped) return
+      timer = setTimeout(() => {
+        if (!stopped && !instanceYielded()) {
+          try {
+            const c = getCfg()
+            if (c.enabled && c.sleepReplayEnabled === true) {
+              const st = readJsonSafeSticky(sleepReplayStateFile, {})
+              const got = runSleepReplay({ book, cfg: c, now: Date.now(), state: st, dataDir })
+              if (got && got.state && got.state !== st) atomicWriteJson(sleepReplayStateFile, got.state)
+              if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行）`)
+            }
+          } catch (err) {
+            log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)
+          }
+        }
+        beat()
+      }, 60_000)
+      if (typeof timer?.unref === 'function') timer.unref()
+    }
+    beat()
+    return () => {
+      stopped = true
+      try {
+        if (timer) clearTimeout(timer)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, 'dsh-remember: sleep-replay beat')
 
   /** 到点的器官挨个跑：各自的开关 / 周期 / 状态文件自己判，互不拖累。 */
   function runOrganSchedules(t) {
