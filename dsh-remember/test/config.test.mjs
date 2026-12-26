@@ -11,6 +11,27 @@ test('roots 全角分隔符也认（批 D3）：输入法逗号不再把两条�
   assert.deepEqual(r2.overrides.allowRoots, ['E:\\x', 'E:\\y'], '全角分号同款')
 })
 
+test('七期·走神接主动层配置：6 键进白名单；分量/日帽区间；文本键；空值回默认', () => {
+  const patch = (p) => applyConfigPatch({ overrides: {}, effective: {}, patch: p })
+  assert.equal(EDITABLE.wanderShareEnabled, 'boolean')
+  assert.equal(EDITABLE.wanderShareMinWeight, 'number')
+  assert.equal(EDITABLE.wanderShareDailyCap, 'number')
+  assert.equal(EDITABLE.wanderShareSessionId, 'text')
+  assert.equal(EDITABLE.wanderShareCwd, 'text')
+  assert.equal(EDITABLE.wanderShareQueueFile, 'text')
+  assert.equal(patch({ wanderShareEnabled: true }).overrides.wanderShareEnabled, true)
+  assert.equal(patch({ wanderShareMinWeight: 0.45 }).overrides.wanderShareMinWeight, 0.45, '小数门槛原样收')
+  assert.ok(patch({ wanderShareMinWeight: 0.2 }).rejected.some((x) => x.key === 'wanderShareMinWeight'), '低于 0.25 拒')
+  assert.ok(patch({ wanderShareMinWeight: 1.1 }).rejected.some((x) => x.key === 'wanderShareMinWeight'), '高于 1 拒')
+  assert.equal(patch({ wanderShareDailyCap: 1 }).overrides.wanderShareDailyCap, 1)
+  assert.ok(patch({ wanderShareDailyCap: 0 }).rejected.some((x) => x.key === 'wanderShareDailyCap'), '低于 1 拒')
+  assert.ok(patch({ wanderShareDailyCap: 6 }).rejected.some((x) => x.key === 'wanderShareDailyCap'), '高于 5 拒')
+  assert.equal(patch({ wanderShareSessionId: '  sess-1  ' }).overrides.wanderShareSessionId, 'sess-1')
+  assert.equal(patch({ wanderShareCwd: 'E:\\工作区' }).overrides.wanderShareCwd, 'E:\\工作区')
+  const clear = applyConfigPatch({ overrides: { wanderShareSessionId: 'sess-1' }, effective: {}, patch: { wanderShareSessionId: '' } })
+  assert.ok(!('wanderShareSessionId' in clear.overrides), '空值回默认')
+})
+
 test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2026-11-19）', () => {
   const patch = (p) => applyConfigPatch({ overrides: {}, effective: {}, patch: p })
   assert.equal(patch({ sproutBodyFeelCooldownMinutes: 30 }).overrides.sproutBodyFeelCooldownMinutes, 30)
@@ -21,7 +42,7 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(patch({ sproutBodyDailyTotalCap: 50 }).overrides.sproutBodyDailyTotalCap, 50)
   assert.ok(patch({ sproutBodyDailyTotalCap: 2 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '低于 3 拒')
   assert.ok(patch({ sproutBodyDailyTotalCap: 51 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '高于 50 拒')
-  assert.equal(Object.keys(EDITABLE).length, 93, 'EDITABLE 全集 93 键（2026-12-25 六期 +睡眠重放 6 键；五期 +执念/憧憬/走神 13 键；+knowledge 四键；R6 顺延 R1A-06：+bodyDir；器官①②③：+audit/evolution/probe 的 Enabled/Schedule；R14-S1：+sqliteMirror；WP3：+personEnabled/personWindowMinutes；G1：+anticipateEnabled；三期 A：+continuityEnabled/continuityWriteMinutes）')
+  assert.equal(Object.keys(EDITABLE).length, 99, 'EDITABLE 全集 99 键（2026-12-26 七期 +走神接主动层 6 键；六期 +睡眠重放 6 键＝93；五期 +执念/憧憬/走神 13 键；+knowledge 四键；R6 顺延 R1A-06：+bodyDir；器官①②③：+audit/evolution/probe 的 Enabled/Schedule；R14-S1：+sqliteMirror；WP3：+personEnabled/personWindowMinutes；G1：+anticipateEnabled；三期 A：+continuityEnabled/continuityWriteMinutes）')
 })
 
 // R6 钉（R1A-06，2026-11-30）：bodyDir（身体家目录）进白名单 —— text 型、trim、超长截断、

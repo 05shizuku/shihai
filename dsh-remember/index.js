@@ -84,7 +84,7 @@ import { EDITABLE, applyConfigPatch, describePatch } from './lib/config.js'
 // inline 心跳在这里写卡，注入段渲染走 commands/status.mjs（同调一份 lib）。
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from './lib/continuity.js'
 // 五期 DMN 走神：walk/调度/记回声单实现住 lib/wander.js——定时拍（inline/service）与 tools/wander.mjs 同调一份。
-import { WANDER_FILE, runWander } from './lib/wander.js'
+import { WANDER_FILE, resolveWanderShareQueueFile, runWander } from './lib/wander.js'
 // 六期 睡眠重放：夜间窗口重读旧账，记一笔 source='sleep' 的 echo——定时拍（inline/service）与 tools/sleep-replay.mjs 同调一份。
 import { SLEEP_REPLAY_FILE, runSleepReplay } from './lib/sleep-replay.js'
 // R4 批 C（G-2 施工稿 §批 C twin 收口）：配置清洗 + 快/意图层启动读 + 镜像读面收成单实现——
@@ -334,6 +334,18 @@ export const DEFAULTS = {
   wanderMinAgeHours: 48,
   /** 每个本地日最多走几次 */
   wanderDailyCap: 4,
+  /** 七期 · 走神接主动层（默认关；跨插件写 dsh-reach 分享队列，由人拍板） */
+  wanderShareEnabled: false,
+  /** 有分量门槛：原 weight 低于这个的不拿去分享 */
+  wanderShareMinWeight: 0.45,
+  /** 分享的本地日上限（很低：默认 1 条/天） */
+  wanderShareDailyCap: 1,
+  /** 分享递到哪条会话（dsh-reach 的 sessionId）；留空 = 不分享 */
+  wanderShareSessionId: '',
+  /** 该会话的 cwd（dsh-reach 范围闸用）；留空 = 不分享 */
+  wanderShareCwd: '',
+  /** 分享队列文件（留空 = <DSH_HOME>/.dsh-reach/share-queue.jsonl） */
+  wanderShareQueueFile: '',
   /** 六期 · 睡眠重放（夜间窗口重读旧账，记一笔 source='sleep' 的 echo；默认关——会主动写回声） */
   sleepReplayEnabled: false,
   /** 夜间窗口开始小时（本地钟，0–23；默认 02:00） */
@@ -2559,9 +2571,16 @@ export function apply(ctx, baseConfig = {}) {
             const c = getCfg()
             if (c.enabled && c.wanderEnabled === true) {
               const st = readJsonSafeSticky(wanderStateFile, {})
-              const got = runWander({ book, cfg: c, now: Date.now(), state: st })
+              const got = runWander({
+                book,
+                cfg: c,
+                now: Date.now(),
+                state: st,
+                shareQueueFile: resolveWanderShareQueueFile(c, resolveDshHome()),
+              })
               if (got && got.state && got.state !== st) atomicWriteJson(wanderStateFile, got.state)
               if (got?.ok) log(`走神：想起 ${got.node?.id ?? '?'}（${got.why}）`)
+              if (got?.shared?.ok) log(`走神：把 ${got.node?.id ?? '?'} 接进分享队列 ${got.shared.id ?? '?'}`)
             }
           } catch (err) {
             log(`走神拍出错：${String(err?.message ?? err).slice(0, 200)}`)

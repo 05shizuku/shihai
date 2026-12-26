@@ -19,11 +19,16 @@ import { localDayKey } from '../lib/anticipate.js'
 import {
   WANDER_DEFAULT_DAILY_CAP,
   WANDER_QUERY,
+  WANDER_SHARE_MIN_WEIGHT,
   markWander,
   pickWeighted,
+  resolveWanderShareQueueFile,
   runWander,
+  shareWanderHit,
   wanderCandidates,
   wanderDue,
+  wanderShareBlock,
+  wanderShareText,
   walkWander,
 } from '../lib/wander.js'
 
@@ -152,6 +157,151 @@ test('runWander：关着不跑；到点撞到旧账走 noteEcho 记 source=wande
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('七期·分享门槛：默认关；有目标；分量门槛；private（深观）绝不出去', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wander-share-gate-'))
+  try {
+    const queue = join(dir, 'share-queue.jsonl')
+    const cfg = {
+      wanderShareEnabled: true,
+      wanderShareMinWeight: 0.45,
+      wanderShareDailyCap: 1,
+      wanderShareSessionId: 'sess-1',
+      wanderShareCwd: 'E:\\workspace',
+    }
+    const heavy = node('r_heavy', { weight: 0.8, text: '那年夏天在河边捡到一块石头' })
+    const light = node('r_light', { weight: 0.3, text: '很轻的一件事' })
+    const secret = node('r_secret', { weight: 0.9, private: true, text: '深观里才说的话' })
+
+    assert.equal(WANDER_SHARE_MIN_WEIGHT, 0.45)
+    assert.equal(wanderShareBlock(heavy, { ...cfg, wanderShareEnabled: false }, {}, T0), 'off', '默认关')
+    assert.equal(wanderShareBlock(heavy, { ...cfg, wanderShareSessionId: '' }, {}, T0), 'no-target', '缺会话不猜')
+    assert.equal(wanderShareBlock(heavy, { ...cfg, wanderShareCwd: '  ' }, {}, T0), 'no-target', '缺目录不猜')
+    assert.equal(wanderShareBlock(light, cfg, {}, T0), 'light', '分量不够')
+    assert.equal(wanderShareBlock(secret, cfg, {}, T0), 'private', 'private/深观层不出门')
+
+    const blocked = shareWanderHit({ node: secret, cfg, state: {}, now: T0, queueFile: queue })
+    assert.equal(blocked.ok, false)
+    assert.equal(blocked.why, 'private')
+    assert.equal(existsSync(queue), false, 'private 一条都不写')
+
+    const ok = shareWanderHit({ node: heavy, cfg, state: {}, now: T0, queueFile: queue })
+    assert.equal(ok.ok, true)
+    assert.equal(ok.why, 'shared')
+    const row = JSON.parse(readFileSync(queue, 'utf8').trim().split('\n')[0])
+    assert.match(row.id, /^sh_/)
+    assert.equal(row.at, T0)
+    assert.equal(row.sessionId, 'sess-1')
+    assert.equal(row.cwd, 'E:\\workspace')
+    assert.match(row.text, /^我刚刚走神，想起一条旧账：「那年夏天/)
+    assert.ok(row.text.includes('——忽然想跟你说一声。'))
+    assert.equal(row.note, '走神时想起的旧账（r_heavy）')
+    assert.equal(row.text.includes('深观里才说的话'), false, '不夹带别人的 private 正文')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('七期·分享日上限 1 条/天 + 同一 id 不重复（状态丢了也认文件里的旧行）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wander-share-cap-'))
+  try {
+    const queue = join(dir, 'share-queue.jsonl')
+    const cfg = {
+      wanderShareEnabled: true,
+      wanderShareMinWeight: 0.45,
+      wanderShareDailyCap: 1,
+      wanderShareSessionId: 'sess-1',
+      wanderShareCwd: 'E:\\workspace',
+    }
+    const a = node('r_a', { weight: 0.8 })
+    const b = node('r_b', { weight: 0.8 })
+    const first = shareWanderHit({ node: a, cfg, state: {}, now: T0, queueFile: queue })
+    assert.equal(first.ok, true)
+    assert.equal(first.state.share.count, 1)
+    assert.deepEqual(first.state.share.ids, ['r_a'])
+    const sameDay = shareWanderHit({ node: b, cfg, state: first.state, now: T0 + HOUR, queueFile: queue })
+    assert.equal(sameDay.ok, false)
+    assert.equal(sameDay.why, 'cap', '同一天第二条不写')
+    const nextDay = shareWanderHit({ node: b, cfg, state: first.state, now: T0 + 24 * HOUR, queueFile: queue })
+    assert.equal(nextDay.ok, true, '跨日重新计数')
+    assert.equal(nextDay.state.share.count, 1)
+    assert.equal(nextDay.state.share.ids.includes('r_a'), true, '旧 id 还记着')
+    assert.equal(nextDay.state.share.ids.includes('r_b'), true)
+
+    // 状态丢了（{}）也不能把同一 id 再发一次：认文件里的 note 标记
+    const lostState = shareWanderHit({ node: a, cfg, state: {}, now: T0 + 2 * 24 * HOUR, queueFile: queue })
+    assert.equal(lostState.ok, false)
+    assert.equal(lostState.why, 'dup')
+    const rows = readFileSync(queue, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(rows.length, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('七期·runWander 撞到后接进分享队列：回声照记、状态里带 share、不碰节点', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wander-share-run-'))
+  try {
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    const a = node('r_a', { weight: 0.8, text: '一件很重的旧账，走过很多次还想起' })
+    const b = node('r_b', { weight: 0.7, refs: ['r_a'], text: '顺着红线走到的旧事' })
+    book.nodes = [a, b]
+    const queue = join(dir, 'reach', 'share-queue.jsonl')
+    const cfg = {
+      wanderEnabled: true,
+      wanderEveryMinutes: 60,
+      wanderMinAgeHours: 48,
+      wanderDailyCap: 2,
+      wanderHops: 1,
+      wanderShareEnabled: true,
+      wanderShareMinWeight: 0.45,
+      wanderShareDailyCap: 1,
+      wanderShareSessionId: 'sess-9',
+      wanderShareCwd: 'E:\\workspace',
+    }
+    const got = runWander({ book, cfg, now: T0, state: {}, rng: () => 0, shareQueueFile: queue })
+    assert.equal(got.ok, true)
+    assert.equal(got.node.id, 'r_b')
+    assert.equal(got.shared.ok, true)
+    assert.equal(got.shared.why, 'shared')
+    assert.match(got.shared.id, /^sh_/)
+    assert.equal(got.state.share.count, 1)
+    const rows = readFileSync(queue, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].sessionId, 'sess-9')
+    assert.equal(rows[0].cwd, 'E:\\workspace')
+    assert.match(rows[0].text, /^我刚刚走神，想起一条旧账：「顺着红线走到的旧事」/)
+    assert.equal(rows[0].note, '走神时想起的旧账（r_b）')
+    const echoes = readFileSync(book.files.echo, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(echoes.length, 1, '回声照旧记一笔')
+    assert.equal(echoes[0].source, 'wander')
+    assert.equal(a.weight, 0.8, '节点分量不动')
+    assert.equal(b.text, '顺着红线走到的旧事', '节点正文不动')
+
+    // 关掉分享开关：只走回声，不写队列
+    const queue2 = join(dir, 'reach2', 'share-queue.jsonl')
+    const off = runWander({
+      book,
+      cfg: { ...cfg, wanderShareEnabled: false, wanderEveryMinutes: 30 },
+      now: T0 + 3 * HOUR,
+      state: got.state,
+      rng: () => 0,
+      shareQueueFile: queue2,
+    })
+    assert.equal(off.shared, null)
+    assert.equal(existsSync(queue2), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('七期·队列路径：默认 <dshHome>/.dsh-reach/share-queue.jsonl；可配相对/绝对路径', () => {
+  assert.equal(resolveWanderShareQueueFile({}, 'H:\\home').endsWith(join('.dsh-reach', 'share-queue.jsonl')), true)
+  assert.equal(resolveWanderShareQueueFile({}, 'H:\\home'), join('H:\\home', '.dsh-reach', 'share-queue.jsonl'))
+  assert.equal(resolveWanderShareQueueFile({ wanderShareQueueFile: 'custom/q.jsonl' }, 'H:\\home'), join('H:\\home', 'custom', 'q.jsonl'))
+  assert.equal(resolveWanderShareQueueFile({ wanderShareQueueFile: 'X:\\abs\\q.jsonl' }, 'H:\\home'), 'X:\\abs\\q.jsonl')
+  assert.equal(wanderShareText({ text: 'x'.repeat(200) }).length < 200, true, '引文只截一小段')
 })
 
 test('noteEcho 默认源仍是 recall（旧行为零变化）', () => {

@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadBook, createBook } from '../../core/protocol/book.js'
 import { resolveDshHome } from '../lib/store.js'
-import { WANDER_QUERY, WANDER_FILE, runWander, walkWander } from '../lib/wander.js'
+import { WANDER_QUERY, WANDER_FILE, resolveWanderShareQueueFile, runWander, walkWander } from '../lib/wander.js'
 
 const argv = process.argv.slice(2)
 const argOf = (name) => {
@@ -53,7 +53,13 @@ if (has('--dry')) {
 
 // 手动 = 立刻走一次（不受 wanderEnabled/间隔限制）；日帽/间隔仍由 runWander 记进状态。
 const cfg = { ...fileCfg, wanderEnabled: true }
-const got = runWander({ book, cfg, now, state: {} })
+const got = runWander({
+  book,
+  cfg,
+  now,
+  state: {},
+  shareQueueFile: resolveWanderShareQueueFile(cfg, dshHome),
+})
 if (got.state && got.state !== undefined) {
   // 只在真的走了/有候选时推进状态
   if (got.why !== 'not-due' && got.why !== 'off') {
@@ -68,6 +74,8 @@ if (got.state && got.state !== undefined) {
 if (got.ok) {
   console.log(`走神：撞到 ${got.node.id}（${WANDER_QUERY}）`)
   console.log(`  ${String(got.node.text ?? '').slice(0, 120)}`)
+  if (got.shared?.ok) console.log(`  接进分享队列：${got.shared.id}（下个安静窗口递）`)
+  else if (got.shared) console.log(`  分享队列没写：${got.shared.why}`)
 } else if (got.why === 'empty') {
   console.log('（账本里没有够老、够分量、还没封存的记忆——走不动）')
 } else {

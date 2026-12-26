@@ -9,9 +9,16 @@
  *
  * 调度：wanderEnabled 默认 false。开了以后按 wanderEveryMinutes 自成一拍、按本地日封顶
  * wanderDailyCap；状态 { lastAt, day, count } 落 <dataDir>/wander.json（由调用方读写）。
- * 本模块全是纯逻辑 + 一处 noteEcho 写；scheduler 的拍子在 index.js / service 壳里。
+ * 七期：撞到的这一条满足门槛时，再按 dsh-reach §1.5 的格式 append 一行到它的分享队列
+ * （<DSH_HOME>/.dsh-reach/share-queue.jsonl，只增不改）——只挑一份、有分量门槛、日上限默认 1、
+ * 同一 id 不重复、private/深观层绝不出去、目标会话/目录必须显式给；默认关（wanderShareEnabled=false）。
+ * 分享只是回声之外的旁路，写不成不影响回声与 wander.json 记拍。
+ *
+ * 本模块全是纯逻辑 + noteEcho 一处写 + 分享队列一处 append；scheduler 的拍子在 index.js / service 壳里。
  */
 
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname, isAbsolute, join } from 'node:path'
 import { clampWeight, cleanText, cutByCodePoints, hasThought, indexNodes, isSealed, normKind } from '../../core/memory.js'
 import { verificationStatusOf } from '../../core/activation.js'
 import { noteEcho } from '../../core/protocol/book.js'
@@ -27,6 +34,11 @@ export const WANDER_DEFAULT_HOPS = 1
 export const WANDER_MIN_WEIGHT = 0.25
 /** 回声行的 query——不为解析，读起来一眼知道是走神撞到的。 */
 export const WANDER_QUERY = '走神时想起'
+/** 七期：走神想起的旧账接进主动层分享队列。默认关（跨插件出声，由人拍板）。 */
+export const WANDER_SHARE_MIN_WEIGHT = 0.45
+export const WANDER_SHARE_DEFAULT_DAILY_CAP = 1
+export const WANDER_SHARE_TEXT_MAX = 80
+export const WANDER_SHARE_STATE_MAX_IDS = 200
 
 const HOUR = 3_600_000
 const ELIGIBLE_KINDS = new Set(['fact', 'decision', 'lesson', 'open', 'person'])
@@ -116,11 +128,110 @@ export function wanderDue(state, now = Date.now(), cfg = {}) {
   return count < cap
 }
 
-/** 记一拍：本地日翻篇就清零重计。 */
+/** 记一拍：本地日翻篇就清零重计（保留 share 等旁路字段，不因记拍丢掉去重账）。 */
 export function markWander(state, now = Date.now()) {
   const day = localDayKey(now)
   const count = state?.day === day ? (Number(state.count) || 0) + 1 : 1
-  return { lastAt: now, day, count }
+  return { ...(state && typeof state === 'object' ? state : {}), lastAt: now, day, count }
+}
+
+/**
+ * 七期：走神撞到的旧账 → dsh-reach 的分享队列（share-queue.jsonl）。
+ * 只挑这一份（walk.hit）、有分量门槛、每日上限很低（默认 1 条）、同一 id 不重复；
+ * 排队前过 private 闸（深观层绝不出去）；目标会话 sessionId/cwd 必须显式给（不猜、不乱投）。
+ */
+export function resolveWanderShareQueueFile(cfg = {}, dshHome = '') {
+  const raw = String(cfg?.wanderShareQueueFile ?? '').trim()
+  if (raw) return isAbsolute(raw) ? raw : join(dshHome || '.', raw)
+  return join(dshHome || '.', '.dsh-reach', 'share-queue.jsonl')
+}
+
+function shareStateOf(state) {
+  const s = state && typeof state === 'object' && state.share && typeof state.share === 'object' ? state.share : {}
+  return {
+    day: String(s.day ?? ''),
+    count: Number(s.count) || 0,
+    ids: Array.isArray(s.ids) ? s.ids.map((x) => String(x)) : [],
+  }
+}
+
+/** 分享正文：第一人称，只引旧账原文一小段（不复制整条）。 */
+export function wanderShareText(node, max = WANDER_SHARE_TEXT_MAX) {
+  return `我刚刚走神，想起一条旧账：「${cutByCodePoints(cleanText(node?.text), max)}」——忽然想跟你说一声。`
+}
+
+/** 分享门槛：返回拦下来的原因（null = 可以分享）。 */
+export function wanderShareBlock(node, cfg = {}, state = {}, now = Date.now()) {
+  if (!cfg || cfg.wanderShareEnabled !== true) return 'off'
+  if (!node || !node.id) return 'no-node'
+  if (node.private) return 'private'
+  if (!String(cfg.wanderShareSessionId ?? '').trim() || !String(cfg.wanderShareCwd ?? '').trim()) return 'no-target'
+  const minWeight = Number.isFinite(Number(cfg.wanderShareMinWeight))
+    ? Math.max(0, Number(cfg.wanderShareMinWeight))
+    : WANDER_SHARE_MIN_WEIGHT
+  if (clampWeight(node.weight, 0.5) < minWeight) return 'light'
+  const sh = shareStateOf(state)
+  if (sh.ids.includes(String(node.id))) return 'dup'
+  const cap = Math.max(1, Math.floor(Number(cfg.wanderShareDailyCap) || WANDER_SHARE_DEFAULT_DAILY_CAP))
+  const day = localDayKey(now)
+  if (sh.day === day && sh.count >= cap) return 'cap'
+  return null
+}
+
+/**
+ * 写一行分享队列（只增不改的 dsh-reach 冲动账，格式照 README §1.5）：
+ *   {"id":"sh_…","at":…,"text":"…","note":"…","sessionId":"…","cwd":"…"}
+ * 文件里已有同一 id 的旧行也算重复（状态丢了也不会重发）。
+ * 返回 { ok, why, id?, row?, state }——只有真的写入才推进 share 状态。
+ */
+export function shareWanderHit({ node, cfg = {}, state = {}, now = Date.now(), queueFile = null } = {}) {
+  const blocked = wanderShareBlock(node, cfg, state, now)
+  if (blocked) return { ok: false, why: blocked, state }
+  if (!queueFile) return { ok: false, why: 'no-queue', state }
+  const marker = `走神时想起的旧账（${node.id}）`
+  try {
+    const raw = readFileSync(queueFile, 'utf8')
+    for (const line of raw.split(/\r?\n/)) {
+      const s = line.trim()
+      if (!s) continue
+      try {
+        if (JSON.parse(s)?.note === marker) return { ok: false, why: 'dup', state }
+      } catch {
+        /* 坏行跳过 */
+      }
+    }
+  } catch {
+    /* 文件还没有过 = 没有旧行 */
+  }
+  const at = Number(now) || Date.now()
+  const row = {
+    id: `sh_${Math.random().toString(36).slice(2, 10)}${at.toString(36).slice(-4)}`,
+    at,
+    text: wanderShareText(node),
+    note: marker,
+    sessionId: String(cfg.wanderShareSessionId ?? '').trim(),
+    cwd: String(cfg.wanderShareCwd ?? '').trim(),
+  }
+  try {
+    mkdirSync(dirname(queueFile), { recursive: true })
+    appendFileSync(queueFile, JSON.stringify(row) + '\n', 'utf8')
+  } catch {
+    return { ok: false, why: 'write-failed', state }
+  }
+  const sh = shareStateOf(state)
+  const day = localDayKey(now)
+  const nextShare = {
+    day,
+    count: sh.day === day ? sh.count + 1 : 1,
+    ids: [...sh.ids.filter((x) => x !== String(node.id)), String(node.id)].slice(-WANDER_SHARE_STATE_MAX_IDS),
+  }
+  return {
+    ok: true,
+    why: 'shared',
+    id: row.id,
+    row,
+    state: { ...(state && typeof state === 'object' ? state : {}), share: nextShare },
+  }
 }
 
 /**
@@ -130,10 +241,10 @@ export function markWander(state, now = Date.now()) {
  *   ok:true  = 记了一笔回声；ok:false = off / not-due / empty / deduped（附原因）。
  * 即使没抽到候选也把 state 往前推一拍（避免每拍都空转）；只有 not-due/off 才不动 state。
  */
-export function runWander({ book, cfg = {}, now = Date.now(), state = {}, rng = Math.random } = {}) {
+export function runWander({ book, cfg = {}, now = Date.now(), state = {}, rng = Math.random, shareQueueFile = null } = {}) {
   if (!cfg || cfg.wanderEnabled !== true) return { ok: false, why: 'off', state }
   if (!wanderDue(state, now, cfg)) return { ok: false, why: 'not-due', state }
-  const next = markWander(state, now)
+  let next = markWander(state, now)
   const walk = walkWander(book?.nodes ?? [], now, {
     rng,
     hops: cfg.wanderHops ?? WANDER_DEFAULT_HOPS,
@@ -141,7 +252,20 @@ export function runWander({ book, cfg = {}, now = Date.now(), state = {}, rng = 
   })
   if (!walk) return { ok: false, why: 'empty', state: next }
   const wrote = noteEcho(book, [walk.hit], WANDER_QUERY, now, null, false, 'wander')
-  return { ok: wrote === true, why: wrote ? 'echoed' : 'deduped', node: walk.hit, walk, state: next }
+  let shared = null
+  if (cfg.wanderShareEnabled === true) {
+    const sh = shareWanderHit({ node: walk.hit, cfg, state: next, now, queueFile: shareQueueFile })
+    shared = { ok: sh.ok, why: sh.why, id: sh.id ?? null }
+    if (sh.ok) next = sh.state
+  }
+  return {
+    ok: wrote === true,
+    why: wrote ? 'echoed' : 'deduped',
+    node: walk.hit,
+    walk,
+    shared,
+    state: next,
+  }
 }
 
 /** 回声/回执里用的一句话（短，不带敏感正文以外的装饰）：走神想起：「…」 */

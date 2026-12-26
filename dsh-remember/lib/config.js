@@ -64,6 +64,16 @@ export const EDITABLE = {
   wanderEveryMinutes: 'number',
   wanderMinAgeHours: 'number',
   wanderDailyCap: 'number',
+  /** 七期 · 走神接主动层：撞到的旧账写进 dsh-reach 的分享队列（默认关；跨插件出声由人拍板） */
+  wanderShareEnabled: 'boolean',
+  wanderShareMinWeight: 'number',
+  wanderShareDailyCap: 'number',
+  /** 分享递到哪条会话（reach 的 sessionId）；留空 = 不分享 */
+  wanderShareSessionId: 'text',
+  /** 该会话的 cwd（reach 范围闸用）；留空 = 不分享 */
+  wanderShareCwd: 'text',
+  /** 分享队列文件（留空 = <DSH_HOME>/.dsh-reach/share-queue.jsonl） */
+  wanderShareQueueFile: 'text',
   /** 六期 · 睡眠重放（夜间窗口重读旧账，记一笔 source='sleep' 的 echo；默认关） */
   sleepReplayEnabled: 'boolean',
   /** 夜间窗口开始小时（本地钟，0–23） */
@@ -244,6 +254,8 @@ function inRange(key, value) {
     wanderEveryMinutes: [30, 1440],
     wanderMinAgeHours: [1, 720],
     wanderDailyCap: [1, 20],
+    wanderShareMinWeight: [0.25, 1],
+    wanderShareDailyCap: [1, 5],
     sleepReplayStartHour: [0, 23],
     sleepReplayEndHour: [0, 24],
     sleepReplayMinAgeDays: [0, 365],

@@ -48,6 +48,7 @@ import {
   instanceStillOwner,
   makeFileLogger,
   readJsonSafe,
+  resolveDshHome,
 } from '../dsh-remember/lib/store.js'
 import { createEmotionCommands } from '../dsh-remember/commands/emotion.mjs'
 import { createLedgerCommands } from '../dsh-remember/commands/ledger.mjs'
@@ -74,7 +75,7 @@ import { createRuntimeInit } from '../dsh-remember/lib/runtime-init.mjs'
 // 接续卡（生命内核三期 A）：拼卡/写卡单实现住 lib/continuity.js——服务壳的拍子与 inline 同调一份。
 import { buildCard, CONTINUITY_FILE, readBodyMoodBase, readOwed, writeCard } from '../dsh-remember/lib/continuity.js'
 // 五期 · DMN 走神：walk/记回声单实现住 lib/wander.js（服务壳的拍子与 inline 同调一份）。
-import { WANDER_FILE, runWander } from '../dsh-remember/lib/wander.js'
+import { WANDER_FILE, resolveWanderShareQueueFile, runWander } from '../dsh-remember/lib/wander.js'
 // 六期 · 睡眠重放：夜间窗口重读旧账单实现住 lib/sleep-replay.js（服务壳的拍子与 inline 同调一份）。
 import { SLEEP_REPLAY_FILE, runSleepReplay } from '../dsh-remember/lib/sleep-replay.js'
 
@@ -1111,9 +1112,16 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           try {
             const wobbleFile = join(dataDir, WANDER_FILE)
             const st = readJsonSafe(wobbleFile, {})
-            const got = runWander({ book, cfg: cc, now, state: st })
+            const got = runWander({
+              book,
+              cfg: cc,
+              now,
+              state: st,
+              shareQueueFile: resolveWanderShareQueueFile(cc, resolveDshHome()),
+            })
             if (got && got.state && got.state !== st) atomicWriteJson(wobbleFile, got.state)
             if (got?.ok) log(`走神：想起 ${got.node?.id ?? '?'}（${got.why}）`)
+            if (got?.shared?.ok) log(`走神：把 ${got.node?.id ?? '?'} 接进分享队列 ${got.shared.id ?? '?'}`)
           } catch (err) {
             log(`走神拍出错：${String(err?.message ?? err).slice(0, 200)}`)
           }
