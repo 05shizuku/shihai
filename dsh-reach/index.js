@@ -342,14 +342,17 @@ export function apply(ctx, baseConfig = {}) {
     if (!bcHas('allowRoots') && cfg.sea.isolation.allowRoots.length) out.allowRoots = cfg.sea.isolation.allowRoots
     if (!bcHas('denyRoots') && cfg.sea.isolation.denyRoots.length) out.denyRoots = cfg.sea.isolation.denyRoots
     // ★ 2026-12-13 自愈（猫猫：弄成自动恢复）：targetRoot 含 [removed] 占位符或为空
-    // = 无效（迁移事故产物）→ 视为缺失：先回落 sea.isolation.targetRoot，再回落
-    // 统一 sessions.targetSessionIds[0]（那边住着真会话）。config.json 里的坏值不再赢。
+    // = 无效（迁移事故产物）→ 视为缺失：回落 sea.isolation.targetRoot。
+    // 2026-12-26 修：不再回落 sessions.targetSessionIds[0]——本节首行注释自己写着
+    // 「sessions 不收（reach 按目录不按会话 id）」，而 targetRoot 是拿 inScope 比
+    // **cwd 路径**的；会话 id 塞进路径字段 = inScope 永假 = reach 静默全废
+    // （真机实证：12-09 起日志天天「范围里没有够安静的会话」，走神分享也被
+    // 「范围已收窄」取消递送）。config.json 里的坏值不再赢，回落只认路径。
     const bcTarget = String(bc.targetRoot ?? '').trim()
     const bcTargetOk = bcHas('targetRoot') && !/\[removed\]/i.test(bcTarget)
     if (!bcTargetOk) {
       const seaIso = String(cfg.sea.isolation.targetRoot ?? '').trim()
-      const seaSessions = Array.isArray(cfg.sea.sessions.targetSessionIds) ? cfg.sea.sessions.targetSessionIds.filter(Boolean) : []
-      const healed = seaIso && !/\[removed\]/i.test(seaIso) ? seaIso : (seaSessions[0] ?? '')
+      const healed = seaIso && !/\[removed\]/i.test(seaIso) ? seaIso : ''
       if (healed) {
         out.targetRoot = healed
         if (/\[removed\]/i.test(bcTarget)) log(`targetRoot 自愈：config.json 里的占位符（${bcTarget}）→ 回落统一配置（${healed}）`)
