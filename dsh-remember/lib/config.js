@@ -86,6 +86,12 @@ export const EDITABLE = {
   sleepReplayMinItems: 'number',
   /** 一晚最多重读几条 */
   sleepReplayMaxItems: 'number',
+  /** 九期 · 睡眠重放 2.0：重读完用此刻心境给旧账重染色（默认关；会多写 recolor 行，由人拍板） */
+  sleepReplayRecolorEnabled: 'boolean',
+  /** 重染色的分量门槛：原 weight 低于这个的不染（默认 0.5；六期重读门槛 0.25） */
+  sleepReplayRecolorMinWeight: 'number',
+  /** 一晚最多重染几条（默认 2，区间 1–8） */
+  sleepReplayRecolorMax: 'number',
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
    *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
    *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
@@ -261,6 +267,8 @@ function inRange(key, value) {
     sleepReplayMinAgeDays: [0, 365],
     sleepReplayMinItems: [1, 20],
     sleepReplayMaxItems: [1, 20],
+    sleepReplayRecolorMinWeight: [0.25, 1],
+    sleepReplayRecolorMax: [1, 8],
     fastMaxEvents: [0, 5000],
     intentMaxEvents: [0, 5000],
     wakeCooldownMinutes: [0, 720],

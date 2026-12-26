@@ -13,8 +13,10 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { createBook, loadBook } from '../../core/protocol/book.js'
+import { isAbsolute, join } from 'node:path'
+import { createBook, loadBook, loadEchoIndex, loadEmotionIndex } from '../../core/protocol/book.js'
+import { foldEmotion } from '../../core/emotion.js'
+import { readBodyMoodBase } from '../lib/continuity.js'
 import { resolveDshHome } from '../lib/store.js'
 import { SLEEP_REPLAY_FILE, SLEEP_REPLAY_QUERY, pickSleepReplay, runSleepReplay } from '../lib/sleep-replay.js'
 
@@ -37,7 +39,31 @@ try {
 
 const book = createBook({ dataDir, log: () => {}, dshHome, bodyHome: '' })
 loadBook(book)
+try {
+  loadEchoIndex(book, Date.now()) // 染色限流索引（九期）：手动跑也守「一条一周最多染一次」
+} catch {
+  /* 回声档读不动不影响重读 */
+}
+try {
+  loadEmotionIndex(book) // 此刻心境从情绪流折（跟 recall 同一个读口）
+} catch {
+  /* 情绪档读不动就不染 */
+}
 const now = Date.now()
+let emotionState = null
+try {
+  emotionState = foldEmotion(book.emotionRows, { now }) // 此刻心境（读不到就不染，不挡重读）
+} catch {
+  emotionState = null
+}
+const bodyDirRaw = String(fileCfg.bodyDir ?? '').trim()
+const bodyHome = bodyDirRaw ? (isAbsolute(bodyDirRaw) ? bodyDirRaw : join(dshHome, bodyDirRaw)) : join(dshHome, '.dsh-body')
+let mood = null
+try {
+  mood = readBodyMoodBase({ bodyHome })
+} catch {
+  mood = null
+}
 
 if (has('--dry')) {
   const picked = pickSleepReplay(book.nodes, now, {
@@ -62,6 +88,8 @@ const got = runSleepReplay({
   state: {},
   dataDir,
   force: true,
+  emotionState,
+  mood,
 })
 try {
   const { atomicWriteJson } = await import('../lib/store.js')
@@ -70,8 +98,9 @@ try {
   /* 状态写不动不影响回声已落盘 */
 }
 if (got.ok) {
-  console.log(`睡眠重放：重读 ${got.picked.length} 条，回声 ${got.rows} 行（${SLEEP_REPLAY_QUERY}）`)
+  console.log(`睡眠重放：重读 ${got.picked.length} 条，回声 ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条（${SLEEP_REPLAY_QUERY}）`)
   for (const n of got.picked) console.log(`  ${n.id} [${n.kind}] ${String(n.text ?? '').slice(0, 80)}`)
+  for (const r of got.recolorRows ?? []) console.log(`  ↳ 重染色 ${r.ref}：${r.dominant}（${r.level}）${r.note ? ` · ${r.note}` : ''}`)
 } else if (got.why === 'empty') {
   console.log('（账本里没有够老、够分量、还没封存的记忆——今晚没得重读）')
 } else {

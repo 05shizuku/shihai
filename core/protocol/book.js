@@ -19,7 +19,7 @@
 import { copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isSealed, normNodes } from '../memory.js'
-import { normEmotionLine } from '../emotion.js'
+import { emotionFeelPhrase, normEmotionLine } from '../emotion.js'
 import { normFastEvent, pushFastIndex } from '../fast.js'
 import {
   intentEventFromMessage,
@@ -610,6 +610,53 @@ export function loadVikarmaIndex(book) {
 const ECHO_DEDUPE_MS = 10 * 60 * 1000
 /** 一笔回声/一次染色最多带几条（跟 recall 的默认 limit 对齐；index.js 的 recolorRecall 另持一份同值） */
 const RECALL_ECHO_MAX = 5
+
+/** 染色层限流（九期把 recall 与睡眠重放收成同一把尺）：一条 7 天最多染一次；情绪明显变了才染 */
+export const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
+export const RECOLOR_LEVEL_DELTA = 0.3
+
+/**
+ * 此刻该不该给这条旧账重染色（recall 染色层与睡眠重放 2.0 共用）：
+ *   · calm（平静/认不出）不染；
+ *   · 从没染过 → 染；
+ *   · 7 天内染过 → 不染；
+ *   · 主导情绪没变且强度差 < 0.3（没「明显变」）→ 不染。
+ */
+export function recolorDue(last, state, now = Date.now()) {
+  if (!state || state.dominant === 'calm') return false
+  if (!last) return true
+  if (now - (Number(last.at) || 0) < RECOLOR_GAP_MS) return false
+  const level = Number(state.level) || 0
+  return String(state.dominant ?? '') !== String(last.dominant ?? '') || Math.abs(level - (Number(last.level) || 0)) >= RECOLOR_LEVEL_DELTA
+}
+
+/**
+ * 染色写入点（whale-card P0-4 的 recall 染色 + 九期睡眠重放）：一行 recolor 落 echo.jsonl，
+ * 同时更新限流索引 book.recolorAt。只记「现在想起它时心里是什么颜色」，不改节点正文/分量/状态。
+ * 返回写入的 row；参数不全/写失败 → null（染色失败不挡调用方）。
+ */
+export function noteRecolor(book, ref, state, now = Date.now(), source = 'recall') {
+  try {
+    const key = String(ref ?? '').trim()
+    if (!key || !state || state.dominant === 'calm') return null
+    const t = Number(now) || Date.now()
+    const row = {
+      id: `rc_${t.toString(36)}_${key.slice(-4)}`,
+      at: t,
+      kind: 'recolor',
+      ref: key,
+      dominant: String(state.dominant ?? ''),
+      level: Number(state.level) || 0,
+      note: emotionFeelPhrase(state),
+      source: String(source || 'recall').slice(0, 20),
+    }
+    book.appendStream(book.files.echo, row)
+    book.recolorAt.set(key, { at: t, dominant: row.dominant, level: Number(state.level) || 0 })
+    return row
+  } catch {
+    return null
+  }
+}
 
 /**
  * 翻到就记一笔「被想起」（自 index.js 的 recallEcho 逐行搬来，收 book）。

@@ -358,6 +358,12 @@ export const DEFAULTS = {
   sleepReplayMinItems: 5,
   /** 一晚最多重读几条（默认 8） */
   sleepReplayMaxItems: 8,
+  /** 九期 · 睡眠重放 2.0：重读完用此刻心境给旧账重染色（默认关；多写 recolor 行，由人拍板） */
+  sleepReplayRecolorEnabled: false,
+  /** 重染色的分量门槛（原 weight；默认 0.5） */
+  sleepReplayRecolorMinWeight: 0.5,
+  /** 一晚最多重染几条（默认 2） */
+  sleepReplayRecolorMax: 2,
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: true,
   /** 快层事件流在哪（留空 = 自己找 dsh-body 那边的 body-events.jsonl） */
@@ -2616,9 +2622,30 @@ export function apply(ctx, baseConfig = {}) {
             const c = getCfg()
             if (c.enabled && c.sleepReplayEnabled === true) {
               const st = readJsonSafeSticky(sleepReplayStateFile, {})
-              const got = runSleepReplay({ book, cfg: c, now: Date.now(), state: st, dataDir })
+              const t = Date.now()
+              let emotionState = null
+              try {
+                emotionState = emotionCommands.emotionStateRaw(t) // 九期：此刻心境（读不到就不染，不挡重读）
+              } catch {
+                emotionState = null
+              }
+              let mood = null
+              try {
+                mood = readBodyMoodBase({ bodyHome }) // 7 通道快照（只记日志，读不到 null）
+              } catch {
+                mood = null
+              }
+              const got = runSleepReplay({
+                book,
+                cfg: c,
+                now: t,
+                state: st,
+                dataDir,
+                emotionState,
+                mood,
+              })
               if (got && got.state && got.state !== st) atomicWriteJson(sleepReplayStateFile, got.state)
-              if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行）`)
+              if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条）`)
             }
           } catch (err) {
             log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)

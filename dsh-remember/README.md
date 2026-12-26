@@ -435,6 +435,13 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 六期睡眠重放**不新增注入段**：它只在夜间窗口重读旧账、记 `source:'sleep'` 的 echo，
 让旧账在下一次开头/`recall` 里更容易浮上来（详见 `lib/sleep-replay.js` 头注与设计稿「九、六期」）。
 
+九期睡眠重放 2.0（`sleepReplayRecolorEnabled` 默认关）**也不新增注入段/工具**：重读之后若此刻心境有颜色
+（情绪流 `emotionStateRaw` 主导非 calm、强度 ≥ 0.15），给今晚抽中里够重的几条（原 weight ≥ 0.5、一晚最多 2 条、
+同一条 7 天内最多染一次且情绪明显变了才染）追加一行 `kind:'recolor'`、`source:'sleep'` 到 `echo.jsonl`——
+只记「现在想起它时什么颜色」（dominant/level/note），不改节点正文/分量；`sleep-replay.jsonl` 行里带
+`recolored/recolors`、`nights/counts/totalReread/totalRecolors`、`mood`（7 通道快照，读不到 null）
+（详见 `lib/sleep-replay.js` 头注与设计稿「十二、九期」）。
+
 七期走神接主动层**也不新增注入段、不新增工具**：`wanderShareEnabled` 打开且有 `wanderShareSessionId/Cwd` 时，
 走神撞到的那一条（只一条、分量 ≥ `wanderShareMinWeight` 默认 0.45、非 private/深观、同一 id 不重复、
 每日最多 `wanderShareDailyCap` 默认 1 条）会按 dsh-reach §1.5 的格式 append 到分享队列
@@ -517,10 +524,10 @@ dsh-body / dsh-reach 同款：宿主挂两条 HTTP 路由，浏览器半边 `cli
    - 组一 身心之间（默认开）：fast×3 + sproutBody×6（含同感冷却、全局日帽）+ wake×3；
    - 组二 感（默认收）：emotion×5 + intent×3 + 状态行（当前主导：feel 词，永不报小数）；
    - 组三 记（默认开）：注入/翻账字数闸 + stream×3 + recallOrigin + debug；
-   - 组四 我与思（默认收）：companionName + self×3 + unsettled×3 + habit×4 + curiosity×4 + knowledge×4 + obsession×5 + wishes×4 + wander×4 + wanderShare×6 + sleepReplay×6 + narration×4；
+   - 组四 我与思（默认收）：companionName + self×3 + unsettled×3 + habit×4 + curiosity×4 + knowledge×4 + obsession×5 + wishes×4 + wander×4 + wanderShare×6 + sleepReplay×9 + narration×4；
    - 组五 界（默认收）：recallAudience（off/soft/hard 三选一）+ targetRoot/allowRoots/denyRoots。
 
-   合计 **99 键**（七期 +6；六期 +6、五期 +13），与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
+   合计 **102 键**（九期 +3；七期 +6；六期 +6、五期 +13），与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
 5. **观测台 fold**——账本概览（含**思量链 / 智 / 执受**三行）、最重的几条、按住的、原样段、日志。
 
 改哪存哪：保存只提交改过的键（`applyConfigPatch` 白名单校验），并广播
@@ -623,8 +630,8 @@ NEG_FLOOR(0.5) 才算假命中（2026-11-22 标定：绝对分后负题 top 落 
 | `DSH 安装目录/.dsh\.dsh-remember\her-events.jsonl` | 她的日子（v0.36.0 · G1 预告的关心）：`{"at":"2026-12-20","label":"考试","remindBeforeHours":24}` 一行一条，`remember` 的 `eventDate/eventLabel` 快捷参数或手写皆可；预告段（`dsh-remember:anticipate`，order 紧跟群里这位）每天首次渲染查未来 24h（或每条自定提前量）内的事，命中注入「预告：明天她有考试——可以提前说句加油」；没有事件空段不占位 |
 | `DSH 安装目录/.dsh\.dsh-remember\wishes.jsonl` | 憧憬（五期）：只增不改的旁路账——`{"id":"w_…","at":…,"action":"add","text":"…","due":"YYYY-MM-DD"}` / `{"id":"w_…","at":…,"action":"done"}`；不进 memory.json 协议。写入口 `node tools/wish.mjs --add "…" [--due YYYY-MM-DD]`、`--done <id>`、`--list` |
 | `DSH 安装目录/.dsh\.dsh-remember\wander.json` | 走神的账（五期 DMN + 七期分享状态）：`{lastAt, day, count, share?}`——间隔与本地日上限接着算；`share={day,count,ids}` 记分享日帽与已分享过的节点 id；`wanderEnabled` 默认关，打开后每 `wanderEveryMinutes` 分钟在记忆图（refs + 反向引用）上随机走一步，撞到就记一笔 `source:'wander'` 的 echo；`wanderShareEnabled` 打开且有目标会话/目录时，同一条撞到的旧账还会 append 到 dsh-reach 分享队列（默认 `<DSH_HOME>/.dsh-reach/share-queue.jsonl`，行格式 `sh_…`）；手动 `node tools/wander.mjs [--dry]` |
-| `DSH 安装目录/.dsh\.dsh-remember\sleep-replay.json` | 睡眠重放的状态（六期）：`{night, at}`——同一夜只重放一次；`sleepReplayEnabled` 默认关，打开后在本地夜间窗口（默认 02:00–05:00，`sleepReplayStartHour/EndHour` 可配）从够老（默认 7 天前）还活着的旧账里按 weight 加权抽 5–8 条（`sleepReplayMinAgeDays/MinItems/MaxItems`），走 `noteEcho` 记 `source:'sleep'` 的 echo；不碰节点正文/分量；手动 `node tools/sleep-replay.mjs [--dry]` |
-| `DSH 安装目录/.dsh\.dsh-remember\sleep-replay.jsonl` | 睡眠重放的轻量日志（六期）：一晚一行 `{id, at, night, kind:'sleep-replay', ids, count, echoRows}`，只增不改；只记重读了哪几条，不复制正文 |
+| `DSH 安装目录/.dsh\.dsh-remember\sleep-replay.json` | 睡眠重放的状态（六期）：`{night, at}`——同一夜只重放一次；`sleepReplayEnabled` 默认关，打开后在本地夜间窗口（默认 02:00–05:00，`sleepReplayStartHour/EndHour` 可配）从够老（默认 7 天前）还活着的旧账里按 weight 加权抽 5–8 条（`sleepReplayMinAgeDays/MinItems/MaxItems`），走 `noteEcho` 记 `source:'sleep'` 的 echo；`sleepReplayRecolorEnabled`（九期，默认关）打开且此刻有颜色时，给其中够重的几条写 `kind:'recolor'`、`source:'sleep'` 的 echo.jsonl 行（`sleepReplayRecolorMinWeight` 默认 0.5、`sleepReplayRecolorMax` 每晚默认 2，限流同 recall）；不碰节点正文/分量；手动 `node tools/sleep-replay.mjs [--dry]` |
+| `DSH 安装目录/.dsh\.dsh-remember\sleep-replay.jsonl` | 睡眠重放的轻量日志（六期＋九期）：一晚一行 `{id, at, night, kind:'sleep-replay', ids, count, echoRows, recolored, recolors:[{ref,dominant,level,note}], nights, counts:{id:n}, totalReread, totalRecolors, mood}`，只增不改；只记重读了哪几条/染成什么，不复制旧账正文；`nights`/`counts`/`total*` 从旧日志聚合 |
 
 这些文件**不在插件包里**，在数据目录里：`dataDir` 留空时就是
 `DSH 安装目录/.dsh\.dsh-remember`（即 `<DSH_HOME>/.dsh-remember`；`<DSH_HOME>` =

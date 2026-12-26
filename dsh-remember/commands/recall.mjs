@@ -29,8 +29,7 @@ import {
 } from '../../core/memory.js'
 import { renderFastLine, searchFastEvents } from '../../core/fast.js'
 import { renderIntentLine, searchIntentEvents } from '../../core/intent.js'
-import { emotionFeelPhrase } from '../../core/emotion.js'
-import { noteEcho, sproutToBody } from '../../core/protocol/book.js'
+import { noteEcho, noteRecolor, recolorDue, sproutToBody } from '../../core/protocol/book.js'
 // R5 批 P②-A（权限门 P0② 读侧包裹，施工稿 §2.1/契约 4）：包裹句单实现住 core/protocol/trust.js，
 // recall 出口只引用常量、不自写文案（契约 1 的 grep 钉：包裹句全文只住 trust.js 与测试）。
 import { MEMORY_NOTE } from '../../core/protocol/trust.js'
@@ -70,10 +69,8 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
   const RECALL_ECHO_MAX = 5
   /** 总览伏笔（生命内核二期）一次最多提几条链——多了就成了唠叨 */
   const CHAIN_HINT_MAX = 2
-  /** 染色层限流：一条一周最多染一次 */
-  const RECOLOR_GAP_MS = 7 * 24 * 60 * 60 * 1000
-  /** 染色层：情绪明显变了才染 */
-  const RECOLOR_LEVEL_DELTA = 0.3
+  /** 染色层限流（一条一周最多染一次 + 情绪明显变了才染）：单实现在 core/protocol/book.js（recall 与
+   *  九期睡眠重放共用同一把尺）；这里保留旧注释口径，行为逐字不变。 */
 
   /** 第一原则冲突标记（生命内核四期 G4）：active 原则每轮 recall 读一次（原则库 ≤3 条，
    *  读坏 = 空库不标记不炸）。行尾「（⚠ 与我的原则冲突）」——只标记不拦截：
@@ -88,35 +85,17 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
   }
 
   /** 染色层（whale-card P0-4）：翻到旧事时心里有颜色，才在条目后补一句「现在想起它」。
-   * 限流（饭桶④）：一条一周最多染一次 + 情绪明显变了才染。正文一字不动，只在 echo.jsonl 记行。 */
+   * 限流（饭桶④）：一条一周最多染一次 + 情绪明显变了才染。正文一字不动，只在 echo.jsonl 记行。
+   * 九期起：限流判据（recolorDue）与落账（noteRecolor）收进 core/protocol/book.js，睡眠重放同源。 */
   function recolorRecall(list, state, t = now(), dir = null) {
     const out = new Map()
     if (!state || state.dominant === 'calm') return out
     // dir 同 noteEcho：cond 按住要查另一条还在不在（'out' 字符串曾经被当成目录传进来）
     const ids = list.filter((n) => !isSealed(n, t, dir)).slice(0, RECALL_ECHO_MAX).map((n) => n.id)
     for (const id of ids) {
-      const last = book.recolorAt.get(id)
-      const changed =
-        !last || state.dominant !== last.dominant || Math.abs(state.level - (last.level || 0)) >= RECOLOR_LEVEL_DELTA
-      if (!changed) continue
-      if (last && t - last.at < RECOLOR_GAP_MS) continue
-      try {
-        book.appendStream(book.files.echo, {
-          id: `rc_${t.toString(36)}_${String(id).slice(-4)}`,
-          at: t,
-          kind: 'recolor',
-          ref: id,
-          dominant: state.dominant,
-          level: state.level,
-          note: emotionFeelPhrase(state),
-          source: 'recall',
-        })
-        book.recolorAt.set(id, { at: t, dominant: state.dominant, level: state.level })
-        const note = emotionFeelPhrase(state)
-        if (note) out.set(id, note)
-      } catch {
-        /* 染色失败不挡 recall */
-      }
+      if (!recolorDue(book.recolorAt.get(id), state, t)) continue
+      const row = noteRecolor(book, id, state, t, 'recall')
+      if (row?.note) out.set(id, row.note)
     }
     return out
   }

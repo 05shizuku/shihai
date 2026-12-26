@@ -19,6 +19,9 @@ test('七期·走神接主动层配置：6 键进白名单；分量/日帽区间
   assert.equal(EDITABLE.wanderShareSessionId, 'text')
   assert.equal(EDITABLE.wanderShareCwd, 'text')
   assert.equal(EDITABLE.wanderShareQueueFile, 'text')
+  assert.equal(EDITABLE.sleepReplayRecolorEnabled, 'boolean')
+  assert.equal(EDITABLE.sleepReplayRecolorMinWeight, 'number')
+  assert.equal(EDITABLE.sleepReplayRecolorMax, 'number')
   assert.equal(patch({ wanderShareEnabled: true }).overrides.wanderShareEnabled, true)
   assert.equal(patch({ wanderShareMinWeight: 0.45 }).overrides.wanderShareMinWeight, 0.45, '小数门槛原样收')
   assert.ok(patch({ wanderShareMinWeight: 0.2 }).rejected.some((x) => x.key === 'wanderShareMinWeight'), '低于 0.25 拒')
@@ -42,7 +45,7 @@ test('sproutBody 同感冷却/全局日帽：inRange 边界（定案 C-amend，2
   assert.equal(patch({ sproutBodyDailyTotalCap: 50 }).overrides.sproutBodyDailyTotalCap, 50)
   assert.ok(patch({ sproutBodyDailyTotalCap: 2 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '低于 3 拒')
   assert.ok(patch({ sproutBodyDailyTotalCap: 51 }).rejected.some((x) => x.key === 'sproutBodyDailyTotalCap'), '高于 50 拒')
-  assert.equal(Object.keys(EDITABLE).length, 99, 'EDITABLE 全集 99 键（2026-12-26 七期 +走神接主动层 6 键；六期 +睡眠重放 6 键＝93；五期 +执念/憧憬/走神 13 键；+knowledge 四键；R6 顺延 R1A-06：+bodyDir；器官①②③：+audit/evolution/probe 的 Enabled/Schedule；R14-S1：+sqliteMirror；WP3：+personEnabled/personWindowMinutes；G1：+anticipateEnabled；三期 A：+continuityEnabled/continuityWriteMinutes）')
+  assert.equal(Object.keys(EDITABLE).length, 102, 'EDITABLE 全集 102 键（2026-12-26 九期 +重染色 3 键＝102；七期 +走神接主动层 6 键；六期 +睡眠重放 6 键＝93；五期 +执念/憧憬/走神 13 键；+knowledge 四键；R6 顺延 R1A-06：+bodyDir；器官①②③：+audit/evolution/probe 的 Enabled/Schedule；R14-S1：+sqliteMirror；WP3：+personEnabled/personWindowMinutes；G1：+anticipateEnabled；三期 A：+continuityEnabled/continuityWriteMinutes）')
 })
 
 // R6 钉（R1A-06，2026-11-30）：bodyDir（身体家目录）进白名单 —— text 型、trim、超长截断、

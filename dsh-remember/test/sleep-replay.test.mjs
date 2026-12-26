@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createBook, noteEcho } from '../../core/protocol/book.js'
+import { createBook, loadEchoIndex, noteEcho } from '../../core/protocol/book.js'
 import { applyConfigPatch } from '../lib/config.js'
 import { localDayKey } from '../lib/anticipate.js'
 import {
@@ -22,6 +22,7 @@ import {
   pickSleepReplay,
   runSleepReplay,
   sleepCandidates,
+  sleepRecolorCandidates,
   sleepReplayDue,
   sleepWindowOf,
 } from '../lib/sleep-replay.js'
@@ -214,18 +215,258 @@ test('配置：六期 6 键进白名单与区间；越界拒', () => {
       sleepReplayMinAgeDays: 7,
       sleepReplayMinItems: 5,
       sleepReplayMaxItems: 8,
+      sleepReplayRecolorEnabled: true,
+      sleepReplayRecolorMinWeight: 0.5,
+      sleepReplayRecolorMax: 2,
     },
   })
   assert.equal(ok.ok, true)
   assert.equal(ok.overrides.sleepReplayEnabled, true)
   assert.equal(ok.overrides.sleepReplayMaxItems, 8)
+  assert.equal(ok.overrides.sleepReplayRecolorEnabled, true)
+  assert.equal(ok.overrides.sleepReplayRecolorMinWeight, 0.5)
+  assert.equal(ok.overrides.sleepReplayRecolorMax, 2)
   const bad = applyConfigPatch({
     overrides: {},
     effective: {},
-    patch: { sleepReplayStartHour: 24, sleepReplayEndHour: 25, sleepReplayMinItems: 0, sleepReplayMaxItems: 21 },
+    patch: {
+      sleepReplayStartHour: 24,
+      sleepReplayEndHour: 25,
+      sleepReplayMinItems: 0,
+      sleepReplayMaxItems: 21,
+      sleepReplayRecolorMinWeight: 0.1,
+      sleepReplayRecolorMax: 9,
+    },
   })
   assert.equal(bad.accepted.length, 0)
-  assert.equal(bad.rejected.length, 4)
+  assert.equal(bad.rejected.length, 6)
+})
+
+test('九期·重染色候选：心境门槛、分量门槛、夜上限、7 天冷却与「明显变了才染」', () => {
+  const picked = [
+    node('a', { weight: 0.4 }),
+    node('b', { weight: 0.55 }),
+    node('c', { weight: 0.7 }),
+    node('d', { weight: 0.9 }),
+  ]
+  const warm = { dominant: 'warm', level: 0.5 }
+  assert.deepEqual(sleepRecolorCandidates(picked, { state: null, now: T0 }), [], '没心境不染')
+  assert.deepEqual(sleepRecolorCandidates(picked, { state: { dominant: 'calm' }, now: T0 }), [], '平静不染')
+  assert.deepEqual(sleepRecolorCandidates(picked, { state: { dominant: 'warm', level: 0.1 }, now: T0 }), [], '太淡不染')
+  const got = sleepRecolorCandidates(picked, { state: warm, now: T0, minWeight: 0.5, max: 2 })
+  assert.deepEqual(got.map((n) => n.id), ['d', 'c'], '分量门槛 0.5 + 按 weight 从高到低取前 2')
+  assert.deepEqual(
+    sleepRecolorCandidates(picked, { state: warm, now: T0, minWeight: 0.5, max: 8 }).map((n) => n.id),
+    ['d', 'c', 'b'],
+    'b 0.55 过门槛，a 0.4 不过',
+  )
+  const cooling = new Map([['d', { at: T0 - 2 * DAY, dominant: 'pleased', level: 0.9 }]])
+  assert.deepEqual(
+    sleepRecolorCandidates(picked, { state: warm, now: T0, minWeight: 0.5, max: 8, recolorAt: cooling }).map((n) => n.id),
+    ['c', 'b'],
+    '7 天内染过的不再染',
+  )
+  const same = new Map([['d', { at: T0 - 8 * DAY, dominant: 'warm', level: 0.5 }]])
+  assert.deepEqual(
+    sleepRecolorCandidates(picked, { state: warm, now: T0, minWeight: 0.5, max: 8, recolorAt: same }).map((n) => n.id),
+    ['c', 'b'],
+    '隔了一周但情绪没明显变（同主导、同强度）也不染',
+  )
+  const changed = sleepRecolorCandidates(picked, {
+    state: { dominant: 'warm', level: 0.9 },
+    now: T0,
+    minWeight: 0.5,
+    max: 8,
+    recolorAt: same,
+  })
+  assert.ok(changed.some((n) => n.id === 'd'), '隔了一周且强度差 ≥0.3 才再染')
+})
+
+test('九期·runSleepReplay 重染色：只染今晚抽中的重条、写 recolor 行（source=sleep）、原始账不动、日志带重染色与跨夜统计', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleep-recolor-'))
+  try {
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book.nodes = Array.from({ length: 10 }, (_, i) =>
+      node(`r_${String(i).padStart(2, '0')}`, { weight: 0.4 + i * 0.05, text: `旧账 ${i}` }),
+    )
+    const cfg = {
+      sleepReplayEnabled: true,
+      sleepReplayStartHour: 2,
+      sleepReplayEndHour: 5,
+      sleepReplayMinAgeDays: 7,
+      sleepReplayMinItems: 5,
+      sleepReplayMaxItems: 8,
+      sleepReplayRecolorEnabled: true,
+      sleepReplayRecolorMinWeight: 0.5,
+      sleepReplayRecolorMax: 2,
+    }
+    const warm = { dominant: 'warm', level: 0.5 }
+    const mood = { dopamine: 60, energy: 70 }
+    const got = runSleepReplay({
+      book,
+      cfg,
+      now: at(3),
+      state: {},
+      rng: rngSeq([0.3, 0, 0, 0, 0, 0, 0]),
+      dataDir: dir,
+      emotionState: warm,
+      mood,
+    })
+    assert.equal(got.ok, true)
+    assert.equal(got.rows, 2, '6 条分批走 noteEcho（5+1）→ 2 行回声')
+    assert.equal(got.recolorRows.length, 2, '一晚最多染 2 条')
+    assert.deepEqual(got.recolorRows.map((r) => r.ref), ['r_05', 'r_04'], '只染抽中里头最重的两条')
+
+    const rows = readFileSync(book.files.echo, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    assert.equal(rows.filter((r) => r.kind === 'echo').length, 2, '回声照旧')
+    const recolors = rows.filter((r) => r.kind === 'recolor')
+    assert.equal(recolors.length, 2, 'recolor 行落 echo.jsonl')
+    for (const r of recolors) {
+      assert.equal(r.source, 'sleep', '读侧分得清是夜里重读染的')
+      assert.equal(r.dominant, 'warm')
+      assert.equal(r.level, 0.5)
+      assert.ok(r.id.startsWith('rc_'))
+      assert.equal(typeof r.note, 'string')
+      assert.ok(r.note.length > 0, 'note 是此刻感觉的人话')
+    }
+    assert.deepEqual(recolors.map((r) => r.ref), ['r_05', 'r_04'])
+    assert.ok(book.recolorAt.has('r_05') && book.recolorAt.has('r_04'), '限流索引更新')
+    for (const n of book.nodes) {
+      const i = Number(n.id.slice(2))
+      assert.equal(n.weight, 0.4 + i * 0.05, '节点分量不动')
+      assert.equal(n.text, `旧账 ${i}`, '节点正文不动')
+      assert.equal(n.at, T0 - 30 * DAY, '节点时间不动')
+    }
+
+    const logRow = JSON.parse(readFileSync(join(dir, SLEEP_REPLAY_LOG_FILE), 'utf8').trim())
+    assert.equal(logRow.recolored, 2)
+    assert.equal(logRow.recolors.length, 2)
+    assert.deepEqual(logRow.recolors.map((r) => r.ref), ['r_05', 'r_04'])
+    assert.equal(logRow.nights, 1, '第一夜')
+    assert.equal(logRow.counts.r_00, 1, '今晚重读到的每条 count=1')
+    assert.equal(logRow.counts.r_05, 1)
+    assert.equal(logRow.totalReread, 6)
+    assert.equal(logRow.totalRecolors, 2)
+    assert.deepEqual(logRow.mood, mood, '7 通道心境快照记进日志')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('九期·重染色默认关/心境平静/读不到心境：都不写 recolor 行，回声照旧', () => {
+  const runOnce = (recolorCfg, emotionState) => {
+    const dir = mkdtempSync(join(tmpdir(), 'sleep-recolor-gate-'))
+    try {
+      const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+      book.nodes = Array.from({ length: 10 }, (_, i) =>
+        node(`r_${String(i).padStart(2, '0')}`, { weight: 0.4 + i * 0.05 }),
+      )
+      const cfg = {
+        sleepReplayEnabled: true,
+        sleepReplayStartHour: 2,
+        sleepReplayEndHour: 5,
+        sleepReplayMinAgeDays: 7,
+        sleepReplayMinItems: 5,
+        sleepReplayMaxItems: 8,
+        ...recolorCfg,
+      }
+      const got = runSleepReplay({
+        book,
+        cfg,
+        now: at(3),
+        state: {},
+        rng: rngSeq([0.3, 0, 0, 0, 0, 0, 0]),
+        dataDir: dir,
+        emotionState,
+      })
+      const rows = existsSync(book.files.echo) ? readFileSync(book.files.echo, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+      return { got, recolors: rows.filter((r) => r.kind === 'recolor').length, echoes: rows.filter((r) => r.kind === 'echo').length }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const on = { sleepReplayRecolorEnabled: true }
+  const warm = { dominant: 'warm', level: 0.5 }
+  const a = runOnce({}, warm)
+  assert.equal(a.got.ok, true)
+  assert.equal(a.recolors, 0, '开关默认关 → 不染')
+  assert.equal(a.echoes, 2, '回声照旧')
+  const b = runOnce(on, { dominant: 'calm', level: 0 })
+  assert.equal(b.got.ok, true)
+  assert.equal(b.recolors, 0, '平静不染')
+  const c = runOnce(on, null)
+  assert.equal(c.got.ok, true)
+  assert.equal(c.recolors, 0, '读不到心境不染，也不炸')
+  const d = runOnce(on, { dominant: 'warm', level: 0.1 })
+  assert.equal(d.got.ok, true)
+  assert.equal(d.recolors, 0, '情绪太淡不染')
+})
+
+test('九期·跨夜统计：nights/counts/total 累加；同一心境 + 7 天冷却内不重复染；recolor 行重启可读回限流索引', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleep-recolor-night-'))
+  try {
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book.nodes = Array.from({ length: 10 }, (_, i) =>
+      node(`r_${String(i).padStart(2, '0')}`, { weight: 0.4 + i * 0.05 }),
+    )
+    const cfg = {
+      sleepReplayEnabled: true,
+      sleepReplayStartHour: 2,
+      sleepReplayEndHour: 5,
+      sleepReplayMinAgeDays: 7,
+      sleepReplayMinItems: 5,
+      sleepReplayMaxItems: 8,
+      sleepReplayRecolorEnabled: true,
+      sleepReplayRecolorMinWeight: 0.5,
+      sleepReplayRecolorMax: 2,
+    }
+    const warm = { dominant: 'warm', level: 0.5 }
+    const n1 = runSleepReplay({
+      book,
+      cfg,
+      now: at(3),
+      state: {},
+      rng: rngSeq([0.3, 0, 0, 0, 0, 0, 0]),
+      dataDir: dir,
+      emotionState: warm,
+    })
+    assert.equal(n1.recolorRows.length, 2)
+    const n2 = runSleepReplay({
+      book,
+      cfg,
+      now: at(3, 0, 26),
+      state: n1.state,
+      rng: rngSeq([0.3, 0, 0, 0, 0, 0, 0]),
+      dataDir: dir,
+      emotionState: warm,
+    })
+    assert.equal(n2.ok, true)
+    assert.deepEqual(
+      n2.recolorRows.map((r) => r.ref),
+      ['r_03', 'r_02'],
+      '7 天冷却内的 r_05/r_04 不重复染，改染次重的两条',
+    )
+
+    const logRows = readFileSync(join(dir, SLEEP_REPLAY_LOG_FILE), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    assert.equal(logRows.length, 2)
+    assert.equal(logRows[0].nights, 1)
+    assert.equal(logRows[1].nights, 2, '含今晚共重放了两夜')
+    assert.equal(logRows[1].counts.r_05, 2, '同一条跨夜被重读 2 次')
+    assert.equal(logRows[1].totalReread, 12, '累计重读条次')
+    assert.equal(logRows[1].totalRecolors, 4, '第二夜染的是另两条，累计染色条次 4')
+
+    const reopened = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    loadEchoIndex(reopened, at(3, 0, 26))
+    assert.equal(reopened.recolorAt.get('r_05')?.dominant, 'warm', 'recolor 行重启后读回限流索引')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('noteEcho 默认源仍是 recall（旧行为零变化）', () => {

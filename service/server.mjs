@@ -1131,9 +1131,29 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
           try {
             const sleepFile = join(dataDir, SLEEP_REPLAY_FILE)
             const st = readJsonSafe(sleepFile, {})
-            const got = runSleepReplay({ book, cfg: cc, now, state: st, dataDir })
+            let emotionState = null
+            try {
+              emotionState = emotion.emotionStateRaw(now) // 九期：此刻心境（读不到就不染，不挡重读）
+            } catch {
+              emotionState = null
+            }
+            let mood = null
+            try {
+              mood = readBodyMoodBase({ bodyHome }) // 7 通道快照（只记日志，读不到 null）
+            } catch {
+              mood = null
+            }
+            const got = runSleepReplay({
+              book,
+              cfg: cc,
+              now,
+              state: st,
+              dataDir,
+              emotionState,
+              mood,
+            })
             if (got && got.state && got.state !== st) atomicWriteJson(sleepFile, got.state)
-            if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行）`)
+            if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条）`)
           } catch (err) {
             log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)
           }
