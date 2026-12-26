@@ -37,6 +37,9 @@ import { MEMORY_NOTE } from '../../core/protocol/trust.js'
 // 顺藤摸瓜（生命内核二期「多年前的子弹正中眉心」）：沿 refs 双向递归把整串前因后果
 // 拎出来——遍历/环号/上限是纯逻辑，单实现住 lib/chain.js（可测；recall 只拼行）。
 import { buildBacklinks, collectChain, ringNumbers, CHAIN_HINT_MIN, CHAIN_SHOW_MAX } from '../lib/chain.js'
+// 来龙去脉总卡（生命内核八期）：正文以【来龙去脉】开头的总卡节点不算「一环」也不当藤穿；
+// 链上找得到它就在链尾指个路（总卡 r_xxx），没有就完全不动。
+import { isOverviewCard } from '../lib/overview-card.js'
 // 第一原则冲突标记（生命内核四期 G4 骨气读侧）：原则库读面 + 分词重合尺——单实现各住
 // lib/principles.js 与 lib/principle-match.js；recall 只拼行尾标记（只标记不拦截）。
 import { PRINCIPLES_FILE, activePrinciples, readPrinciples } from '../lib/principles.js'
@@ -222,23 +225,47 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
     //   · refs 指向已删/不存在的 id → 静默跳过，不炸不补细节；已在命中名单或已带出的不重复带。
     //   · 链条是被顺着看见的，不是被查询命中：不进回声/染色/情绪流/翻身位，节点状态零触碰。
     const backlinks = buildBacklinks(book.nodes)
-    const chainEligible = (n) => !n.superseded && !isSealed(n, t, dir) && (wantDeep || !n.private)
+    const chainEligible = (n) =>
+      !n.superseded && !isSealed(n, t, dir) && (wantDeep || !n.private) && !isOverviewCard(n)
+    // 总卡不走藤、也不当一环：它只是压在这串故事上面的一张总览。链上有没有总卡另查。
+    const overviewCards = book.nodes.filter(
+      (n) => isOverviewCard(n) && !n.superseded && !isSealed(n, t, dir) && (wantDeep || !n.private),
+    )
     const assocTaken = new Set(list.map((n) => n.id))
-    const hitGroup = new Map() // 命中条 id → 它所属的链组（闭环章查这里）
+    const hitGroup = new Map() // 命中条 id → 它所属的链组（闭环章/总卡指路查这里）
     const chainHintSizes = [] // ≥ CHAIN_HINT_MIN 环的链（总览伏笔用，一组只记一次）
     const chainRowsFor = (n) => {
       if (hitGroup.has(n.id)) return [] // 这条命中已属先前命中的链——链行跟第一条命中走，不重复拽
       const g = collectChain({ seeds: [n], byId: dir, backlinks, isEligible: chainEligible })
-      const rings = ringNumbers(g.nodes)
-      const closed = g.nodes.some((m) => m.status === 'resolved')
-      const group = { ...g, rings, closed }
+      // 种子本身可能是总卡（命中总卡）——从它的 refs 拎出来的才是故事环；总卡自己不算环。
+      const storyNodes = g.nodes.filter((m) => !isOverviewCard(m))
+      const rings = ringNumbers(storyNodes)
+      const closed = storyNodes.some((m) => m.status === 'resolved')
+      const newest = storyNodes.length ? storyNodes[storyNodes.length - 1] : null
+      const storyIds = new Set(storyNodes.map((m) => m.id))
+      // 链上已有总卡：哪张总卡的 refs 指到这条链的任意一环，就算这条链的总卡（取最新一张）。
+      const card =
+        overviewCards
+          .filter((m) => Array.isArray(m.refs) && m.refs.some((r) => storyIds.has(String(r ?? '').trim())))
+          .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))[0] ?? null
+      const group = {
+        ...g,
+        nodes: storyNodes,
+        ids: storyNodes.map((m) => m.id),
+        size: storyNodes.length,
+        newest,
+        rings,
+        closed,
+        card,
+      }
       for (const id of g.ids) {
         if (list.some((x) => x.id === id)) hitGroup.set(id, group)
       }
-      if (g.size >= CHAIN_HINT_MIN) chainHintSizes.push(g.size)
+      // 已经有总卡的链不再催「可以考虑写总卡」（环数也只算故事环，不算总卡）。
+      if (!card && storyNodes.length >= CHAIN_HINT_MIN) chainHintSizes.push(storyNodes.length)
       const rows = []
       let lastShownId = null
-      for (const m of g.nodes) {
+      for (const m of storyNodes) {
         if (m.id === n.id) continue // 命中条自己是主行，不重复带
         if (assocTaken.has(m.id)) continue
         if (rows.length >= CHAIN_SHOW_MAX) break
@@ -255,8 +282,13 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
       }
       // 链尾闭环章（尾条被带出的情形）：链上有 resolved → 时间最新的那条行尾标「已闭环」；
       // 尾条是命中条本身的情形在 flatMap 里查 hitGroup 盖在主行上。
-      if (closed && lastShownId && group.newest && lastShownId === group.newest.id) {
+      if (closed && lastShownId && newest && lastShownId === newest.id) {
         rows[rows.length - 1] += '（已闭环）'
+      }
+      // 总卡指路（生命内核八期）：链上有总卡、且链尾不是命中主行 → 标在最后一条链行上；
+      // 命中主行是链尾（或命中就是总卡）的情形交给 flatMap 里的主行后缀。
+      if (card && !isOverviewCard(n) && rows.length && !(newest && n.id === newest.id)) {
+        rows[rows.length - 1] += `（总卡 ${card.id}）`
       }
       return rows
     }
@@ -308,14 +340,16 @@ export function createRecallCommands({ book, log, cfg, now = () => Date.now(), p
       // 链尾闭环章（尾条是命中条本身的情形）：链上有 resolved → 时间最新的那条行尾标「已闭环」
       const g = hitGroup.get(n.id)
       const closedTail = g && g.closed && g.newest && g.newest.id === n.id ? '（已闭环）' : ''
+      // 总卡指路（链尾=命中主行）：链上有总卡 → 主行行尾标「（总卡 r_xxx）」。
+      const cardTail = g && g.card && g.newest && g.newest.id === n.id && !isOverviewCard(n) ? `（总卡 ${g.card.id}）` : ''
       if (itemMax && Array.from(text).length > itemMax) {
         clipped += 1
         // 判断和切都按码点 —— UTF-16 的 length/slice 会把 emoji 当两个字，劈出半个代理对
         const remaining = Math.max(0, Array.from(text).length - itemMax)
         const cut = { ...n, text: `${cutByCodePoints(text, itemMax)}…（原文还有 ${remaining} 字，要全文说 full=true）` }
-        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}${closedTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
+        return [`${n.id} ${renderLine(cut, t, { byId: dir })}${suffix}${closedTail}${cardTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
       }
-      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}${closedTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
+      return [`${n.id} ${renderLine(n, t, { byId: dir })}${suffix}${closedTail}${cardTail}${principleMark(n, activePrinciplesNow)}`, ...chainRows]
     })
     // 翻身位（批 B1）：从没被现行过的老账，每次检索给一次被想起的机会
     // —— 被埋是排程问题不是价值问题；真相关会被再想起，不相关的 14 天 τ 内自然衰减回零，自平衡。

@@ -797,7 +797,10 @@ export function createRememberCommands({ book, log, cfg, now = () => Date.now(),
           excludeIds: [node.id, ...(Array.isArray(node.refs) ? node.refs : [])],
         })
         if (rel.length) {
-          node.refs = [...new Set([...(node.refs ?? []), ...rel.map((r) => r.node.id)])].slice(0, 8)
+          // 生命内核八期：来龙去脉总卡自带全链 refs（可多过 8 环）——已有的长 refs 不被
+          // 自动关联挤回 8 条；普通新条仍按老规矩最多 8 条。
+          const hadLongRefs = Array.isArray(node.refs) && node.refs.length > 8
+          node.refs = [...new Set([...(node.refs ?? []), ...rel.map((r) => r.node.id)])].slice(0, hadLongRefs ? 24 : 8)
           autoRefIds = rel.map((r) => r.node.id)
           log(`写前翻旧：${node.id} 与旧账 ${autoRefIds.join('、')} 像是同一件事，自动挂了 refs`)
         }

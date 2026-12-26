@@ -441,6 +441,14 @@ cooldownMinutes, kinds, beats, lastWakeAt, lastText }` 看得到心跳跑到哪�
 （默认 `<DSH_HOME>/.dsh-reach/share-queue.jsonl`），下个安静窗口由 dsh-reach 递；默认关
 （详见 `lib/wander.js` 头注与设计稿「十、七期」）。
 
+八期来龙去脉总卡**也不新增注入段、不新增工具面**：`node tools/overview-card.mjs <seed-id> [--data-dir <dir>] [--weight 0.6] [--write] [--force]`
+沿 refs 双向拉整条链（复用 `collectChain`），按时间排，起草一张每环一行「日期+一句」的草稿；
+`--write` 时走现有 `remember` 记账路落成一条 `fact` 节点——正文以 `【来龙去脉】` 开头（存入时换行折成
+「；」隔开）、`refs` 指全链（`makeNode` 的 refs 上限由 8 放宽到 24，够挂满一条遍历链）、`weight` 默认 0.6、
+`source:'review'`。链上已有总卡时默认不重复写（`--force` 重写一张）。读侧：链上有总卡、且总卡不在链上
+（总卡不算一环、不穿过、不再催写）时，链尾标「（总卡 r_xxx）」；没有总卡就完全照旧
+（详见 `lib/overview-card.js` 头注与设计稿「十一、八期」）。
+
 挂太多等于没挂。每一条在开头只留最多 120 字（超了截成摘要加「…」），因为一条长的会把
 别的挤掉；正文一个字没动，还在账本里，`recall` 问得具体就捞得回来 (`briefMax`)。
 

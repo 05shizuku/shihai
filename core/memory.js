@@ -338,13 +338,15 @@ export function makeNode(input = {}, now = Date.now()) {
         .map((t) => cleanText(t, 24))
         .filter(Boolean)
         .slice(0, 8)
+  // 生命内核八期（来龙去脉总卡）：总卡要 refs 指全链（链遍历上限 CHAIN_SCAN_MAX=24），
+  // 原来的 8 条上限会把长链截断——放宽到 24。普通新条仍只自动牵 ≤8 根线（relate/remember 自己收口）。
   const refs = Array.isArray(src.refs)
-    ? src.refs.map((t) => cleanText(t, 40)).filter(Boolean).slice(0, 8)
+    ? src.refs.map((t) => cleanText(t, 40)).filter(Boolean).slice(0, 24)
     : String(src.refs ?? '')
         .split(/[,，\s]+/)
         .map((t) => cleanText(t, 40))
         .filter(Boolean)
-        .slice(0, 8)
+        .slice(0, 24)
   const node = {
     id: cleanText(src.id, 40) || makeId(now, text.slice(0, 12)),
     at: Number(src.at) || now,
