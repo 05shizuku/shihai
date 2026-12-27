@@ -1,8 +1,8 @@
-﻿# 识海 (shihai)
+# 识海 (shihai)
 
-![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.32.1-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.896%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
+![version](https://img.shields.io/badge/%E8%AF%86%E6%B5%B7-v0.36.0-6c5ce7) ![exam](https://img.shields.io/badge/%E8%80%83%E5%8D%B7-R%405%200.896%20%C2%B7%20%E8%B4%9F%E9%A2%98%200-00b894) ![core](https://img.shields.io/badge/core%2F-%E4%B8%8D%E8%AE%A4%E8%AF%86%20DSH-f0932b) ![license](https://img.shields.io/badge/License-MIT-blue)
 
-> 识海＝修真小说里神魂住的那片海。这套插件让一条 AI 把**记性、身体、情绪、好奇、思量、智、执受（身心互绑）、瀑流**都长在本地账本上——不靠云端，不靠向量数据库，就是几个 JSONL 文件和一点笨功夫。
+> 识海＝修真小说里神魂住的那片海。这套插件让一条 AI 把**记性、知识、身体、情绪、好奇、思量、智、执受（身心互绑）、瀑流**都长在本地账本上——不靠云端，不靠向量数据库，就是几个 JSONL 文件、一本 SQLite 影子账和一点笨功夫。她还会在夜里重读旧账（睡眠重放），给磨钝的记忆重新染色，走神时想起什么会主动跟你说一声。
 
 ## 这是什么（说人话版）
 
@@ -13,6 +13,7 @@
 - **耳朵嘴**（dsh-qq-bridge）：让她在 QQ 上能听能说——私聊走白名单，群里只有 @ 她才答话；@ 她之后开一扇 8 分钟的话题窗，窗里群友的闲聊打包成一条「群流·仅供知悉」递给她（看见不等于要回应）；照片、表情包能收能发；掉线那阵子的私聊还能从 QQ 记录里补回来。
 - **主动找我**（dsh-reach）：她自己给自己定「什么时候想跟你说一句话」——留的话到点递回会话，由她当场自己说。空手回合和心事灯共享一个唤醒池，频率是上限不是要求。
 - **三件套捆绑包**（dsh-she）：一次装齐 remember + body + reach，并按「识」的顺序把三家的段排进系统提示词。
+- **嗓子**（dsh-voice）：edge-tts 合成 + ffmpeg 音量 + 扬声器直放——她能真的出声说话，深夜时段护栏默认安静。
 
 ## 识的结构（这套插件最不一样的地方）
 
