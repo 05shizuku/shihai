@@ -2330,6 +2330,7 @@ export function apply(ctx, baseConfig = {}) {
       lastWakeAt: Number(saved?.lastWakeAt) || 0,
       lastText: String(saved?.lastText ?? ''),
       target: String(saved?.target ?? ''),
+      lastSeenEventAt: Number(saved?.lastSeenEventAt) || 0,
       beats: 0,
       busy: false,
     }
@@ -2371,16 +2372,24 @@ export function apply(ctx, baseConfig = {}) {
     }
     let fresh = []
     try {
-      const before = new Set(fastAllEvents(now).map((e) => e.id))
-      const added = pullFast(now)
-      if (added > 0) {
-        fresh = fastAllEvents(now)
-          .filter((e) => !before.has(e.id) && WAKE_KINDS.includes(e.kind))
-          .filter((e) => {
-            const age = now - e.at
-            return age >= -60_000 && age <= WAKE_FRESH_MS
-          })
+      // R14 审查轮（12-27）：水位线认账——旧法「before/after 差集 + added>0」跟情绪心跳
+      // （2468 的 pullFast）抢跑：情绪拍先拉走 threshold 事件，叫醒拍 added=0 永远看不见
+      // （11-05 起叫醒饿死的真因，12-26 两次饥饿越线实证）。现在谁拉都行，认账只看
+      // lastSeenEventAt 水位：没推过水位的、够新（±窗口）的 WAKE_KINDS 事件都算 fresh。
+      pullFast(now)
+      if (!wakeState.lastSeenEventAt) {
+        // 首拍建水位：开机副本里已有的事件全算「见过了」（对齐「开机只抄不叫」口径）
+        const all = fastAllEvents(now)
+        wakeState.lastSeenEventAt = all.length ? Math.max(...all.map((e) => Number(e.at ?? 0))) : now
+        return
       }
+      fresh = fastAllEvents(now)
+        .filter((e) => WAKE_KINDS.includes(e.kind))
+        .filter((e) => {
+          const age = now - e.at
+          return age >= -60_000 && age <= WAKE_FRESH_MS
+        })
+        .filter((e) => Number(e.at ?? 0) > Number(wakeState.lastSeenEventAt ?? 0))
     } catch {
       return
     }
@@ -2419,8 +2428,10 @@ export function apply(ctx, baseConfig = {}) {
       )
       wakeState.lastWakeAt = now
       wakeState.lastText = text.slice(0, 200)
+      // 水位只在叫成功后推——「没递进去不算醒过（下一拍再试）」的契约照旧
+      wakeState.lastSeenEventAt = Math.max(wakeState.lastSeenEventAt ?? 0, ...fresh.map((e) => Number(e.at ?? 0)))
       try {
-        atomicWriteJson(book.files.wake, { lastWakeAt: now, lastText: wakeState.lastText, target: sid })
+        atomicWriteJson(book.files.wake, { lastWakeAt: now, lastText: wakeState.lastText, target: sid, lastSeenEventAt: wakeState.lastSeenEventAt })
       } catch {
         /* 状态写不进去就算了 —— 冷却只在本次运行里生效，不会重复打扰 */
       }
