@@ -340,7 +340,14 @@ try {
   const selfText2 = String(sec('dsh-remember:self').text())
   ok(selfText2.includes('还没名字') && !selfText2.includes('写下来的才算数'), '新值自称，旧值不再顶嘴')
   const oldStill = await h.tools.get('recall').execute({ query: '写下来的才算数' }, exec)
-  ok(oldStill.items.length === 1 && oldStill.items[0].includes('已退下'), `退下的旧值还在账本里，翻得到（实际 ${oldStill.items.length} 条：${oldStill.items.join(' ┃ ')}）`)
+  // R14 审查轮契约升级（de4f596 因果链读侧）：recall 沿链把接任者也带出——
+// 旧值（已退下）+ 新值（链·第2环）同行两枚都在 = 链语义正确的形状。
+ok(
+  oldStill.items.length === 2
+    && oldStill.items.some((x) => x.includes('已退下') && x.includes('写下来的才算数'))
+    && oldStill.items.some((x) => x.includes('还没名字') && x.includes('链·第2环')),
+  `退下的旧值翻得到、接任者沿链带出（链·第2环）（实际 ${oldStill.items.length} 条：${oldStill.items.join(' ┃ ')}）`,
+)
 
   const s3 = await h.tools.get('remember').execute(
     { text: '我不做：在面板上替自己拨分量', kind: 'self', slot: 'refuses', weight: 0.7, will_do: '要动就 forget，留痕' },
