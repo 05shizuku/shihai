@@ -1151,9 +1151,10 @@ function decodeSafe(s) { try { return decodeURIComponent(s) } catch { return Str
               dataDir,
               emotionState,
               mood,
+              shareQueueFile: resolveWanderShareQueueFile(cc, resolveDshHome()),
             })
             if (got && got.state && got.state !== st) atomicWriteJson(sleepFile, got.state)
-            if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条）`)
+            if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条，剥刺痛 ${got.soothRows?.length ?? 0} 条${got.share?.ok ? '，分享 1 条' : ''}）`)
           } catch (err) {
             log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)
           }

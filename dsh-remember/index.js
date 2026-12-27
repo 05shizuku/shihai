@@ -364,6 +364,18 @@ export const DEFAULTS = {
   sleepReplayRecolorMinWeight: 0.5,
   /** 一晚最多重染几条（默认 2） */
   sleepReplayRecolorMax: 2,
+  /** 十期 · 剥离急性刺痛：负面主导且久没重提的旧账，重读时允许一次「淡了」的剥色（默认开，门槛高——30 天没重提才轮到） */
+  sleepReplaySoothEnabled: true,
+  /** 剥色门槛：最后一次染色距今多少天才算淡够（天；默认 30） */
+  sleepReplaySoothMinAgeDays: 30,
+  /** 一晚最多剥几条（默认 1） */
+  sleepReplaySoothMax: 1,
+  /** 十期 · 长大后再读：重读完把最值得白天聊的一条递给主动层分享队列（默认关——跨插件出声，由人拍板） */
+  sleepReplayShareEnabled: false,
+  /** 分享门槛：原 weight 下限（默认 0.45） */
+  sleepReplayShareMinWeight: 0.45,
+  /** 一天最多分享几条（默认 1） */
+  sleepReplayShareDailyCap: 1,
   /** 快层接缝：要不要把身体的秒级事件抄进中层 */
   fastEnabled: true,
   /** 快层事件流在哪（留空 = 自己找 dsh-body 那边的 body-events.jsonl） */
@@ -2643,9 +2655,10 @@ export function apply(ctx, baseConfig = {}) {
                 dataDir,
                 emotionState,
                 mood,
+                shareQueueFile: resolveWanderShareQueueFile(c, resolveDshHome()),
               })
               if (got && got.state && got.state !== st) atomicWriteJson(sleepReplayStateFile, got.state)
-              if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条）`)
+              if (got?.ok) log(`睡眠重放：夜里重读 ${got.picked?.length ?? 0} 条（echo ${got.rows} 行，重染色 ${got.recolorRows?.length ?? 0} 条，剥刺痛 ${got.soothRows?.length ?? 0} 条${got.share?.ok ? '，分享 1 条' : ''}）`)
             }
           } catch (err) {
             log(`睡眠重放拍出错：${String(err?.message ?? err).slice(0, 200)}`)

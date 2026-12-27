@@ -524,10 +524,10 @@ dsh-body / dsh-reach 同款：宿主挂两条 HTTP 路由，浏览器半边 `cli
    - 组一 身心之间（默认开）：fast×3 + sproutBody×6（含同感冷却、全局日帽）+ wake×3；
    - 组二 感（默认收）：emotion×5 + intent×3 + 状态行（当前主导：feel 词，永不报小数）；
    - 组三 记（默认开）：注入/翻账字数闸 + stream×3 + recallOrigin + debug；
-   - 组四 我与思（默认收）：companionName + self×3 + unsettled×3 + habit×4 + curiosity×4 + knowledge×4 + obsession×5 + wishes×4 + wander×4 + wanderShare×6 + sleepReplay×9 + narration×4；
+   - 组四 我与思（默认收）：companionName + self×3 + unsettled×3 + habit×4 + curiosity×4 + knowledge×4 + obsession×5 + wishes×4 + wander×4 + wanderShare×6 + sleepReplay×15 + narration×4；
    - 组五 界（默认收）：recallAudience（off/soft/hard 三选一）+ targetRoot/allowRoots/denyRoots。
 
-   合计 **102 键**（九期 +3；七期 +6；六期 +6、五期 +13），与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
+   合计 **108 键**（十期 +6：睡眠重放·刺痛剥离 3 + 长大后再读 3；九期 +3；七期 +6；六期 +6、五期 +13），与 `lib/config.js` 的 EDITABLE 白名单 1:1（smoke-client 自动对表，无丢失无重复）。
 5. **观测台 fold**——账本概览（含**思量链 / 智 / 执受**三行）、最重的几条、按住的、原样段、日志。
 
 改哪存哪：保存只提交改过的键（`applyConfigPatch` 白名单校验），并广播

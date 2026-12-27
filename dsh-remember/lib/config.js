@@ -92,6 +92,18 @@ export const EDITABLE = {
   sleepReplayRecolorMinWeight: 'number',
   /** 一晚最多重染几条（默认 2，区间 1–8） */
   sleepReplayRecolorMax: 'number',
+  /** 十期 · 剥离急性刺痛：负面主导且久没重提的旧账，重读时允许一次「淡了」的剥色（默认开，门槛高） */
+  sleepReplaySoothEnabled: 'boolean',
+  /** 剥色门槛：最后一次染色距今多少天才算淡够（默认 30 天） */
+  sleepReplaySoothMinAgeDays: 'number',
+  /** 一晚最多剥几条（默认 1，范围 1–8） */
+  sleepReplaySoothMax: 'number',
+  /** 十期 · 长大后再读：重读完把最值得白天聊的一条递给主动层分享队列（默认关） */
+  sleepReplayShareEnabled: 'boolean',
+  /** 分享门槛：原 weight 下限（默认 0.45） */
+  sleepReplayShareMinWeight: 'number',
+  /** 一天最多分享几条（默认 1，范围 1–5） */
+  sleepReplayShareDailyCap: 'number',
   /** R6 顺延（R1A-06，2026-11-30）：身体家目录（dsh-body 的 dataDir）—— bodyHome/moodFile 的
    *  推导跟它走；留空 = <DSH_HOME>/.dsh-body（旧行为零变化）。dsh-body 配了自定义 dataDir 时
    *  填同一个，否则执受反射弧（sproutMoodFile）会静默写错家。apply 期定值：改后重载生效。 */
@@ -269,6 +281,10 @@ function inRange(key, value) {
     sleepReplayMaxItems: [1, 20],
     sleepReplayRecolorMinWeight: [0.25, 1],
     sleepReplayRecolorMax: [1, 8],
+  sleepReplaySoothMinAgeDays: [0, 3650],
+  sleepReplaySoothMax: [1, 8],
+  sleepReplayShareMinWeight: [0.25, 1],
+  sleepReplayShareDailyCap: [1, 5],
     fastMaxEvents: [0, 5000],
     intentMaxEvents: [0, 5000],
     wakeCooldownMinutes: [0, 720],

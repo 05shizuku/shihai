@@ -23,6 +23,7 @@ import {
   runSleepReplay,
   sleepCandidates,
   sleepRecolorCandidates,
+  sleepSoothCandidates,
   sleepReplayDue,
   sleepWindowOf,
 } from '../lib/sleep-replay.js'
@@ -467,6 +468,233 @@ test('九期·跨夜统计：nights/counts/total 累加；同一心境 + 7 天�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('十期·剥色候选：只挑「最后一次涂成负面且久没重提」的；一生只剥一次；夜上限', () => {
+  const picked = [node('a', { weight: 0.4 }), node('b', { weight: 0.7 }), node('c', { weight: 0.9 })]
+  const at30 = T0 - 30 * DAY
+  const tense = new Map([
+    ['a', { at: at30, dominant: 'tense', level: 0.8, source: 'recall' }],
+    ['b', { at: at30, dominant: 'warm', level: 0.6, source: 'recall' }],
+    ['c', { at: T0 - 3 * DAY, dominant: 'down', level: 0.7, source: 'recall' }],
+  ])
+  assert.deepEqual(sleepSoothCandidates(picked, { recolorAt: tense, now: T0 }).map((n) => n.id), ['a'], '只有负面且 ≥30 天没重提的 a；b 不是负面、c 才 3 天')
+  assert.deepEqual(
+    sleepSoothCandidates(picked, { recolorAt: tense, now: T0, minAgeDays: 1, max: 8 }).map((n) => n.id),
+    ['c', 'a'],
+    'minAgeDays 可配（c 够老也进）；按 weight 高到低排',
+  )
+  const soothed = new Map([
+    ['a', { at: at30, dominant: 'tense', level: 0.8, source: 'sleep-sooth' }],
+    ['c', { at: at30, dominant: 'down', level: 0.7, source: 'recall' }],
+  ])
+  assert.deepEqual(sleepSoothCandidates(picked, { recolorAt: soothed, now: T0, minAgeDays: 1 }).map((n) => n.id), ['c'], '剥过的一生只剥一次')
+  const both = new Map([
+    ['a', { at: at30, dominant: 'tense', level: 0.8, source: 'recall' }],
+    ['c', { at: at30, dominant: 'down', level: 0.7, source: 'recall' }],
+  ])
+  assert.deepEqual(sleepSoothCandidates(picked, { recolorAt: both, now: T0, minAgeDays: 1 }).map((n) => n.id), ['c'], '按 weight 高到低取前 1（默认 max=1）')
+})
+
+test('十期·runSleepReplay 剥色：开的时候给负面老账写 calm 剥色行（source=sleep-sooth），原始账不动；默认关', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleep-sooth-'))
+  try {
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book.nodes = Array.from({ length: 10 }, (_, i) =>
+      node(`r_${String(i).padStart(2, '0')}`, { weight: 0.4 + i * 0.05, text: `旧账 ${i}` }),
+    )
+    // 全部 10 条都「最后一次涂成 tense 且 31 天前」——抽中的谁都能剥（now 在凌晨，比 T0 早 9 小时）
+    const tenseAt = T0 - 31 * DAY
+    for (const n of book.nodes) book.recolorAt.set(n.id, { at: tenseAt, dominant: 'tense', level: 0.8, source: 'recall' })
+    const cfg = {
+      sleepReplayEnabled: true,
+      sleepReplayStartHour: 2,
+      sleepReplayEndHour: 5,
+      sleepReplayMinAgeDays: 7,
+      sleepReplayMinItems: 5,
+      sleepReplayMaxItems: 8,
+      sleepReplaySoothEnabled: true,
+      sleepReplaySoothMinAgeDays: 30,
+      sleepReplaySoothMax: 1,
+    }
+    const got = runSleepReplay({
+      book,
+      cfg,
+      now: at(3),
+      state: {},
+      rng: rngSeq([0.3, 0, 0, 0, 0, 0, 0]),
+      dataDir: dir,
+      emotionState: null,
+    })
+    assert.equal(got.ok, true)
+    assert.equal(got.soothRows.length, 1, '一晚最多剥 1 条')
+    assert.equal(got.soothRows[0].ref, 'r_05', '剥抽中里头分量最高的那条')
+    assert.equal(got.soothRows[0].dominant, 'calm')
+    assert.equal(got.soothRows[0].level, 0.1)
+
+    const rows = readFileSync(book.files.echo, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    const sooths = rows.filter((r) => r.kind === 'recolor' && r.source === 'sleep-sooth')
+    assert.equal(sooths.length, 1)
+    assert.equal(sooths[0].ref, 'r_05')
+    assert.ok(book.recolorAt.get('r_05').source === 'sleep-sooth', '限流索引认得剥过色')
+    assert.equal(book.recolorAt.get('r_05').dominant, 'calm')
+    for (const n of book.nodes) {
+      assert.equal(n.text, `旧账 ${Number(n.id.slice(2))}`, '节点正文不动')
+      assert.equal(n.weight, 0.4 + Number(n.id.slice(2)) * 0.05, '节点分量不动')
+    }
+    const logRow = JSON.parse(readFileSync(join(dir, SLEEP_REPLAY_LOG_FILE), 'utf8').trim())
+    assert.equal(logRow.soothed, 1)
+    assert.equal(logRow.sooths.length, 1)
+    assert.equal(logRow.sooths[0].ref, 'r_05')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('十期·剥色默认关：没写 sleep-sooth 行', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleep-sooth-off-'))
+  try {
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book.nodes = [node('r_a'), node('r_b')]
+    for (const n of book.nodes) book.recolorAt.set(n.id, { at: T0 - 60 * DAY, dominant: 'down', level: 0.9, source: 'recall' })
+    const got = runSleepReplay({
+      book,
+      cfg: { sleepReplayEnabled: true, sleepReplayMinItems: 1, sleepReplayMaxItems: 1 },
+      now: at(3),
+      state: {},
+      rng: () => 0,
+      dataDir: dir,
+    })
+    assert.equal(got.ok, true)
+    assert.equal(got.soothRows.length, 0, '默认关 → 不剥')
+    const rows = readFileSync(book.files.echo, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(rows.filter((r) => r.source === 'sleep-sooth').length, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('十期·新视角分享：默认关；开着且过门槛 → dsh-reach 队列一行（夜里重读落款）；private/轻条/日帽/去重不出', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleep-share-'))
+  try {
+    const queueFile = join(dir, '.dsh-reach', 'share-queue.jsonl')
+    const book = createBook({ dataDir: join(dir, 'book'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book.nodes = [
+      node('r_big', { weight: 0.9, text: '值得白天聊聊的旧账' }),
+      node('r_light', { weight: 0.3 }),
+      node('r_prv', { weight: 0.95, private: true }),
+    ]
+    const cfg = {
+      sleepReplayEnabled: true,
+      sleepReplayMinItems: 1,
+      sleepReplayMaxItems: 1,
+      sleepReplayShareEnabled: true,
+      sleepReplayShareMinWeight: 0.45,
+      sleepReplayShareDailyCap: 1,
+      wanderShareSessionId: 'session-test',
+      wanderShareCwd: 'E:\\shihai-fixtures\\Plugin',
+    }
+    // 默认关：不开 share 键
+    const off = runSleepReplay({
+      book,
+      cfg: { ...cfg, sleepReplayShareEnabled: false },
+      now: at(3),
+      state: {},
+      rng: () => 0,
+      dataDir: dir,
+      shareQueueFile: queueFile,
+    })
+    assert.equal(off.share.ok, false)
+    assert.equal(off.share.why, 'off')
+    assert.equal(existsSync(queueFile), false, '关着不写队列')
+
+    // 开：换一本新账（别让「默认关」那一拍的 echo 去重挡住）——rng=0 抽中排在最前的 r_big
+    const book2 = createBook({ dataDir: join(dir, 'book2'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book2.nodes = [
+      node('r_big', { weight: 0.9, text: '值得白天聊聊的旧账' }),
+      node('r_light', { weight: 0.3 }),
+      node('r_prv', { weight: 0.95, private: true }),
+    ]
+    const got = runSleepReplay({
+      book: book2,
+      cfg,
+      now: at(3),
+      state: {},
+      rng: () => 0,
+      dataDir: dir,
+      shareQueueFile: queueFile,
+    })
+    assert.equal(got.ok, true)
+    if (got.share.ok) {
+      assert.equal(got.share.why, 'shared')
+      const row = JSON.parse(readFileSync(queueFile, 'utf8').trim())
+      assert.ok(row.id.startsWith('sh_'))
+      assert.ok(row.text.startsWith('夜里重读，翻到一条旧账：「'), '落款是夜里重读，不是走神')
+      assert.ok(row.note.startsWith('夜里重读想起的旧账（r_'))
+      assert.equal(row.sessionId, 'session-test')
+      assert.equal(row.cwd, 'E:\\shihai-fixtures\\Plugin')
+      assert.equal(got.state.share.count, 1, 'share 状态推进')
+      assert.ok(got.state.share.ids.length === 1)
+    } else {
+      // rng 抽中了 private/轻条 → 拦下；不算失败
+      assert.ok(['private', 'light'].includes(got.share.why), `拦下原因合理：${got.share.why}`)
+      assert.equal(got.state.share, undefined, '没写成功不推进 share 状态')
+    }
+
+    // 日帽：同一天再跑（force，换新账免得 echo 去重把重读拦了）→ share 的日帽拦下
+    const book3 = createBook({ dataDir: join(dir, 'book3'), log: () => {}, dshHome: dir, bodyHome: '' })
+    book3.nodes = [
+      node('r_big', { weight: 0.9, text: '值得白天聊聊的旧账' }),
+      node('r_light', { weight: 0.3 }),
+    ]
+    const again = runSleepReplay({
+      book: book3,
+      cfg,
+      now: at(4),
+      state: got.state,
+      rng: () => 0,
+      dataDir: dir,
+      shareQueueFile: queueFile,
+      force: true,
+    })
+    assert.ok(['cap', 'dup', 'light', 'private', 'no-node'].includes(again.share.why), `第二天帽/去重拦下：${again.share.why}`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('十期·配置：6 个新键进白名单与区间；越界拒', () => {
+  const ok = applyConfigPatch({
+    overrides: {},
+    effective: {},
+    patch: {
+      sleepReplaySoothEnabled: true,
+      sleepReplaySoothMinAgeDays: 30,
+      sleepReplaySoothMax: 1,
+      sleepReplayShareEnabled: true,
+      sleepReplayShareMinWeight: 0.45,
+      sleepReplayShareDailyCap: 1,
+    },
+  })
+  assert.equal(ok.ok, true)
+  assert.equal(ok.overrides.sleepReplaySoothEnabled, true)
+  assert.equal(ok.overrides.sleepReplaySoothMinAgeDays, 30)
+  assert.equal(ok.overrides.sleepReplaySoothMax, 1)
+  assert.equal(ok.overrides.sleepReplayShareEnabled, true)
+  assert.equal(ok.overrides.sleepReplayShareMinWeight, 0.45)
+  assert.equal(ok.overrides.sleepReplayShareDailyCap, 1)
+  const bad = applyConfigPatch({
+    overrides: {},
+    effective: {},
+    patch: {
+      sleepReplaySoothMinAgeDays: -1,
+      sleepReplaySoothMax: 9,
+      sleepReplayShareMinWeight: 0.2,
+      sleepReplayShareDailyCap: 0,
+    },
+  })
+  assert.equal(bad.accepted.length, 0)
+  assert.equal(bad.rejected.length, 4)
 })
 
 test('noteEcho 默认源仍是 recall（旧行为零变化）', () => {

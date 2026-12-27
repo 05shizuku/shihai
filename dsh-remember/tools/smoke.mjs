@@ -784,6 +784,12 @@ try {
   eq(DEFAULTS.sleepReplayRecolorEnabled, false, '重染色默认关（会多写 recolor 行，由人拍板打开）')
   eq(DEFAULTS.sleepReplayRecolorMinWeight, 0.5, '重染色默认分量门槛 0.5')
   eq(DEFAULTS.sleepReplayRecolorMax, 2, '重染色默认一晚最多 2 条')
+  eq(DEFAULTS.sleepReplaySoothEnabled, true, '刺痛剥离默认开（门槛高：30 天没重提才轮到）')
+  eq(DEFAULTS.sleepReplaySoothMinAgeDays, 30, '剥色默认门槛 30 天')
+  eq(DEFAULTS.sleepReplaySoothMax, 1, '剥色默认一晚最多 1 条')
+  eq(DEFAULTS.sleepReplayShareEnabled, false, '长大后再读分享默认关（跨插件出声，由人拍板打开）')
+  eq(DEFAULTS.sleepReplayShareMinWeight, 0.45, '分享默认分量门槛 0.45')
+  eq(DEFAULTS.sleepReplayShareDailyCap, 1, '分享默认一天最多 1 条')
 
   // 真正注册进去的那四段：名字、顺序值、相对位置都要对
   eq(Number(sec('dsh-remember:self').order), 8660, '「我」那一段真的排在 8660')

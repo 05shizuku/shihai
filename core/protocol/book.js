@@ -526,10 +526,18 @@ export function loadEchoIndex(book, now = Date.now()) {
         const at = Number(row.at) || 0
         if (!at) continue
         if (row.kind === 'recolor' && row.ref) {
-          // 染色限流索引：一条最近一次「现在想起它」是什么时候、什么颜色
+          // 染色限流索引：一条最近一次「现在想起它」是什么时候、什么颜色。
+          // 十期起顺手记 source（recall/sleep/sleep-sooth）——剥过刺痛的条认得出，
+          // 一条一生只剥一次；旧行没有 source 就当 'recall'（行为零变化）。
           const key = String(row.ref)
           const prev = book.recolorAt.get(key)
-          if (!prev || at > prev.at) book.recolorAt.set(key, { at, dominant: String(row.dominant ?? ''), level: Number(row.level) || 0 })
+          if (!prev || at > prev.at)
+            book.recolorAt.set(key, {
+              at,
+              dominant: String(row.dominant ?? ''),
+              level: Number(row.level) || 0,
+              source: String(row.source ?? 'recall'),
+            })
           continue
         }
         if (row.kind === 'display' && Array.isArray(row.refs)) {
@@ -651,7 +659,51 @@ export function noteRecolor(book, ref, state, now = Date.now(), source = 'recall
       source: String(source || 'recall').slice(0, 20),
     }
     book.appendStream(book.files.echo, row)
-    book.recolorAt.set(key, { at: t, dominant: row.dominant, level: Number(state.level) || 0 })
+    book.recolorAt.set(key, { at: t, dominant: row.dominant, level: Number(state.level) || 0, source: String(source || 'recall').slice(0, 20) })
+    return row
+  } catch {
+    return null
+  }
+}
+
+// ---------------------------------------------------------------- 十期 · 剥离急性刺痛（设计稿 §二·4：情绪比事实淡得更快）
+//
+// 剥色不是「此刻的颜色」，是物理规律的一笔账：一条最后一次被涂成负面
+// （tense/down/restless/lonely）的旧账，久没被重提，当年的刺痛就该淡下去——
+// 重读到它时记一行「淡了」，把它的颜色从负面挪向平静。照 noteRecolor 同一行形状
+// （echo.jsonl 追加一行 recolor），不改节点正文/分量/状态；与 noteRecolor 平行
+// 而不是复用它，因为它的尺不同：calm 在染色层是「认不出，不染」，在剥色层恰恰是
+// 目的地；note 也不是此刻的感觉，是固定的一句话。
+
+/** 剥色行写死的三个值：目的地是平静、强度低到只是个底色、note 不编心情。 */
+export const SOOTH_DOMINANT = 'calm'
+export const SOOTH_LEVEL = 0.1
+export const SOOTH_NOTE = '隔了这么久没再提，当时那股刺痛淡了'
+/** 剥色行的来源标记（recolorAt 索引与读侧都认它——一条一生只剥一次）。 */
+export const SOOTH_SOURCE = 'sleep-sooth'
+
+/**
+ * 剥色写入点（十期，睡眠重放专用）：一行 recolor 落 echo.jsonl（source='sleep-sooth'），
+ * 同时把 book.recolorAt 更新成平静——剥完之后，冷却尺与「一条只剥一次」的判断都从这走。
+ * ref/prev 不全 → null（prev 只用来确认调用方已核过门槛，这里不再判）。
+ */
+export function noteSoothRecolor(book, ref, prev, now = Date.now()) {
+  try {
+    const key = String(ref ?? '').trim()
+    if (!key || !prev) return null
+    const t = Number(now) || Date.now()
+    const row = {
+      id: `rc_${t.toString(36)}_${key.slice(-4)}`,
+      at: t,
+      kind: 'recolor',
+      ref: key,
+      dominant: SOOTH_DOMINANT,
+      level: SOOTH_LEVEL,
+      note: SOOTH_NOTE,
+      source: SOOTH_SOURCE,
+    }
+    book.appendStream(book.files.echo, row)
+    book.recolorAt.set(key, { at: t, dominant: SOOTH_DOMINANT, level: SOOTH_LEVEL, source: SOOTH_SOURCE })
     return row
   } catch {
     return null

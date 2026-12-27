@@ -22,15 +22,28 @@
  *     counts（今晚每条跨夜累计被重读次数）、totalReread/totalRecolors、mood（当晚 7 通道快照，读不到 null）；
  *     统计只读旧日志聚合，不新增存储、不改 sleep-replay.json 形状。
  *
+ * 十期（设计稿 §十三）：
+ *   · 剥离急性刺痛（sleepReplaySoothEnabled 默认开，门槛高）：设计稿 §二·4「情绪比事实淡得更快」——
+ *     最后一次被涂成负面（tense/down/restless/lonely）且久没被重提（染色距今 ≥30 天）的旧账，
+ *     重读到它时允许一次「淡了」的记账：照 noteRecolor 同一行形状写一行 recolor
+ *     （dominant='calm'、level=0.1、note 固定、source='sleep-sooth'），节点正文/分量/状态一字不动；
+ *     一条一生只剥一次（recolorAt 索引的 source 认它，重启后从 echo 行读回），一晚最多 1 条。
+ *     写入点在 core/protocol/book.js 的 noteSoothRecolor（与 noteRecolor 平行——calm 在染色层是
+ *     「认出不染」，在剥色层恰恰是目的地；两把尺不混用）。
+ *   · 长大后再读（sleepShareEnabled 默认关）：重读完，把今晚抽中的条里分量最高的一条
+ *     （≥0.45）接进 dsh-reach 的分享队列（照七期 wanderShare 同一写法同一格式，落款分开：
+ *     text 说「夜里重读」，note 写「夜里重读想起的旧账（r_…）」）；一天最多 1 条、同一 id 不重复、
+ *     private/深观层一字不出去；状态记在 sleep-replay.json 的 share 字段（原 {night, at} 只增不改）。
+ *
  * 原则不变：机器只给时机与读侧，不替她编内容、不替她改分量；
- * 长大后的「重读出新生视角 / 压长红线 / 剥离刺痛」留给以后，这一期不做。
+ * 「重读出新生视角的文章 / 压长红线」仍留给以后——刺痛剥离只记账「淡了」，不替她写释怀。
  */
 
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { clampWeight, hasThought, indexNodes, isSealed, normKind } from '../../core/memory.js'
+import { dirname, join } from 'node:path'
+import { clampWeight, cleanText, cutByCodePoints, hasThought, indexNodes, isSealed, normKind } from '../../core/memory.js'
 import { verificationStatusOf } from '../../core/activation.js'
-import { noteEcho, noteRecolor, recolorDue } from '../../core/protocol/book.js'
+import { noteEcho, noteRecolor, noteSoothRecolor, recolorDue, SOOTH_SOURCE } from '../../core/protocol/book.js'
 import { localDayKey } from './anticipate.js'
 import { pickWeighted } from './wander.js'
 
@@ -50,6 +63,17 @@ export const SLEEP_REPLAY_RECOLOR_MIN_WEIGHT = 0.5
 export const SLEEP_REPLAY_RECOLOR_MAX = 2
 /** 当下情绪强度至少到这（跟「混着」的 0.15 同线）才染；更淡不涂。 */
 export const SLEEP_RECOLOR_MIN_LEVEL = 0.15
+/** 十期剥色：负面四类（情绪七类里带刺的那几个；calm/warm/pleased/curious 不算）。 */
+export const SLEEP_SOOTH_NEGATIVE = Object.freeze(['tense', 'down', 'restless', 'lonely'])
+/** 十期剥色：「久没被重提」的线——最后一次染色距今多少天才算淡够了（默认 30 天，门槛高）。 */
+export const SLEEP_SOOTH_DEFAULT_MIN_AGE_DAYS = 30
+/** 十期剥色：一晚最多剥几条（默认 1——剥是稀罕事，不是每晚的功课）。 */
+export const SLEEP_SOOTH_DEFAULT_MAX = 1
+/** 十期新视角：接进 dsh-reach 分享队列（照七期 wanderShare 同款，落款分开）。默认关。 */
+export const SLEEP_SHARE_MIN_WEIGHT = 0.45
+export const SLEEP_SHARE_DEFAULT_DAILY_CAP = 1
+export const SLEEP_SHARE_TEXT_MAX = 80
+export const SLEEP_SHARE_STATE_MAX_IDS = 200
 
 /** noteEcho 一行最多带 5 条；5–8 条分两批走同一扇门。 */
 const ECHO_CHUNK = 5
@@ -173,6 +197,129 @@ export function sleepRecolorCandidates(picked, opts = {}) {
     .slice(0, max)
 }
 
+/**
+ * 十期：从今晚抽中的这几条里挑「该剥刺痛」的（纯函数，不写盘）。
+ *   · 尺跟染色层相反：只有**最后一次被涂成负面**（tense/down/restless/lonely）的才算带着刺；
+ *   · 「久没被重提」：最后一次染色距今 ≥ minAgeDays（默认 30 天，门槛高）——常被提起的旧账
+ *     它的颜色一直跟着当下走，轮不到夜里替它淡；
+ *   · 一条一生只剥一次：recolorAt 索引里 source='sleep-sooth' 的直接跳过（重启后索引从 echo
+ *     行读回，所以这份「只一次」跨重启也成立）；
+ *   · 按原 weight 从高到低取前 max 条（默认 1——剥是稀罕事，不是每晚的功课）。
+ */
+export function sleepSoothCandidates(picked, opts = {}) {
+  const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now()
+  const minAgeDays = Number.isFinite(Number(opts.minAgeDays))
+    ? Math.max(0, Number(opts.minAgeDays))
+    : SLEEP_SOOTH_DEFAULT_MIN_AGE_DAYS
+  const max = clampInt(opts.max, 1, 8, SLEEP_SOOTH_DEFAULT_MAX)
+  const at = opts.recolorAt && typeof opts.recolorAt.get === 'function' ? opts.recolorAt : new Map()
+  const list = Array.isArray(picked) ? picked : []
+  return list
+    .filter((n) => n && n.id && !n.private)
+    .map((n) => ({ node: n, prev: at.get(String(n.id)) ?? null }))
+    .filter(({ prev }) => {
+      if (!prev) return false
+      if (String(prev.source ?? 'recall') === SOOTH_SOURCE) return false
+      if (!SLEEP_SOOTH_NEGATIVE.includes(String(prev.dominant ?? ''))) return false
+      return now - (Number(prev.at) || 0) >= minAgeDays * DAY
+    })
+    .sort(
+      (a, b) =>
+        clampWeight(b.node.weight, 0.5) - clampWeight(a.node.weight, 0.5) ||
+        String(a.node.id).localeCompare(String(b.node.id)),
+    )
+    .slice(0, max)
+    .map((x) => x.node)
+}
+
+/** 分享状态（与 wander.share 同形）：{ day, count, ids[] }，缺省当没有。 */
+function shareStateOf(state) {
+  const s = state && typeof state === 'object' && state.share && typeof state.share === 'object' ? state.share : {}
+  return {
+    day: String(s.day ?? ''),
+    count: Number(s.count) || 0,
+    ids: Array.isArray(s.ids) ? s.ids.map((x) => String(x)) : [],
+  }
+}
+
+/** 十期分享正文：第一人称，落款「夜里重读」，只引旧账原文一小段。 */
+export function sleepShareText(node, max = SLEEP_SHARE_TEXT_MAX) {
+  return `夜里重读，翻到一条旧账：「${cutByCodePoints(cleanText(node?.text), max)}」——忽然想跟你说一声。`
+}
+
+/** 十期分享门槛：返回拦下来的原因（null = 可以分享）。 */
+export function sleepShareBlock(node, cfg = {}, state = {}, now = Date.now()) {
+  if (!cfg || cfg.sleepReplayShareEnabled !== true) return 'off'
+  if (!node || !node.id) return 'no-node'
+  if (node.private) return 'private'
+  if (!String(cfg.wanderShareSessionId ?? '').trim() || !String(cfg.wanderShareCwd ?? '').trim()) return 'no-target'
+  const minWeight = Number.isFinite(Number(cfg.sleepReplayShareMinWeight))
+    ? Math.max(0, Number(cfg.sleepReplayShareMinWeight))
+    : SLEEP_SHARE_MIN_WEIGHT
+  if (clampWeight(node.weight, 0.5) < minWeight) return 'light'
+  const sh = shareStateOf(state)
+  if (sh.ids.includes(String(node.id))) return 'dup'
+  const cap = Math.max(1, Math.floor(Number(cfg.sleepReplayShareDailyCap) || SLEEP_SHARE_DEFAULT_DAILY_CAP))
+  if (sh.day === localDayKey(now) && sh.count >= cap) return 'cap'
+  return null
+}
+
+/**
+ * 十期：把「长大后再读」的这一条写进 dsh-reach 分享队列（照七期同一格式，落款分开）：
+ *   {"id":"sh_…","at":…,"text":"夜里重读，翻到…","note":"夜里重读想起的旧账（r_…）","sessionId","cwd"}
+ * 文件里已有同一 note 标记的旧行也算重复（状态丢了也不重发）。
+ * 返回 { ok, why, id?, row?, state }——只有真的写入才推进 share 状态。
+ */
+export function shareSleepHit({ node, cfg = {}, state = {}, now = Date.now(), queueFile = null } = {}) {
+  const blocked = sleepShareBlock(node, cfg, state, now)
+  if (blocked) return { ok: false, why: blocked, state }
+  if (!queueFile) return { ok: false, why: 'no-queue', state }
+  const marker = `夜里重读想起的旧账（${node.id}）`
+  try {
+    const raw = readFileSync(queueFile, 'utf8')
+    for (const line of raw.split(/\r?\n/)) {
+      const s = line.trim()
+      if (!s) continue
+      try {
+        if (JSON.parse(s)?.note === marker) return { ok: false, why: 'dup', state }
+      } catch {
+        /* 坏行跳过 */
+      }
+    }
+  } catch {
+    /* 文件还没有过 = 没有旧行 */
+  }
+  const at = Number(now) || Date.now()
+  const row = {
+    id: `sh_${Math.random().toString(36).slice(2, 10)}${at.toString(36).slice(-4)}`,
+    at,
+    text: sleepShareText(node),
+    note: marker,
+    sessionId: String(cfg.wanderShareSessionId ?? '').trim(),
+    cwd: String(cfg.wanderShareCwd ?? '').trim(),
+  }
+  try {
+    mkdirSync(dirname(queueFile), { recursive: true })
+    appendFileSync(queueFile, JSON.stringify(row) + '\n', 'utf8')
+  } catch {
+    return { ok: false, why: 'write-failed', state }
+  }
+  const sh = shareStateOf(state)
+  const day = localDayKey(now)
+  const nextShare = {
+    day,
+    count: sh.day === day ? sh.count + 1 : 1,
+    ids: [...sh.ids.filter((x) => x !== String(node.id)), String(node.id)].slice(-SLEEP_SHARE_STATE_MAX_IDS),
+  }
+  return {
+    ok: true,
+    why: 'shared',
+    id: row.id,
+    row,
+    state: { ...(state && typeof state === 'object' ? state : {}), share: nextShare },
+  }
+}
+
 /** 旧日志聚合（跨夜统计的底）：nights 去重、每条累计、累计条次/染色次数；坏行跳过，读不动当没有。 */
 function readSleepLogStats(file) {
   const out = { nights: new Set(), counts: new Map(), totalReread: 0, totalRecolors: 0 }
@@ -246,6 +393,7 @@ export function runSleepReplay({
   force = false,
   emotionState = null,
   mood = null,
+  shareQueueFile = null,
 } = {}) {
   if (!force && (!cfg || cfg.sleepReplayEnabled !== true)) return { ok: false, why: 'off', state }
   if (!force && !sleepReplayDue(state, now, cfg)) return { ok: false, why: 'not-due', state }
@@ -281,6 +429,42 @@ export function runSleepReplay({
       }
     }
   }
+  // 十期剥色：只有真的重读过才剥；一条一生一次、一晚最多 sleepReplaySoothMax 条（默认 1）。
+  const soothRows = []
+  if (wrote > 0 && cfg.sleepReplaySoothEnabled === true) {
+    const targets = sleepSoothCandidates(picked, {
+      recolorAt: book?.recolorAt,
+      now,
+      minAgeDays: cfg.sleepReplaySoothMinAgeDays,
+      max: cfg.sleepReplaySoothMax,
+    })
+    for (const n of targets) {
+      const prev = book?.recolorAt?.get(String(n.id)) ?? null
+      const row = noteSoothRecolor(book, n.id, prev, now)
+      if (row) {
+        soothRows.push({ ref: row.ref, dominant: row.dominant, level: row.level, note: row.note })
+      }
+    }
+  }
+  // 十期新视角（长大后再读）：重读完，把分量最高、值得白天聊的一条递给主动层。默认关。
+  let share = { ok: false, why: 'off' }
+  let shareState = next
+  if (wrote > 0 && cfg.sleepReplayShareEnabled === true) {
+    const pick = [...picked]
+      .filter((n) => n && n.id && !n.private)
+      .sort(
+        (a, b) =>
+          clampWeight(b.weight, 0.5) - clampWeight(a.weight, 0.5) || String(a.id).localeCompare(String(b.id)),
+      )
+      .find((n) => clampWeight(n.weight, 0.5) >= (Number(cfg.sleepReplayShareMinWeight) || SLEEP_SHARE_MIN_WEIGHT))
+    if (pick) {
+      const res = shareSleepHit({ node: pick, cfg, state: next, now, queueFile: shareQueueFile })
+      share = { ok: res.ok, why: res.why, id: res.id ?? '' }
+      shareState = res.state ?? next
+    } else {
+      share = { ok: false, why: 'light' }
+    }
+  }
   const logFile = dataDir ? join(dataDir, SLEEP_REPLAY_LOG_FILE) : null
   const ids = picked.map((n) => n.id)
   const stats = sleepStatsForNight(logFile, { night: next.night, ids, recolorCount: recolorRows.length })
@@ -294,6 +478,9 @@ export function runSleepReplay({
     echoRows: wrote,
     recolored: recolorRows.length,
     recolors: recolorRows,
+    soothed: soothRows.length,
+    sooths: soothRows,
+    share: share.ok ? { ok: true, id: share.id ?? '' } : { ok: false, why: share.why ?? 'off' },
     nights: stats.nights,
     counts: stats.counts,
     totalReread: stats.totalReread,
@@ -317,7 +504,9 @@ export function runSleepReplay({
     picked,
     rows: wrote,
     recolorRows,
+    soothRows,
+    share,
     log,
-    state: next,
+    state: shareState,
   }
 }
